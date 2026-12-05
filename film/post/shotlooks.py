@@ -56,7 +56,7 @@ LOOKS[7] = dict(
 
 
 # ---- prologue (interior, shots 20-23): neutral-warm filmic grade; no atmospheric fog / sun shafts (the room is dry; dust is added later)
-_ROOM = dict(tb=0.35, exp=2.0, sat=0.88, con=1.07, bloom=0.24, vig=0.32, streak=0.0, grain=0.034,
+_ROOM = dict(tb=0.0, exp=2.2, sat=0.88, con=1.07, bloom=0.24, vig=0.32, streak=0.0, grain=0.034,
              hi=(1.02, 1.0, 0.98), shadow=(0.0, 0.008, 0.018), fog=None, rays=None)
 for _s in (20, 21, 22, 23):
     LOOKS[_s] = dict(_ROOM)

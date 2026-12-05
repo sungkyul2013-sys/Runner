@@ -488,6 +488,7 @@ def build_prologue(sc, shot):
     W['winlight'] = sky.area_light('winlight', (-1.28, RY1 + 0.25, 1.55), (-0.8, 0.6, 0.7), 1.45, 90.0, (1.0, 0.62, 0.34), size_y=1.3)
     W['doorlight'] = sky.area_light('doorlight', (RX1 + 0.9, 0.62, 1.1), (RX1 - 1.2, 0.62, 0.55), 1.0, 60.0, (0.70, 0.82, 1.0), size_y=1.9)
     W['fill'] = sky.area_light('ceilfill', (0.2, 0.2, RZ - 0.1), (0.2, 0.2, 0.0), 3.0, 18.0, (1.0, 0.78, 0.55), size_y=2.5)
+    W['sofafill'] = sky.area_light('sofafill', (-0.10, -2.15, 2.35), (-0.10, -3.40, 1.15), 2.4, 15.0, (1.0, 0.88, 0.74), size_y=1.0)      # a soft wash on the wall / back of the sofa only
     ww = bpy.data.lights.new('wallwash', 'SPOT')                                   # window light raking along the TV wall: reveals plaster relief, gives a falloff gradient
     ww.energy = float(os.environ.get('WWE', '260'))
     ww.color = (1.0, 0.74, 0.50)
@@ -558,6 +559,8 @@ def key_environment(sc, W, shot):
         W['air'].default_value = float(os.environ.get('AIRD', '0.004')) + 0.10 * smoothstep(F_FLASH - 1, F_FLASH + 6, tp) * (1.0 - 0.85 * smoothstep(F_FLASH + 8, F_FLASH + 150, tp))
         W['air'].keyframe_insert('default_value', frame=f)
         W['fill'].data.keyframe_insert('energy', frame=f)
+        W['sofafill'].data.energy = 15.0 * (1.0 - smoothstep(F_FLASH, F_FLASH + 4, tp)) + 5.0 * smoothstep(F_FLASH + 4, F_FLASH + 30, tp)
+        W['sofafill'].data.keyframe_insert('energy', frame=f)
         W['wallwash'].data.energy = float(os.environ.get('WWE', '260')) * sky_k * (1.0 - smoothstep(F_FLASH, F_FLASH + 4, tp)) + 60.0 * sky_k * smoothstep(F_FLASH + 4, F_FLASH + 40, tp)
         W['wallwash'].data.keyframe_insert('energy', frame=f)
         W['doorlight'].data.energy = 60.0 + 900.0 * smoothstep(T_W3 + 6, TP_END - 8, tp) + 25.0 * smoothstep(T_REB - 8, T_REB + 6, tp)

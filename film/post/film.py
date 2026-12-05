@@ -27,7 +27,7 @@ CANVAS_W, CANVAS_H = 1920, 1080
 
 DEFAULT = dict(
     exp=1.0, sat=1.05, con=1.08, shadow=(0.0, 0.012, 0.02), hi=(1.03, 1.0, 0.95), bloom=0.9, vig=0.35, streak=0.5, ca=0.0016, grain=0.03,
-    tb=1.0,        # teal & blue split-tone strength (cool balance, teal shadows, a touch of warmth kept in the highlights)
+    tb=0.0,        # teal & blue split-tone strength (OFF: the original colour is kept) (cool balance, teal shadows, a touch of warmth kept in the highlights)
     fog=None,      # dict(sigma, H, floor, amb, sun, g, tmax)
     rays=None,     # dict(k, decay, length)
 )
@@ -164,6 +164,9 @@ def sky_coverage(img, depth):
     a = np.clip((L - Lb) / np.where(ok, den, 1.0), 0.0, 1.0)
     alpha = np.where(band & ok, a, sky.astype(np.float32)).astype(np.float32)
     sky_col = np.where((band & ok)[..., None], sky_c, img)
+    # where unmixing is unreliable (ragged / flickering classification at soft distant edges) smooth the coverage so the fog cannot speckle
+    wide = cv2.dilate(sk8, np.ones((9, 9), np.uint8)) != cv2.erode(sk8, np.ones((9, 9), np.uint8))
+    alpha = np.where(wide, cv2.GaussianBlur(alpha, (0, 0), 1.6), alpha).astype(np.float32)
     return alpha, sky_col, sky
 
 
@@ -188,6 +191,13 @@ def apply_fog(img, depth, dirs, fwd, pos, sun, A):
         return np.exp(-tau)
 
     T_b = trans(d_est).astype(np.float32)[..., None]
+    # out-of-focus silhouettes: the point-sampled depth flips pixel by pixel between the near and the far surface, which made the fog
+    # sparkle along such edges.  In the depth-discontinuity zone use a smoothed transmittance instead.
+    lg = np.log(np.maximum(np.minimum(d_est, 3e4), 1e-3)).astype(np.float32)
+    k7 = np.ones((7, 7), np.uint8)
+    zone = ((cv2.dilate(lg, k7) - cv2.erode(lg, k7)) > 0.30).astype(np.float32)
+    zone = cv2.GaussianBlur(cv2.dilate(zone, np.ones((5, 5), np.uint8)), (0, 0), 2.0)[..., None]
+    T_b = T_b * (1 - zone) + cv2.GaussianBlur(T_b[..., 0], (0, 0), 2.4)[..., None] * zone
     T_s = trans(np.full_like(d_est, A.get('tmax', 20000.0))).astype(np.float32)[..., None]
     a3 = alpha[..., None]
     sky_part = a3 * sky_col
@@ -204,7 +214,8 @@ def apply_fog(img, depth, dirs, fwd, pos, sun, A):
     band = cv2.dilate(sk8, np.ones((7, 7), np.uint8)) != cv2.erode(sk8, np.ones((7, 7), np.uint8))
     pure = ~band
     lim = cv2.dilate(np.where(pure[..., None], out, 0.0).astype(np.float32), np.ones((9, 9), np.uint8))
-    out = np.where(band[..., None], np.minimum(out, lim * 1.05), out)
+    valid = lim.max(-1, keepdims=True) > 0.0              # slivers of sky / thin poles have no pure neighbour: nothing to clamp to (this used to turn them black)
+    out = np.where(band[..., None] & valid, np.minimum(out, lim * 1.05), out)
     wide = cv2.dilate(sk8, np.ones((5, 5), np.uint8)) != cv2.erode(sk8, np.ones((5, 5), np.uint8))
     med = cv2.medianBlur(out.astype(np.float32), 3)       # point-sampled depth => isolated mis-classified edge pixels
     out = np.where(wide[..., None], med, out)
@@ -272,7 +283,7 @@ def bloom(img, amount=1.0, streak=0.5, tb=0.0):
     st = np.minimum(np.maximum(small - 3.0, 0), 40.0)
     k = max(3, int(w * 0.30) | 1)
     stk = cv2.blur(cv2.GaussianBlur(st, (0, 0), 2.0), (k, 1)) * np.array([0.55, 0.75, 1.0], np.float32)
-    add = g * 0.55 * amount + hal * 0.35 * amount + stk * 3.0 * streak * 0.35
+    add = g * 0.55 * amount + hal * 0.35 * amount + stk * 3.0 * streak * 0.0
     return img + cv2.resize(add, (w, h), interpolation=cv2.INTER_LINEAR)
 
 
@@ -319,7 +330,7 @@ def grade(x, L):
     hi = np.array(L['hi'], np.float32)
     y = y + sh * (1 - lum) ** 2
     y = y * (1 + (hi - 1) * lum)
-    y = teal_blue(y, L.get('tb', 1.0))
+    y = teal_blue(y, L.get('tb', 0.0))
     yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
     r = np.sqrt(((xx - w / 2) / (w / 2)) ** 2 + ((yy - h / 2) / (h / 2)) ** 2)
     y = y * (1 - L['vig'] * np.clip(r - 0.35, 0, 1) ** 1.6)[..., None]
@@ -361,9 +372,9 @@ def process(out_dir, shot, f, over=None, seed=0, cj=None):
     if L['rays'] and 'rays' in fr:
         L['rays'] = dict(L['rays'], k=L['rays']['k'] * float(fr['rays']))
     if L['fog']:
-        L['fog'] = cool_fog(L['fog'], L.get('tb', 1.0))
+        L['fog'] = cool_fog(L['fog'], L.get('tb', 0.0))
     if L['rays']:
-        L['rays'] = dict(L['rays'], tint=tuple(float(x) for x in cool_vec(L['rays']['tint'], 0.55 * L.get('tb', 1.0))))
+        L['rays'] = dict(L['rays'], tint=tuple(float(x) for x in cool_vec(L['rays']['tint'], 0.55 * L.get('tb', 0.0))))
     if depth is not None and L['fog']:
         dirs, fwd, pos = ray_dirs(cj, f, w, h)
         img, T = apply_fog(img, depth, dirs, fwd, pos, sun, L['fog'])
@@ -372,7 +383,7 @@ def process(out_dir, shot, f, over=None, seed=0, cj=None):
         sxy = sun_screen(cj, f, sun, w, h)
         if sxy is not None:
             x = x + god_rays(img * L['exp'], depth, sxy, L['rays'])
-    x = bloom(x, L['bloom'], L['streak'], L.get('tb', 1.0))
+    x = bloom(x, L['bloom'], L['streak'], L.get('tb', 0.0))
     y = grade(x, L)
     return finish(y, seed + f * 7919, L['grain'], L.get('rain') or 0.0, f)
 

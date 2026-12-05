@@ -258,7 +258,7 @@ PANE = {}
 
 # ------------------------------------------------------------------------------------------------------------ the shell
 def shell(L, dust):
-    plaster = pbr('Plaster', 'plastered_wall_04', 2.2, tint=(1.16, 1.08, 0.97), rough_min=0.55, bump=0.55, bump_dist=0.002)
+    plaster = pbr('Plaster', 'plastered_wall_04', 2.2, tint=(1.16, 1.08, 0.97), rough_min=0.55, bump=0.32, bump_dist=0.0016)
     ceil = pbr('Ceiling', 'ceiling_interior', 1.6, tint=(1.18, 1.10, 0.98), rough_min=0.7, bump=0.25)
     floor_m = pbr('Floor', 'laminate_floor_02', 1.5, tint=(0.88, 0.70, 0.56), rough_min=0.30, rough_gain=0.9, bump=0.22, coat=0.28, coat_rough=0.14, spec=0.55)
     trim = paint('Trim', (0.74, 0.71, 0.65), 0.42)
@@ -353,7 +353,7 @@ def shell(L, dust):
 
 
 def rug(L, dust):
-    m = pbr('Rug', 'floral_jacquard', 0.8, tint=(2.3, 0.72, 0.60), rough_min=0.9, bump=1.3, sheen=0.12, bump_dist=0.004)
+    m = pbr('Rug', 'floral_jacquard', 0.8, tint=(2.7, 0.95, 0.66), rough_min=0.9, bump=1.3, sheen=0.12, bump_dist=0.004)
     s = aging.dust_material(m, scale=30.0, strength=0.9)
     if s is not None:
         dust.append(s)
@@ -545,7 +545,7 @@ def realism(mats=None, arch_names=('Plaster', 'HallPlaster', 'Ceiling', 'HallCei
         n2 = noise_tex(mb, 2.6 * sc if arch else 9.0, 4.0, 0.62, vec)
         n3 = noise_tex(mb, 24.0 * sc if arch else 55.0, 3.0, 0.65, vec)
         # albedo: slow brightness drift + hue wander
-        drift = maprange(mb, n1.outputs['Fac'], 0.28, 0.72, 0.90 if arch else 0.92, 1.07 if arch else 1.06)
+        drift = maprange(mb, n1.outputs['Fac'], 0.28, 0.72, 0.95 if arch else 0.92, 1.05 if arch else 1.06)
         hue = mix_color(mb, maprange(mb, n2.outputs['Fac'], 0.3, 0.7), (0.97, 0.985, 1.03), (1.035, 1.0, 0.955))
         bc = p.inputs['Base Color']
         src = bc.links[0].from_socket if bc.is_linked else tuple(bc.default_value)[:3]
@@ -559,7 +559,7 @@ def realism(mats=None, arch_names=('Plaster', 'HallPlaster', 'Ceiling', 'HallCei
             scuff = math_node(mb, 'MULTIPLY', maprange(mb, z, 0.0, 0.55, 1.0, 0.0), maprange(mb, n3.outputs['Fac'], 0.35, 0.8, 0.25, 1.0))   # kicked-about lower wall
             high = maprange(mb, z, 1.9, 2.6, 0.0, 1.0)                                                                                              # smoke / grease near the ceiling
             gr = math_node(mb, 'ADD', math_node(mb, 'MULTIPLY', scuff, 0.20), math_node(mb, 'MULTIPLY', high, 0.10))
-            stain = maprange(mb, n1.outputs['Fac'], 0.55, 0.85, 0.0, 0.10)
+            stain = maprange(mb, n1.outputs['Fac'], 0.55, 0.85, 0.0, 0.05)
             dark = math_node(mb, 'SUBTRACT', 1.0, math_node(mb, 'ADD', gr, stain), True)
             c = mix_color(mb, 1.0, c, dark, blend='MULTIPLY')
         bv = None

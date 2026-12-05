@@ -23,8 +23,8 @@ ROOT = os.path.dirname(HERE)
 OUT = os.path.join(ROOT, 'out')
 FIN = os.path.join(OUT, 'final')
 FPS = 24
-LEN = {1: 72, 2: 84, 3: 96, 4: 96, 5: 96, 6: 108, 7: 108}
-ORDER = [1, 2, 3, 4, 5, 6, 7]
+LEN = {20: 60, 21: 60, 22: 36, 23: 318, 1: 72, 2: 84, 3: 96, 4: 96, 5: 96, 6: 108, 7: 108}
+ORDER = [20, 21, 22, 23, 1, 2, 3, 4, 5, 6, 7]       # prologue (TV news, blast, walk into the light) first, then the main film
 START = {}
 _n = 0
 for s in ORDER:
@@ -33,7 +33,8 @@ for s in ORDER:
 BODY = _n                      # 660
 TITLE_FRAMES = 84
 TOTAL = BODY + TITLE_FRAMES
-RENDER_ARGS = {}               # optional per-shot overrides for the autonomous pipeline: {shot: ['--samples', '14', ...]}
+_ROOM_ARGS = ['--scale', '0.7', '--samples', '24', '--min-samples', '4', '--threshold', '0.05']
+RENDER_ARGS = {20: _ROOM_ARGS, 21: _ROOM_ARGS, 22: _ROOM_ARGS, 23: _ROOM_ARGS}   # per-shot overrides for the autonomous pipeline
 FADE_IN = 12
 FADE_OUT = 10                  # at the end of shot 7
 
@@ -58,6 +59,9 @@ def _job(args):
     g = gain_for(shot, f)
     if g < 1.0:
         img *= g ** 1.6
+    if shot == 1 and f <= 14:                         # the prologue ends in white light: the film proper fades up out of it
+        w = ((15 - f) / 15.0) ** 1.5
+        img = img * (1 - w) + 255.0 * w
     cv2.imwrite(dest, np.clip(img + 0.5, 0, 255).astype(np.uint8)[..., ::-1])
     return dest
 
