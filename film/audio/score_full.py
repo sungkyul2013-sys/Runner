@@ -1,7 +1,7 @@
 """Full-film score: prologue (TV broadcast, alert, blast, aftermath) + the original score for shots 1-7 + ending (time-lapse, warm swell) + end card.
 
 Timeline at 24 fps (frames -> seconds):
-    prologue 0 - 19.75 s | main film 19.75 - 47.25 s | ending 47.25 - 62.75 s | end card 62.75 - 69.25 s
+    prologue 0 - 19.75 s | main film 19.75 - 62.21 s | ending 62.21 - 77.71 s | end card 77.71 - 84.21 s   (main film re-timed: see SH)
 Picture anchors in the prologue: alert text 4.0 s, countdown beeps 4.0 / 4.5 / 5.0, flash at 5.54 s (master frame 133), the robot walks 11.7 - 17.9 s,
 the front door floods the room with light from 17.9 s to the cut at 19.75 s.
 
@@ -16,7 +16,9 @@ import score as S
 
 SR = S.SR
 OFF_MAIN = 19.75
-TOT = 69.5
+S.RETIME = True                                                      # shots 1-7 were re-timed (src/retime.py): the original score is warped to follow them
+SH = S.TW(31.5) - 31.5                                               # seconds the main film grew by (everything after it moves later)
+TOT = 69.5 + SH
 N2 = int(SR * TOT)
 
 
@@ -58,7 +60,9 @@ def babble(d):
 
 
 def build():
-    base_L, base_R = S.build()                                       # the original 31.5 s score (shots 1-7 + title tail)
+    S.DUR = S.TW(31.5)
+    S.N = int(SR * S.DUR)
+    base_L, base_R = S.build()                                       # the original 31.5 s score, time-warped to the re-timed shots 1-7 + title tail
     S.N = N2                                                         # Mix.add clips to the module-level N
     M = Mix2()
     rng = S.RNG
@@ -119,7 +123,7 @@ def build():
     M.add(rs, 17.55, 0.20, 0.0, 0.4)
 
     # ======================================================================= ENDING 47.25 - 62.75 s
-    E0 = 47.25
+    E0 = 47.25 + SH
     # time-lapse: wood ticks that accelerate (days passing), then dissolve into the swell
     t_, k_ = 0.0, 0
     while t_ < 5.6:
@@ -130,25 +134,25 @@ def build():
         t_ += 0.5 * (1.0 - 0.72 * (t_ / 5.6))
         k_ += 1
     # warm progression D - A - Bm - G - D  (D major, the dead world gone green)
-    prog = [((50, 57, 62, 66), 49.0, 3.6), ((45, 52, 57, 61, 64), 52.5, 3.6), ((47, 54, 59, 62, 66), 56.0, 3.6), ((43, 50, 55, 59, 62), 59.3, 3.6), ((50, 57, 62, 66, 69), 62.6, 7.0)]
+    prog = [((50, 57, 62, 66), 49.0 + SH, 3.6), ((45, 52, 57, 61, 64), 52.5 + SH, 3.6), ((47, 54, 59, 62, 66), 56.0 + SH, 3.6), ((43, 50, 55, 59, 62), 59.3 + SH, 3.6), ((50, 57, 62, 66, 69), 62.6 + SH, 7.0)]
     for notes, t0, d in prog:
-        g = 0.30 if t0 < 62 else 0.34
+        g = 0.30 if t0 < 62 + SH else 0.34
         M.add(S.pad([S.hz(n) for n in notes], d + 1.5, 1.8, 2.5, 2600.0), t0, g, 0.0, 0.65)
         M.add(S.pad([S.hz(notes[0] - 12)], d + 1.0, 1.2, 2.0, 400.0), t0, 0.18, 0.0, 0.3)
     arp = (74, 78, 81, 86, 81, 78)
     for k in range(22):                                              # gentle pluck arpeggio under shots 9-10
-        t0 = 53.2 + k * 0.42
+        t0 = 53.2 + SH + k * 0.42
         M.add(S.pluck(S.hz(arp[k % len(arp)]), 1.4, 1.0), t0, 0.10 + 0.05 * min(1.0, k / 10.0), -0.4 + 0.8 * ((k % len(arp)) / (len(arp) - 1)), 0.6)
-    for t0 in (53.0, 55.4, 57.1, 58.3, 59.9, 60.8):                  # birdsong as the valley wakes
+    for t0 in [x + SH for x in (53.0, 55.4, 57.1, 58.3, 59.9, 60.8)]:                  # birdsong as the valley wakes
         tt = S.T(0.35)
         f0 = 3100 + 700 * rng.random()
         bs = np.sin(2 * np.pi * np.cumsum(f0 + 900 * np.sin(2 * np.pi * 9 * tt)) / SR) * np.sin(np.pi * tt / 0.35) ** 2
         M.add(bs * 0.06, t0, 1.0, rng.uniform(-0.8, 0.8), 0.7)
-    M.add(S.lowpass(S.noise(14.0), 700.0, 1.5) * (0.6 + 0.4 * np.sin(2 * np.pi * 0.17 * S.T(14.0))), 49.0, 0.035, 0.3, 0.4)   # soft breeze
+    M.add(S.lowpass(S.noise(14.0), 700.0, 1.5) * (0.6 + 0.4 * np.sin(2 * np.pi * 0.17 * S.T(14.0))), 49.0 + SH, 0.035, 0.3, 0.4)   # soft breeze
     # the finale: bell on the title, one last seed tick
-    M.add(S.bell(S.hz(86), 6.0, 0.9), 62.75, 0.30, 0.0, 1.0)
-    M.add(S.bell(S.hz(74), 6.5, 0.9), 62.8, 0.24, 0.1, 1.0)
-    M.add(S.bell(S.hz(93), 5.0, 0.6), 65.0, 0.16, -0.2, 1.0)
+    M.add(S.bell(S.hz(86), 6.0, 0.9), 62.75 + SH, 0.30, 0.0, 1.0)
+    M.add(S.bell(S.hz(74), 6.5, 0.9), 62.8 + SH, 0.24, 0.1, 1.0)
+    M.add(S.bell(S.hz(93), 5.0, 0.6), 65.0 + SH, 0.16, -0.2, 1.0)
 
     # ---- mix down: original score placed at 19.75 s, reverb, master
     L = M.L * 1.35
