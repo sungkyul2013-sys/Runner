@@ -289,6 +289,33 @@ def _tw(f, txt):
     return f.getlength(txt)
 
 
+def _runs(text):
+    """Split into (is_digit, chunk) so numerals can use a clean sans while Hangul keeps the display face."""
+    out, cur, kind = [], '', None
+    for ch in text:
+        k = ch.isdigit()
+        if kind is None or k == kind:
+            cur += ch
+        else:
+            out.append((kind, cur))
+            cur = ch
+        kind = k
+    if cur:
+        out.append((kind, cur))
+    return out
+
+
+def _runs_width(text, size):
+    return sum(_tw(_font(INTER['ExtraBold'] if dg else KO, int(size * (0.93 if dg else 1.0))), ch) for dg, ch in _runs(text))
+
+
+def _draw_runs(d, x, base_y, text, size, fill):
+    for dg, ch in _runs(text):
+        f = _font(INTER['ExtraBold'] if dg else KO, int(size * (0.93 if dg else 1.0)))
+        d.text((x, base_y), ch, font=f, fill=fill, anchor='ls')
+        x += _tw(f, ch)
+
+
 def overlay_ui(img, t):
     """Clean live-news chrome: LIVE badge + camera readout (top), headline plate and a scrolling ticker (bottom), viewfinder marks.
     Drawn crisp at 3x and composited after the picture look, so the glitch layer tears it like real signal damage."""
@@ -341,8 +368,7 @@ def overlay_ui(img, t):
     d.ellipse(((rx - wr - 18) * s, (T + 21) * s, (rx - wr - 8) * s, (T + 31) * s), fill=(235, 30, 36, int(255 * e_live) if rec_on else int(70 * e_live)))
 
     # bottom: headline plate (wipes in from the left)
-    hf = _font(KO, 31 * s)
-    hw = int(_tw(hf, HEADLINE) / s) + 46
+    hw = int(_runs_width(HEADLINE, 31 * s) / s) + 46
     hy0, hy1 = H - 30 - 30 - 6 - 52, H - 30 - 30 - 6
     hx1 = L + 12 + hw
     reveal = int((L + (hx1 - L) * e_head) * s)
@@ -351,7 +377,7 @@ def overlay_ui(img, t):
     pd.rectangle((L * s, hy0 * s, hx1 * s, hy1 * s), fill=(6, 12, 34, 232))
     pd.rectangle((L * s, hy0 * s, (L + 12) * s, hy1 * s), fill=(214, 20, 30, 255))
     pd.rectangle(((L + 12) * s, hy0 * s, hx1 * s, (hy0 + 2) * s), fill=(120, 150, 235, 255))
-    pd.text(((L + 12 + 22) * s, ((hy0 + hy1) / 2 + 1) * s), HEADLINE, font=hf, fill=(255, 255, 255, 255), anchor='lm')
+    _draw_runs(pd, (L + 12 + 22) * s, ((hy0 + hy1) / 2 + 11.5) * s, HEADLINE, 31 * s, (255, 255, 255, 255))
     mask = Image.new('L', layer.size, 0)
     ImageDraw.Draw(mask).rectangle((0, 0, reveal, H * s), fill=255)
     layer.paste(plate, (0, 0), Image.composite(plate.getchannel('A'), Image.new('L', layer.size, 0), mask))
@@ -372,7 +398,7 @@ def overlay_ui(img, t):
         td.text((x * s, ((ty0 + ty1) / 2 + 0.5) * s), unit, font=tf, fill=(255, 255, 255, 255), anchor='lm')
         x += uw
     tm = Image.new('L', layer.size, 0)
-    ImageDraw.Draw(tm).rectangle(((L + 12) * s, ty0 * s, (tx1 - 6) * s, ty1 * s), fill=255)
+    ImageDraw.Draw(tm).rectangle(((L + 12) * s, ty0 * s, max(L + 12, tx1 - 6) * s, ty1 * s), fill=255)
     tick.putalpha(Image.composite(tick.getchannel('A'), Image.new('L', layer.size, 0), tm))
     layer = Image.alpha_composite(layer, tick)
 
