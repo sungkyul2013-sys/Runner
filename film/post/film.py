@@ -116,22 +116,77 @@ def hg(cos_t, g):
 
 
 # ------------------------------------------------------------------ atmosphere
+def _norm_blur(img, mask, sigma):
+    """Colour of the nearest pure region: Gaussian blur of the masked image normalised by the blurred mask."""
+    m = mask.astype(np.float32)
+    num = cv2.GaussianBlur(img * m[..., None], (0, 0), sigma)
+    den = cv2.GaussianBlur(m, (0, 0), sigma)[..., None]
+    return num / np.maximum(den, 1e-4), den[..., 0]
+
+
+def sky_coverage(img, depth):
+    """Soft sky coverage + estimated sky colour.
+
+    The depth pass is point-sampled (binary: surface depth or ~1e10 for sky) while the OIDN-denoised beauty has a ~3 px soft edge.
+    Fogging the soft edge pixels with the surface transmittance leaves a bright halo, so we unmix the edge band: the sky colour
+    is taken from the nearest pure sky, the surface colour from the nearest pure surface, and the coverage from luminance."""
+    sky = depth > 1e8
+    sk8 = sky.astype(np.uint8)
+    k = np.ones((7, 7), np.uint8)
+    band = (cv2.dilate(sk8, k) != cv2.erode(sk8, k)) & True
+    pure_s = cv2.erode(sk8, np.ones((11, 11), np.uint8)) > 0
+    pure_b = cv2.dilate(sk8, np.ones((11, 11), np.uint8)) == 0
+    sky_c, ds = _norm_blur(img, pure_s, 3.0)
+    bld_c, db = _norm_blur(img, pure_b, 3.0)
+    lw = np.array([0.2126, 0.7152, 0.0722], np.float32)
+    L, Ls, Lb = img @ lw, sky_c @ lw, bld_c @ lw
+    den = Ls - Lb
+    ok = (np.abs(den) > 0.08 * np.maximum(Ls, 0.05)) & (ds > 1e-3) & (db > 1e-3)
+    a = np.clip((L - Lb) / np.where(ok, den, 1.0), 0.0, 1.0)
+    alpha = np.where(band & ok, a, sky.astype(np.float32)).astype(np.float32)
+    sky_col = np.where((band & ok)[..., None], sky_c, img)
+    return alpha, sky_col, sky
+
+
 def apply_fog(img, depth, dirs, fwd, pos, sun, A):
+    """Depth-based exponential height fog with a forward-scattering sun phase function (sky is fogged with the far transmittance)."""
+    alpha, sky_col, sky = sky_coverage(img, depth)
+    real = np.where(sky, np.float32(3e4), depth).astype(np.float32)
+    near = cv2.erode(real, np.ones((9, 9), np.uint8))            # nearest real surface depth within 4 px
+    d_est = np.where(sky, np.minimum(near, 3e4), depth)
     cosang = np.maximum(dirs @ fwd, 0.05)
-    t = np.minimum(depth / cosang, A.get('tmax', 20000.0))
     H = A['H']
     k = dirs[..., 2] / H
     ks = np.where(np.abs(k) < 1e-6, 1e-6, k)
     h0 = max(float(pos[2]), 0.0)
-    tau = A['sigma'] * math.exp(-h0 / H) * (1 - np.exp(-ks * t)) / ks + A.get('floor', 0.0) * t
-    T = cv2.GaussianBlur(np.exp(-tau).astype(np.float32), (0, 0), 1.1)[..., None]
+
+    def trans(dd):
+        t = np.minimum(dd / cosang, A.get('tmax', 20000.0))
+        tau = A['sigma'] * math.exp(-h0 / H) * (1 - np.exp(-ks * t)) / ks + A.get('floor', 0.0) * t
+        return np.exp(-tau)
+
+    T_b = trans(d_est).astype(np.float32)[..., None]
+    T_s = trans(np.full_like(d_est, A.get('tmax', 20000.0))).astype(np.float32)[..., None]
+    a3 = alpha[..., None]
+    sky_part = a3 * sky_col
+    bld_part = np.maximum(img - sky_part, 0.0)
+    T = (1 - a3) * T_b + a3 * T_s
     cs = dirs @ sun
     ph = hg(cs, A.get('g', 0.6))[..., None]
     amb = np.array(A['amb'], np.float32)
     sc_ = np.array(A['sun'], np.float32)
     fogc = amb + sc_ * ph
-    # sun disc / bright sky shouldn't be washed out totally: keep a fraction of it
-    return img * T + fogc * (1 - T), T[..., 0]
+    out = bld_part * T_b + sky_part * T_s + fogc * (1 - T)
+    # corner pixels with too little pure neighbourhood can overshoot: clamp the edge band to the local maximum of the pure regions
+    sk8 = sky.astype(np.uint8)
+    band = cv2.dilate(sk8, np.ones((7, 7), np.uint8)) != cv2.erode(sk8, np.ones((7, 7), np.uint8))
+    pure = ~band
+    lim = cv2.dilate(np.where(pure[..., None], out, 0.0).astype(np.float32), np.ones((9, 9), np.uint8))
+    out = np.where(band[..., None], np.minimum(out, lim * 1.05), out)
+    wide = cv2.dilate(sk8, np.ones((5, 5), np.uint8)) != cv2.erode(sk8, np.ones((5, 5), np.uint8))
+    med = cv2.medianBlur(out.astype(np.float32), 3)       # point-sampled depth => isolated mis-classified edge pixels
+    out = np.where(wide[..., None], med, out)
+    return out, T[..., 0]
 
 
 def sun_screen(cj, f, sun, W, H):

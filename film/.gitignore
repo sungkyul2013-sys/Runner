@@ -1,4 +1,3 @@
-film/out/
+out/
 __pycache__/
 *.pyc
-*.exr
