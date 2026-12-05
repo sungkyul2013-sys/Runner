@@ -143,42 +143,60 @@ def cool_fog(A, tb):
     return dict(A, amb=tuple(float(x) for x in cool_vec(A['amb'], k)), sun=tuple(float(x) for x in cool_vec(A['sun'], k * 0.9)), cool=k)
 
 
-def sky_coverage(img, depth):
-    """Soft sky coverage + estimated sky colour.
+def _sstep(x, a, b):
+    t = np.clip((x - a) / (b - a), 0.0, 1.0)
+    return t * t * (3 - 2 * t)
 
-    The depth pass is point-sampled (binary: surface depth or ~1e10 for sky) while the OIDN-denoised beauty has a ~3 px soft edge.
-    Fogging the soft edge pixels with the surface transmittance leaves a bright halo, so we unmix the edge band: the sky colour
-    is taken from the nearest pure sky, the surface colour from the nearest pure surface, and the coverage from luminance."""
-    sky = depth > 1e8
+
+def sky_coverage(img, depth):
+    """Soft sky coverage, estimated sky colour and an edge-cleaned beauty.
+
+    The depth pass is point-sampled (binary: surface depth or ~1e10 for sky, with a pixel-level jagged boundary) while the beauty has an
+    out-of-focus edge of anything from 1 to 12 px.  The edge position is known from the mask; the edge *width* is fitted from the beauty:
+    the mask is blurred with a few candidate widths and the one that best reproduces the beauty (mix of the nearest pure sky and pure
+    surface colours) wins.  Where the fitted edge is wide (a defocused horizon / building) the ramp carries no detail, so it is rebuilt as
+    coverage*sky + (1-coverage)*extrapolated-surface: smooth, monotone, no jagged or pale rims.  Sharp (in-focus) edges keep the beauty."""
+    sky = cv2.medianBlur((depth > 1e8).astype(np.uint8), 5) > 0      # grazing terrain rays near a horizon miss pixel by pixel: drop that flicker
     sk8 = sky.astype(np.uint8)
-    k = np.ones((7, 7), np.uint8)
-    band = (cv2.dilate(sk8, k) != cv2.erode(sk8, k)) & True
-    pure_s = cv2.erode(sk8, np.ones((11, 11), np.uint8)) > 0
-    pure_b = cv2.dilate(sk8, np.ones((11, 11), np.uint8)) == 0
-    sky_c, ds = _norm_blur(img, pure_s, 3.0)
-    bld_c, db = _norm_blur(img, pure_b, 3.0)
-    lw = np.array([0.2126, 0.7152, 0.0722], np.float32)
-    L, Ls, Lb = img @ lw, sky_c @ lw, bld_c @ lw
-    den = Ls - Lb
-    ok = (np.abs(den) > 0.08 * np.maximum(Ls, 0.05)) & (ds > 1e-3) & (db > 1e-3)
-    a = np.clip((L - Lb) / np.where(ok, den, 1.0), 0.0, 1.0)
-    alpha = np.where(band & ok, a, sky.astype(np.float32)).astype(np.float32)
+    skf = sky.astype(np.float32)
+    band = cv2.dilate(sk8, np.ones((31, 31), np.uint8)) != cv2.erode(sk8, np.ones((31, 31), np.uint8))
+    pure_s = cv2.erode(sk8, np.ones((29, 29), np.uint8)) > 0
+    pure_b = cv2.dilate(sk8, np.ones((29, 29), np.uint8)) == 0
+    sky_c, ds = _norm_blur(img, pure_s, 8.0)
+    bld_c, db = _norm_blur(img, pure_b, 8.0)
+    conf = _sstep(np.minimum(ds, db), 0.03, 0.12)
+    ok = (ds > 2e-3) & (db > 2e-3)
+    sigmas = (0.7, 1.6, 3.0, 4.6, 6.5)
+    errs, alps = [], []
+    for sg in sigmas:
+        al = cv2.GaussianBlur(skf, (0, 0), sg)
+        pred = al[..., None] * sky_c + (1 - al[..., None]) * bld_c
+        e = ((img - pred) ** 2).sum(-1) / (1e-3 + (img ** 2).sum(-1) * 0.1 + 0.02)
+        errs.append(cv2.GaussianBlur(e, (0, 0), 5.0))
+        alps.append(al)
+    errs = np.stack(errs, 0)
+    alps = np.stack(alps, 0)
+    idx = errs.argmin(0)
+    a_fit = cv2.GaussianBlur(np.take_along_axis(alps, idx[None], 0)[0], (0, 0), 0.8)
+    sg_map = cv2.GaussianBlur(np.array(sigmas, np.float32)[idx], (0, 0), 3.0)
+    soft = cv2.GaussianBlur(skf, (0, 0), 1.6)
+    alpha = np.where(band & ok, a_fit, np.where(band, soft, skf)).astype(np.float32)
     sky_col = np.where((band & ok)[..., None], sky_c, img)
-    # where unmixing is unreliable (ragged / flickering classification at soft distant edges) smooth the coverage so the fog cannot speckle
-    wide = cv2.dilate(sk8, np.ones((9, 9), np.uint8)) != cv2.erode(sk8, np.ones((9, 9), np.uint8))
-    alpha = np.where(wide, cv2.GaussianBlur(alpha, (0, 0), 1.6), alpha).astype(np.float32)
-    return alpha, sky_col, sky
+    # defocused ramp (fitted width >= ~2 px): rebuilt in apply_fog as a clean mix of the two fogged sides
+    w_ramp = (_sstep(sg_map, 1.9, 3.4) * _sstep(np.minimum(alpha, 1 - alpha), 0.0, 0.08) * (band & ok))[..., None].astype(np.float32)
+    return alpha, sky_col, sky, img, bld_c, w_ramp
 
 
 def apply_fog(img, depth, dirs, fwd, pos, sun, A):
     """Depth-based exponential height fog with a forward-scattering sun phase function (sky is fogged with the far transmittance)."""
-    alpha, sky_col, sky = sky_coverage(img, depth)
+    alpha, sky_col, sky, img, bld_c, w_ramp = sky_coverage(img, depth)
     sky_col0 = sky_col
     if A.get('cool'):
         sky_col = cool_vec(sky_col, A['cool'])
-    real = np.where(sky, np.float32(3e4), depth).astype(np.float32)
+    rawsky = depth > 1e8
+    real = np.where(rawsky, np.float32(3e4), depth).astype(np.float32)
     near = cv2.erode(real, np.ones((9, 9), np.uint8))            # nearest real surface depth within 4 px
-    d_est = np.where(sky, np.minimum(near, 3e4), depth)
+    d_est = np.where(rawsky, np.minimum(near, 3e4), depth)
     cosang = np.maximum(dirs @ fwd, 0.05)
     H = A['H']
     k = dirs[..., 2] / H
@@ -201,7 +219,12 @@ def apply_fog(img, depth, dirs, fwd, pos, sun, A):
     T_s = trans(np.full_like(d_est, A.get('tmax', 20000.0))).astype(np.float32)[..., None]
     a3 = alpha[..., None]
     sky_part = a3 * sky_col
-    bld_part = np.maximum(img - a3 * sky_col0, 0.0)        # the surface part is what is left after removing the ORIGINAL sky colour
+    # the surface part is what is left after removing the ORIGINAL sky colour.  Where that over-subtracts (the sky near a horizon is darker
+    # and of a different hue than the sky colour sampled further up, so some channels go negative: a purple/blue line) fall back to the
+    # colour-consistent estimate (1-a) * extrapolated surface colour instead of clamping channel by channel.
+    rem = img - a3 * sky_col0
+    bad = _sstep(-rem.min(-1, keepdims=True) / (img.mean(-1, keepdims=True) + 1e-3), 0.0, 0.12)
+    bld_part = np.maximum(rem, 0.0) * (1 - bad) + (1 - a3) * bld_c * bad
     T = (1 - a3) * T_b + a3 * T_s
     cs = dirs @ sun
     ph = hg(cs, A.get('g', 0.6))[..., None]
@@ -209,13 +232,38 @@ def apply_fog(img, depth, dirs, fwd, pos, sun, A):
     sc_ = np.array(A['sun'], np.float32)
     fogc = amb + sc_ * ph
     out = bld_part * T_b + sky_part * T_s + fogc * (1 - T)
-    # corner pixels with too little pure neighbourhood can overshoot: clamp the edge band to the local maximum of the pure regions
+    if float(w_ramp.max()) > 0.0:
+        m = (~sky).astype(np.float32)
+        tb_ext = (cv2.GaussianBlur(T_b[..., 0] * m, (0, 0), 6.0) / np.maximum(cv2.GaussianBlur(m, (0, 0), 6.0), 1e-4))[..., None]
+        tb_ext = np.where(cv2.GaussianBlur(m, (0, 0), 6.0)[..., None] > 1e-3, tb_ext, T_b)
+        s_out = sky_col * T_s + fogc * (1 - T_s)
+        b_out = bld_c * tb_ext + fogc * (1 - tb_ext)
+        syn = a3 * s_out + (1 - a3) * b_out
+        out = out * (1 - w_ramp) + syn * w_ramp
     sk8 = sky.astype(np.uint8)
-    band = cv2.dilate(sk8, np.ones((7, 7), np.uint8)) != cv2.erode(sk8, np.ones((7, 7), np.uint8))
-    pure = ~band
-    lim = cv2.dilate(np.where(pure[..., None], out, 0.0).astype(np.float32), np.ones((9, 9), np.uint8))
-    valid = lim.max(-1, keepdims=True) > 0.0              # slivers of sky / thin poles have no pure neighbour: nothing to clamp to (this used to turn them black)
-    out = np.where(band[..., None] & valid, np.minimum(out, lim * 1.05), out)
+    # The coverage estimate can still be off on wide out-of-focus ramps, and the sky part is much brighter than a backlit surface, so
+    # a small error shows as a pale (or dark) rim.  Physically an edge pixel is a mix of the two sides: clamp it, per channel, to the
+    # range spanned by the nearest pure sky pixels and pure surface pixels (both already fogged).
+    pure_s = cv2.erode(sk8, np.ones((9, 9), np.uint8)) > 0
+    pure_b = cv2.dilate(sk8, np.ones((9, 9), np.uint8)) == 0
+    reach = np.ones((41, 41), np.uint8)
+    o32 = out.astype(np.float32)
+    big = np.float32(1e9)
+    ms, mb = pure_s[..., None], pure_b[..., None]
+    hi_s = cv2.dilate(np.where(ms, o32, 0.0).astype(np.float32), reach)
+    hi_b = cv2.dilate(np.where(mb, o32, 0.0).astype(np.float32), reach)
+    lo_s = cv2.erode(np.where(ms, o32, big).astype(np.float32), reach)
+    lo_b = cv2.erode(np.where(mb, o32, big).astype(np.float32), reach)
+    both = (hi_s.max(-1, keepdims=True) > 0.0) & (hi_b.max(-1, keepdims=True) > 0.0)       # thin limbs / slivers have no pure interior: not clamped here
+    hi = np.maximum(hi_s, hi_b)
+    lo = np.minimum(lo_s, lo_b)
+    band = cv2.dilate(sk8, np.ones((35, 35), np.uint8)) != cv2.erode(sk8, np.ones((35, 35), np.uint8))
+    out = np.where(band[..., None] & both, np.minimum(np.maximum(out, lo), hi), out)
+    # always: the thin-edge fallback, an upper clamp to the local maximum of the pure pixels next to the edge (no lower one: it blackened slivers)
+    nb7 = cv2.dilate(sk8, np.ones((7, 7), np.uint8)) != cv2.erode(sk8, np.ones((7, 7), np.uint8))
+    lim = cv2.dilate(np.where((~nb7)[..., None], out, 0.0).astype(np.float32), np.ones((9, 9), np.uint8))
+    okl = lim.max(-1, keepdims=True) > 0.0
+    out = np.where(nb7[..., None] & okl, np.minimum(out, lim * 1.05), out)
     wide = cv2.dilate(sk8, np.ones((5, 5), np.uint8)) != cv2.erode(sk8, np.ones((5, 5), np.uint8))
     med = cv2.medianBlur(out.astype(np.float32), 3)       # point-sampled depth => isolated mis-classified edge pixels
     out = np.where(wide[..., None], med, out)
