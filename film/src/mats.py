@@ -38,11 +38,13 @@ def sand(name='Sand', color=SAND, scale=1.0, wet=0.0, green=None):
     col = mix_color(mb, maprange(mb, big.outputs['Fac'], 0.35, 0.65), dark, light)
     col = mix_color(mb, maprange(mb, medium.outputs['Fac'], 0.4, 0.6, 0, 0.35), col, dark)
     if green is not None:
+        if callable(green):
+            green = green(mb, obj)
         grass = mb.n('ShaderNodeTexNoise', {'Scale': 18.0, 'Detail': 6.0})
         mb.l(obj, grass.inputs['Vector'])
         gcol = mix_color(mb, grass.outputs['Fac'], (0.05, 0.12, 0.02), (0.14, 0.28, 0.04))
         col = mix_color(mb, green, col, gcol)
-    p = principled(mb, **{'Roughness': 0.9 - 0.5 * wet, 'Specular IOR Level': 0.3, 'Sheen Weight': 0.25, 'Sheen Roughness': 0.6})
+    p = principled(mb, **{'Roughness': 0.9 - 0.25 * wet, 'Specular IOR Level': 0.3 - 0.12 * wet, 'Sheen Weight': 0.25, 'Sheen Roughness': 0.6})
     mb.l(col, p.inputs['Base Color'])
     mb.l(nrm, p.inputs['Normal'])
     if wet > 0:
@@ -407,3 +409,83 @@ def fog_card(name='DustCard', color=(0.75, 0.45, 0.22), density=0.5, scale=0.004
     em = mb.n('ShaderNodeEmission', {'Color': (*color, 1), 'Strength': emit})
     s = mix_shader(mb, 0.0 if emit == 0 else 0.5, d.outputs['BSDF'], em.outputs['Emission'])
     return mb.finish(mix_shader(mb, alpha, tr.outputs['BSDF'], s))
+
+
+# --------------------------------------------------------------------------- building facades
+def facade_concrete(name='FacadeConcrete'):
+    """Weathered cast concrete for detailed towers: per-building tint, rain-streak grime, pitting, bevelled edges, dirt in reveals."""
+    mb = MB(name)
+    tc = texcoord(mb)
+    obj = tc.outputs['Object']
+    oi = mb.n('ShaderNodeObjectInfo')
+    rnd = oi.outputs['Random']
+    mid = noise_tex(mb, 5.0, 6.0, 0.6, obj, 0.2)
+    large = noise_tex(mb, 0.35, 3.0, 0.5, obj)
+    fine = noise_tex(mb, 150.0, 3.0, 0.65, obj)
+    # rain / grime streaks: noise squashed along Z so it stretches vertically
+    mp = mb.n('ShaderNodeMapping')
+    mp.inputs['Scale'].default_value = (1.4, 1.4, 0.10)
+    mb.l(obj, mp.inputs['Vector'])
+    st = noise_tex(mb, 8.0, 5.0, 0.62, mp.outputs['Vector'])
+    st2 = noise_tex(mb, 30.0, 3.0, 0.6, mp.outputs['Vector'])
+    streak = maprange(mb, math_node(mb, 'ADD', math_node(mb, 'MULTIPLY', st.outputs['Fac'], 0.7), math_node(mb, 'MULTIPLY', st2.outputs['Fac'], 0.3)), 0.48, 0.74, 0.0, 0.8)
+    # per-building palette: warm sandstone / grey / bluish-grey
+    pal = mix_color(mb, maprange(mb, rnd, 0.0, 1.0), (0.46, 0.385, 0.30), (0.36, 0.385, 0.41))
+    pal = mix_color(mb, maprange(mb, math_node(mb, 'FRACT', math_node(mb, 'MULTIPLY', rnd, 5.7)), 0.0, 1.0, 0.0, 0.6), pal, (0.46, 0.30, 0.19))
+    dark = mix_color(mb, 0.55, pal, (0.0, 0.0, 0.0))
+    col = mix_color(mb, maprange(mb, mid.outputs['Fac'], 0.3, 0.72), dark, mix_color(mb, 0.0, pal, pal))
+    col = mix_color(mb, maprange(mb, large.outputs['Fac'], 0.35, 0.7, 0.0, 0.45), col, (0.12, 0.105, 0.09))
+    col = mix_color(mb, streak, col, (0.035, 0.03, 0.026))
+    col = mix_color(mb, maprange(mb, fine.outputs['Fac'], 0.55, 0.8, 0.0, 0.25), col, (0.02, 0.018, 0.016))
+    h = math_node(mb, 'ADD', math_node(mb, 'MULTIPLY', mid.outputs['Fac'], 0.35), math_node(mb, 'MULTIPLY', fine.outputs['Fac'], 0.35))
+    bv = mb.n('ShaderNodeBevel', {'Radius': 0.06}, samples=4)
+    nrm = _bump(mb, h, 0.55, 0.03, normal_in=bv.outputs['Normal'])
+    p = principled(mb, Roughness=0.9, **{'Specular IOR Level': 0.3})
+    mb.l(col, p.inputs['Base Color'])
+    mb.l(nrm, p.inputs['Normal'])
+    surf = cavity(mb, p.outputs['BSDF'], 0.8, 0.5, (0.03, 0.024, 0.019))
+    dm = dust_mask(mb, 0.85, 9.0, 0.3, 0.75)
+    dp = principled(mb, **{'Base Color': (*DUST, 1), 'Roughness': 0.95})
+    return mb.finish(mix_shader(mb, dm, surf, dp.outputs['BSDF']))
+
+
+def facade_interior(name='FacadeInterior'):
+    """Dark, dusty room interior seen through empty window openings and broken floors."""
+    mb = MB(name)
+    tc = texcoord(mb)
+    obj = tc.outputs['Object']
+    n1 = noise_tex(mb, 3.0, 5.0, 0.6, obj)
+    n2 = noise_tex(mb, 60.0, 3.0, 0.6, obj)
+    col = mix_color(mb, maprange(mb, n1.outputs['Fac'], 0.3, 0.7), (0.020, 0.018, 0.017), (0.085, 0.072, 0.06))
+    nrm = _bump(mb, math_node(mb, 'ADD', n1.outputs['Fac'], n2.outputs['Fac']), 0.4, 0.03)
+    p = principled(mb, Roughness=0.95)
+    mb.l(col, p.inputs['Base Color'])
+    mb.l(nrm, p.inputs['Normal'])
+    return mb.finish(cavity(mb, p.outputs['BSDF'], 0.7, 0.6, (0.01, 0.009, 0.008)))
+
+
+def facade_glass(name='FacadeGlass'):
+    """Tinted curtain glass: per-pane tint, dirt film, some panes see-through to the dark interior."""
+    mb = MB(name)
+    tc = texcoord(mb)
+    obj = tc.outputs['Object']
+    vd = mb.n('ShaderNodeVectorMath', operation='DIVIDE')
+    mb.l(obj, vd.inputs[0])
+    vd.inputs[1].default_value = (3.4, 3.4, 3.7)
+    vf = mb.n('ShaderNodeVectorMath', operation='FLOOR')
+    mb.l(vd.outputs['Vector'], vf.inputs[0])
+    wn = mb.n('ShaderNodeTexWhiteNoise', noise_dimensions='3D')
+    mb.l(vf.outputs['Vector'], wn.inputs['Vector'])
+    rv = wn.outputs['Value']
+    rv2 = math_node(mb, 'FRACT', math_node(mb, 'MULTIPLY', rv, 7.31))
+    tint = mix_color(mb, rv, (0.012, 0.022, 0.030), (0.050, 0.044, 0.030))
+    film = noise_tex(mb, 7.0, 5.0, 0.6, obj)
+    film2 = noise_tex(mb, 1.6, 3.0, 0.5, obj)
+    dirt = maprange(mb, math_node(mb, 'ADD', film.outputs['Fac'], film2.outputs['Fac']), 0.9, 1.15, 0.0, 1.0)
+    base = mix_color(mb, math_node(mb, 'MULTIPLY', dirt, 0.6), tint, (0.18, 0.14, 0.10))
+    p = principled(mb, Roughness=0.05, Metallic=0.45, **{'Specular IOR Level': 1.0, 'IOR': 1.55})
+    mb.l(base, p.inputs['Base Color'])
+    mb.l(math_node(mb, 'ADD', 0.04, math_node(mb, 'MULTIPLY', dirt, 0.4)), p.inputs['Roughness'])
+    tr = mb.n('ShaderNodeBsdfTransparent')
+    seeth = math_node(mb, 'LESS_THAN', rv2, 0.22)
+    return mb.finish(mix_shader(mb, seeth, p.outputs['BSDF'], tr.outputs['BSDF']))

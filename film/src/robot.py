@@ -335,9 +335,11 @@ class Robot:
                 S.tube('el_cap', 0.0185, 0.0185, 0.009, M['brass'], loc=(k * 0.0345, 0, 0), rot=(0, math.pi / 2, 0), parent=el, rr=0.0025, segs=24)
             S.bellows('el_boot', 0.029, 0.036, 3, 0.0035, M['rubber'], loc=(0, 0, -0.034), parent=el)
             torn = (s == 'L' and self.arm_state == 'torn')
+            tearable = (s == 'L' and self.arm_state == 'tearable')
             if torn:
                 self._torn_stump(el)
                 continue
+            before = set(bpy.data.objects)
             S.tube('fore', 0.026, 0.031, 0.105, M['paint'], loc=(0, 0, -0.082), parent=el, rr=0.006, segs=40)
             S.squircle('fore_plate', (0.032, 0.012, 0.055), M['rust'], loc=(0, 0.029, -0.08), parent=el, p=5.0, cuts=6)
             wr = self._j('wr' + s, (0, 0, -FORE), el)
@@ -354,6 +356,15 @@ class Robot:
             th = self._j(f'th{s}', (0, -0.012, -0.046), wr)
             S.sphere('knuckle', 0.0092, M['dark'], parent=th, cuts=4)
             S.squircle('thumb', (0.0155, 0.0145, 0.044), M['paint'], loc=(0, 0, -0.02), parent=th, p=3.0, cuts=6)
+            if tearable:
+                self.fore_parts = [o for o in bpy.data.objects if o not in before and (o.parent is el)]
+                b2 = set(bpy.data.objects)
+                self._torn_stump(el)
+                self.stump_parts = [o for o in bpy.data.objects if o not in b2 and (o.parent is el)]
+            if s == 'R':
+                from . import mats as _m
+                self.M['seed_hand'] = _m.seed_glow(self.name + '_seedhand', (1.0, 0.62, 0.18), 12.0)
+                self.hand_seed = S.sphere('hand_seed', 0.036, self.M['seed_hand'], loc=(0, 0.012, -0.052), scale=(0.82, 0.8, 1.15), parent=wr, cuts=6)
 
     def _torn_stump(self, el):
         """Forearm snapped off: ragged shell, dark interior, loose wires."""
@@ -550,8 +561,16 @@ class Robot:
                 Ssh = Vector((sx * SH_X, 0.0, SH_Z))
                 T = Mt_inv @ to_sq(hand)
                 M_up, th, _ = ik2(Ssh, T, UPPER, FORE, Vector((0, 1, 0)), +1)
-                self._set('sh' + s, self._euler('sh' + s, M_up), f)
-                self._set('el' + s, (th, 0, 0), f)
+                e_ik = self._euler('sh' + s, M_up)
+                wgt = P.get('hand' + s + '_w', 1.0)
+                if wgt < 0.999:
+                    arm = P.get('arm' + s, (0.0, 0.0, 0.0))
+                    fk = (arm[0], -sx * arm[1], arm[3] if len(arm) > 3 else 0.0)
+                    self._set('sh' + s, tuple(lerp(fk[i], e_ik[i], wgt) for i in range(3)), f)
+                    self._set('el' + s, (lerp(arm[2], th, wgt), 0, 0), f)
+                else:
+                    self._set('sh' + s, e_ik, f)
+                    self._set('el' + s, (th, 0, 0), f)
             else:
                 arm = P.get('arm' + s, (0.0, 0.0, 0.0))
                 self._set('sh' + s, (arm[0], -sx * arm[1], arm[3] if len(arm) > 3 else 0.0), f)
@@ -646,6 +665,66 @@ class Robot:
             self.set_seed_color(f, P['seed_color'])
         self.M['led'].node_tree.nodes['strength'].outputs[0].keyframe_insert('default_value', frame=f)
 
+    def tear_arm(self, sc, f_tear, kick=(1.2, 2.6, 3.4), spin=(7.0, 3.0, 11.0), ground=None, gravity=9.5, f_end=None):
+        """Left forearm snaps off at f_tear and tumbles away.  Call after all key_pose calls.  Returns world pos at the break."""
+        from . import fx
+        el = self.J['elL']
+        sc.frame_set(f_tear)
+        bpy.context.view_layer.update()
+        mw = el.matrix_world.copy()
+        loc, quat, scl = mw.decompose()
+        fly = empty(self.name + '_flyarm', size=0.1)
+        clones = {}
+        for o in self.fore_parts:
+            stack = [(o, fly)]
+            while stack:
+                src, par = stack.pop()
+                c = src.copy()
+                if src.data is not None and src.type == 'CURVE':
+                    c.data = src.data
+                link(c, par)
+                for ch in src.children:
+                    stack.append((ch, c))
+        con = fly.constraints.new('COPY_TRANSFORMS')
+        con.target = el
+        con.influence = 1.0
+        con.keyframe_insert('influence', frame=f_tear - 1)
+        con.influence = 0.0
+        con.keyframe_insert('influence', frame=f_tear)
+        # free flight
+        rp0 = self.root.location.copy()
+        v = Vector(kick)
+        p = loc.copy()
+        rot = quat.to_euler('XYZ')
+        sp = Vector(spin)
+        f_end = f_end or sc.frame_end
+        hit = False
+        for f in range(f_tear, f_end + 1):
+            t = (f - f_tear) / FPS
+            fly.location = p
+            fly.rotation_euler = rot
+            fly.scale = scl
+            kf(fly, 'location', f)
+            kf(fly, 'rotation_euler', f)
+            kf(fly, 'scale', f)
+            v.z -= gravity / FPS
+            p = p + v / FPS
+            gz = ground(p.x, p.y) + 0.03 if ground else 0.03
+            if p.z < gz and v.z < 0:
+                p.z = gz
+                v = Vector((v.x * 0.55, v.y * 0.55, -v.z * 0.35))
+                sp *= 0.55
+            rot = Euler((rot[0] + sp.x / FPS, rot[1] + sp.y / FPS, rot[2] + sp.z / FPS))
+        fx.vis(fly, 1, False)
+        fx.vis(fly, f_tear, True)
+        for o in self.fore_parts:
+            fx.vis(o, 1, True)
+            fx.vis(o, f_tear, False)
+        for o in self.stump_parts:
+            fx.vis(o, 1, False)
+            fx.vis(o, f_tear, True)
+        return loc
+
     def set_glow(self, f, eye, seed, light, led=3.0):
         n = self.M['eye'].node_tree.nodes['strength']
         n.outputs[0].default_value = eye
@@ -664,6 +743,15 @@ class Robot:
         self.seed_light.data.color = col
         self.seed_light.data.keyframe_insert('color', frame=f)
 
+    def torso_pt(self, P, p):
+        """Point given in torso-local coords -> root-local coords for pose P (for aiming IK hands at the chest etc.)."""
+        sq = P.get('squash', 1.0)
+        hs = 1.0 / math.sqrt(sq)
+        pel = Matrix.Translation((P.get('px', 0.0), P.get('py', 0.0), P.get('pz', HIP_H))) @ Euler((-P.get('lean', 0.0), P.get('proll', 0.0), P.get('pyaw', 0.0)), 'XYZ').to_matrix().to_4x4()
+        Mt = pel @ Euler((-P.get('chest', 0.0), P.get('croll', 0.0), P.get('twist', 0.0)), 'XYZ').to_matrix().to_4x4()
+        v = Mt @ Vector(p)
+        return Vector((v.x * hs, v.y * hs, v.z * sq))
+
     def world_pos(self, joint, local=(0, 0, 0)):
         return self.J[joint].matrix_world @ Vector(local)
 
@@ -672,11 +760,11 @@ class Robot:
 class Track:
     """Body path + integrated gait phase.  pos_fn(f)->(x,y), yaw_fn(f), cad_fn(f) cycles/s (a cycle = two steps)."""
 
-    def __init__(self, f0, f1, pos_fn, yaw_fn=None, cad_fn=lambda f: 1.7, ground=None):
+    def __init__(self, f0, f1, pos_fn, yaw_fn=None, cad_fn=lambda f: 1.7, ground=None, ph0=0.0):
         self.f0, self.f1 = f0, f1
         self.ground = ground or (lambda x, y: 0.0)
         self.pos, self.yaw, self.ph = {}, {}, {}
-        ph = 0.0
+        ph = ph0
         for f in range(f0 - 2, f1 + 90):
             self.pos[f] = Vector(pos_fn(f))
             self.yaw[f] = yaw_fn(f) if yaw_fn else 0.0

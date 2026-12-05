@@ -127,7 +127,7 @@ def make_sky(sc, elev=5.0, rot=200.0, sun_strength=5.0, sky_strength=1.0, sun_co
     lo = bpy.data.objects.new('Sun', ld)
     lo.rotation_euler = sd.to_track_quat('Z', 'Y').to_euler()
     link(lo)
-    return {'world': w, 'sun': lo, 'dir': sd}
+    return {'world': w, 'sun': lo, 'dir': sd, 'bg': bg}
 
 
 def point_light(name, loc, energy, color=(1, 0.8, 0.5), radius=0.05, parent=None):

@@ -33,7 +33,7 @@ def road_world(sc, cars=None, rocks=True):
     gap = lambda x, y: abs(x) < 75 and y > 30
     T.skyline((-125, 230), (60, 150), 24, 11, M_conc, hmin=28, hmax=105, gap=gap)
     T.skyline((130, 240), (60, 150), 24, 23, M_conc, hmin=28, hmax=105, gap=gap)
-    T.skyline((0, 420), (200, 20), 18, 31, M_conc, hmin=40, hmax=130, gap=lambda x, y: abs(x) < 10)
+    T.skyline((0, 420), (200, 20), 18, 31, M_conc, hmin=40, hmax=130, gap=lambda x, y: abs(x) < 10, lod_far=2)
     rb = random.Random(77)
     for i in range(34):
         side = -1 if i % 2 else 1

@@ -35,7 +35,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--shot', type=int, required=True)
     ap.add_argument('--frames', default=None, help='a-b (1-based local frames)')
-    ap.add_argument('--still', type=int, default=None)
+    ap.add_argument('--still', default=None, help='frame or comma-separated frames')
     ap.add_argument('--scale', type=float, default=1.0)
     ap.add_argument('--samples', type=int, default=16)
     ap.add_argument('--min-samples', type=int, default=4)
@@ -43,7 +43,7 @@ def main():
     ap.add_argument('--out', default=os.path.join(HERE, 'out'))
     a = ap.parse_args(sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else sys.argv[1:])
 
-    from src import shots
+    from src import shots, shots_b  # noqa: F401
     sc = core.reset()
     core.setup_render(sc, a.scale, a.samples, a.min_samples, a.threshold)
     n = shots.SHOTS[a.shot](sc)
@@ -54,10 +54,11 @@ def main():
     export_cameras(sc, n, outdir)
     t0 = time.time()
     if a.still is not None:
-        sc.frame_set(a.still)
-        sc.render.filepath = os.path.join(outdir, f'still_{a.still:04d}')
-        bpy.ops.render.render(write_still=True)
-        print(f'STILL {a.still} done in {time.time() - t0:.1f}s ({sc.render.filepath}.exr)')
+        for fr in [int(x) for x in str(a.still).split(',')]:
+            sc.frame_set(fr)
+            sc.render.filepath = os.path.join(outdir, f'still_{fr:04d}')
+            bpy.ops.render.render(write_still=True)
+            print(f'STILL {fr} done in {time.time() - t0:.1f}s ({sc.render.filepath}.exr)')
         return
     f0, f1 = 1, n
     if a.frames:

@@ -32,6 +32,33 @@ def heightfield(name, cx, cy, sx, sy, nx, ny, fn, mat, sharp=False):
     return obj_from_mesh(me, name)
 
 
+def heightfield_nu(name, xs, ys, fn, mat):
+    """Heightfield on arbitrary (non-uniform) axis arrays: dense near the action, stretching to the horizon."""
+    bm = bmesh.new()
+    rows = [[bm.verts.new((float(x), float(y), fn(float(x), float(y)))) for x in xs] for y in ys]
+    for j in range(len(ys) - 1):
+        for i in range(len(xs) - 1):
+            bm.faces.new((rows[j][i], rows[j][i + 1], rows[j + 1][i + 1], rows[j + 1][i]))
+    me = bpy.data.meshes.new(name)
+    bm.to_mesh(me)
+    bm.free()
+    me.shade_smooth()
+    me.materials.append(mat)
+    return obj_from_mesh(me, name)
+
+
+def stretch_axis(c, half, n_in, n_out=40, grow=1.2):
+    import numpy as np
+    inner = np.linspace(-half, half, n_in + 1)
+    step = (2 * half) / n_in
+    outs, d = [], half
+    for _ in range(n_out):
+        step *= grow
+        d += step
+        outs.append(d)
+    return c + np.concatenate([-np.array(outs[::-1]), inner, np.array(outs)])
+
+
 def dune_fn(seed=1.0, amp=3.0, hill=None, flat=None, corridor=None):
     """Rolling dunes. hill=(x,y,radius,height) adds a smooth mountain; flat=(x,y,r,z) blends towards a platform."""
     def fn(x, y):
@@ -102,8 +129,8 @@ def _uv_box_faces(bm, roof_zero=True):
             l[uvl].uv = (u, v)
 
 
-def building(name, w, d, h, mat, loc, seed=0, tilt=0.0, ruin=0.6, rot=0.0):
-    """Tower of 3x3 columns with ragged tops + a few exposed floor slabs."""
+def building_blocky(name, w, d, h, mat, loc, seed=0, tilt=0.0, ruin=0.6, rot=0.0):
+    """(legacy) Tower of 3x3 columns with ragged tops + a few exposed floor slabs."""
     rnd = random.Random(seed)
     bm = bmesh.new()
     nx, ny = 3, 3
@@ -138,7 +165,13 @@ def building(name, w, d, h, mat, loc, seed=0, tilt=0.0, ruin=0.6, rot=0.0):
     return o
 
 
-def skyline(center, span, n, seed, mat, y_range=None, hmin=25, hmax=140, gap=None):
+def building(name, w, d, h, mat, loc, seed=0, tilt=0.0, ruin=0.6, rot=0.0, lod=0, arch=None):
+    """Detailed ruined tower (see bldg.py); `mat` is kept for API compatibility."""
+    from . import bldg
+    return bldg.tower(name, w, d, h, loc, seed, tilt, ruin, rot, lod, arch)
+
+
+def skyline(center, span, n, seed, mat, y_range=None, hmin=25, hmax=140, gap=None, near=None, lod_far=1):
     rnd = random.Random(seed)
     cx, cy = center
     out = []
@@ -150,7 +183,8 @@ def skyline(center, span, n, seed, mat, y_range=None, hmin=25, hmax=140, gap=Non
         w = rnd.uniform(16, 48)
         d = rnd.uniform(16, 48)
         h = rnd.uniform(hmin, hmax) * (1.0 + 0.5 * rnd.random() ** 3)
-        out.append(building(f'bld{i}', w, d, h, mat, (x, y, -3), seed + i, tilt=0.03, ruin=rnd.uniform(0.3, 0.9), rot=rnd.choice((0, math.pi / 2)) + rnd.uniform(-0.1, 0.1)))
+        lod = 0 if (near is not None and near(x, y)) else lod_far
+        out.append(building(f'bld{i}', w, d, h, mat, (x, y, -3), seed + i, tilt=0.03, ruin=rnd.uniform(0.3, 0.9), rot=rnd.choice((0, math.pi / 2)) + rnd.uniform(-0.1, 0.1), lod=lod))
     return out
 
 
@@ -158,33 +192,138 @@ def skyline(center, span, n, seed, mat, y_range=None, hmin=25, hmax=140, gap=Non
 _car_cache = {}
 
 
+def _loft(bm, stations, nsec=22, mat=0, p=4.0):
+    """Sweep rounded-rectangle sections along +Y.  stations = [(y, xhalf, zc, zhalf), ...]; the first/last collapse to poles."""
+    rings = []
+    for (y, xh, zc, zh) in stations:
+        row = []
+        for k in range(nsec):
+            th = k / nsec * math.tau
+            c, s = math.cos(th), math.sin(th)
+            x = xh * math.copysign(abs(c) ** (2 / p), c)
+            z = zc + zh * math.copysign(abs(s) ** (2 / p), s)
+            row.append(bm.verts.new((x, y, z)))
+        rings.append(row)
+    for r0, r1 in zip(rings[:-1], rings[1:]):
+        for k in range(nsec):
+            k2 = (k + 1) % nsec
+            f = bm.faces.new((r0[k], r1[k], r1[k2], r0[k2]))
+            f.material_index = mat
+    for ring, rev in ((rings[0], True), (rings[-1], False)):
+        f = bm.faces.new(list(reversed(ring)) if rev else ring)
+        f.material_index = mat
+    return rings
+
+
+def _tube_x(bm, x0, x1, r, zc, y, mat, segs=20):
+    ret = bmesh.ops.create_cone(bm, cap_ends=True, segments=segs, radius1=r, radius2=r, depth=abs(x1 - x0))
+    for v in ret['verts']:
+        v.co = Vector(((x0 + x1) / 2 + v.co.z, y + v.co.x, zc + v.co.y))
+    for v in ret['verts']:
+        for f in v.link_faces:
+            f.material_index = mat
+
+
 def car_meshes(M):
-    """Returns (mesh_body, mesh_glass, mesh_wheel) shared by all cars."""
+    """Returns (mesh_body, mesh_glass, mesh_wheel) shared by all cars: lofted body & cabin, arches, lamps, tyres with rims."""
     key = id(M['paint'])
     if key in _car_cache:
         return _car_cache[key]
+    # ---- body (paint=0, arch rubber=1, head lamp=2, tail lamp=3)
     bm = bmesh.new()
+    L = 2.25
+    sts = []
+    n = 30
+    for i in range(n + 1):
+        y = -L + 2 * L * i / n
+        e = abs(y) / L
+        end = math.sqrt(max(0.0, 1.0 - ((e - 0.94) / 0.06) ** 2.0)) if e > 0.94 else 1.0
+        top = 0.96 - 0.13 * max(0.0, (y - 0.9) / (L - 0.9)) ** 1.4 - 0.05 * max(0.0, (-y - 1.5) / (L - 1.5)) ** 1.5
+        bot = 0.30 + 0.10 * max(0.0, (e - 0.86) / 0.14)
+        stw = 0.93 * (1.0 - 0.05 * e ** 4)
+        sts.append((y, max(0.012, stw * (0.35 + 0.65 * end) if e > 0.94 else stw), (top + bot) / 2, max(0.012, (top - bot) / 2 * (0.35 + 0.65 * end) if e > 0.94 else (top - bot) / 2)))
+    _loft(bm, sts, 24, 0, 6.0)
+    # cabin: roof line sweeps up from the windscreen base to the roof and back down over the boot
+    cs = []
+    n2 = 16
+    sm = lambda a_, b_, x: max(0.0, min(1.0, (x - a_) / (b_ - a_))) ** 2 * (3 - 2 * max(0.0, min(1.0, (x - a_) / (b_ - a_))))
+    for i in range(n2 + 1):
+        t_ = i / n2
+        y = -1.45 + t_ * 2.45
+        top = 0.93 + 0.64 * sm(0.0, 0.24, 1 - t_) * sm(0.0, 0.20, t_)
+        w_ = 0.80 * (0.80 + 0.20 * min(1.0, 4 * t_, 4 * (1 - t_)))
+        cs.append((y, w_, (0.93 + top) / 2, max(0.012, (top - 0.93) / 2)))
+    _loft(bm, cs, 20, 0, 3.6)
+    # wheel arches (dark discs set into the body side) & lamps
+    for sx in (-1, 1):
+        for sy in (-1.45, 1.5):
+            _tube_x(bm, sx * 0.905, sx * 0.945, 0.46, 0.40, sy, 1, 22)
+    for sx in (-1, 1):
+        ret = bmesh.ops.create_cube(bm, size=1.0)
+        for v in ret['verts']:
+            v.co = Vector((sx * 0.62 + v.co.x * 0.34, L - 0.14 + v.co.y * 0.12, 0.74 + v.co.z * 0.14))
+            for f in v.link_faces:
+                f.material_index = 2
+        ret = bmesh.ops.create_cube(bm, size=1.0)
+        for v in ret['verts']:
+            v.co = Vector((sx * 0.64 + v.co.x * 0.40, -L + 0.14 + v.co.y * 0.12, 0.78 + v.co.z * 0.12))
+            for f in v.link_faces:
+                f.material_index = 3
     ret = bmesh.ops.create_cube(bm, size=1.0)
     for v in ret['verts']:
-        t_ = v.co.z + 0.5
-        v.co = Vector((v.co.x * 1.82, v.co.y * (4.4 - 0.5 * t_) - 0.0, v.co.z * 0.62 + 0.66))
-    ret = bmesh.ops.create_cube(bm, size=1.0)
-    for v in ret['verts']:
-        t_ = v.co.z + 0.5
-        v.co = Vector((v.co.x * (1.62 - 0.26 * t_), v.co.y * (2.35 - 0.8 * t_) - 0.25, 0.97 + t_ * 0.6))
-    body = mesh_from_bm(bm, 'car_body', M['paint'], bevel=0.16, segs=4, sharp_angle=55)
+        v.co = Vector((v.co.x * 0.95, L - 0.10 + v.co.y * 0.10, 0.50 + v.co.z * 0.16))
+        for f in v.link_faces:
+            f.material_index = 1
+    me = bpy.data.meshes.new('car_body')
+    bm.to_mesh(me)
+    bm.free()
+    me.shade_smooth()
+    for m in (M['paint'], M['rubber'], M['lamp'], M['tail']):
+        me.materials.append(m)
+    body = me
+    # ---- glass: windscreen / side / rear windows (slightly proud of the cabin)
     bm = bmesh.new()
-    ret = bmesh.ops.create_cube(bm, size=1.0)
-    for v in ret['verts']:
-        t_ = v.co.z + 0.5
-        v.co = Vector((v.co.x * (1.66 - 0.26 * t_), v.co.y * (2.28 - 0.8 * t_) - 0.25, 1.05 + t_ * 0.46))
-    glass = mesh_from_bm(bm, 'car_glass', M['glass'], bevel=0.07, segs=2, sharp_angle=55)
+    gs = []
+    for i in range(n2 + 1):
+        t_ = i / n2
+        y = -1.45 + t_ * 2.45
+        top = 0.93 + 0.64 * sm(0.0, 0.24, 1 - t_) * sm(0.0, 0.20, t_)
+        gt = top - 0.07
+        w_ = 0.80 * (0.80 + 0.20 * min(1.0, 4 * t_, 4 * (1 - t_))) + 0.006
+        gb = 1.04
+        gs.append((y, w_, (gb + max(gt, gb + 0.012)) / 2, max(0.012, (max(gt, gb + 0.012) - gb) / 2)))
+    _loft(bm, gs, 20, 0, 3.6)
+    glass = mesh_from_bm(bm, 'car_glass', M['glass'], bevel=0.0, segs=1, sharp_angle=55)
+    # ---- wheel: tyre (0) + rim (1), axis along X
     bm = bmesh.new()
-    bmesh.ops.create_cone(bm, cap_ends=True, segments=18, radius1=0.38, radius2=0.38, depth=0.28)
+    tp = [(0.0, -0.10), (0.20, -0.12), (0.31, -0.13), (0.365, -0.12), (0.392, -0.085), (0.40, -0.03), (0.40, 0.03), (0.392, 0.085), (0.365, 0.12), (0.31, 0.13), (0.20, 0.12), (0.0, 0.10)]
+    rows = [[bm.verts.new((r * math.cos(i / 24 * math.tau), r * math.sin(i / 24 * math.tau), z)) for i in range(24)] if r > 0 else [bm.verts.new((0, 0, z))] for (r, z) in tp]
+    for a_, b_ in zip(rows[:-1], rows[1:]):
+        for i in range(24):
+            i2 = (i + 1) % 24
+            if len(a_) == 1:
+                bm.faces.new((a_[0], b_[i2], b_[i]))
+            elif len(b_) == 1:
+                bm.faces.new((a_[i], a_[i2], b_[0]))
+            else:
+                bm.faces.new((a_[i], a_[i2], b_[i2], b_[i]))
+    rim_prof = [(0.0, 0.135), (0.10, 0.14), (0.205, 0.125)]
+    rrows = [[bm.verts.new((r * math.cos(i / 24 * math.tau), r * math.sin(i / 24 * math.tau), z)) for i in range(24)] if r > 0 else [bm.verts.new((0, 0, z))] for (r, z) in rim_prof]
+    for a_, b_ in zip(rrows[:-1], rrows[1:]):
+        for i in range(24):
+            i2 = (i + 1) % 24
+            f = bm.faces.new((a_[0], b_[i2], b_[i])) if len(a_) == 1 else bm.faces.new((a_[i], a_[i2], b_[i2], b_[i]))
+            f.material_index = 1
     for v in bm.verts:
-        v.co = Vector((v.co.z, v.co.y, v.co.x))   # axis along x
-    wheel = mesh_from_bm(bm, 'car_wheel', M['rubber'], bevel=0.04, segs=2)
-    _car_cache[key] = (body, glass, wheel)
+        v.co = Vector((v.co.z, v.co.y, v.co.x))
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    wm = bpy.data.meshes.new('car_wheel')
+    bm.to_mesh(wm)
+    bm.free()
+    wm.shade_smooth()
+    wm.materials.append(M['rubber'])
+    wm.materials.append(M['rim'])
+    _car_cache[key] = (body, glass, wm)
     return _car_cache[key]
 
 
@@ -194,7 +333,9 @@ def make_car_mats(seed=0):
     ms = []
     for i, c in enumerate(cols):
         ms.append(mats.car_paint(f'car{i}', c))
-    M = {'paint': ms[0], 'glass': mats.simple_mat('car_glass', (0.01, 0.012, 0.014), 0.1, 0.0), 'rubber': mats.rubber('car_rubber', 0.6), 'paints': ms}
+    M = {'paint': ms[0], 'glass': mats.simple_mat('car_glass', (0.01, 0.012, 0.014), 0.08, 0.0), 'rubber': mats.rubber('car_rubber', 0.6), 'paints': ms,
+         'lamp': mats.simple_mat('car_lamp', (0.55, 0.5, 0.38), 0.12, 0.3), 'tail': mats.simple_mat('car_tail', (0.28, 0.02, 0.02), 0.2, 0.0),
+         'rim': mats.simple_mat('car_rim', (0.10, 0.10, 0.10), 0.55, 0.15)}
     return M
 
 
@@ -212,8 +353,8 @@ def car(name, M, loc, yaw, rnd, sink=0.0, pitch=0.0, roll=0.0, paint_i=None):
     og = obj_from_mesh(glass, name + '_g')
     link_parent(og, root)
     for sx in (-1, 1):
-        for sy in (-1.4, 1.5):
-            w = obj_from_mesh(wheel, name + '_w', loc=(sx * 0.82, sy, 0.38))
+        for sy in (-1.45, 1.5):
+            w = obj_from_mesh(wheel, name + '_w', loc=(sx * 0.86, sy, 0.40), rot=(0, 0, 0 if sx > 0 else math.pi))
             link_parent(w, root)
     root.location.z -= sink
     return root

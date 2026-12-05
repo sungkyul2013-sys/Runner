@@ -18,7 +18,7 @@ import numpy as np
 import OpenEXR
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from shotlooks import LOOKS  # noqa: E402
+from shotlooks import LOOKS, K  # noqa: E402
 
 cv2.setNumThreads(2)
 
@@ -47,12 +47,51 @@ def read_depth(path):
     return list(f.channels().values())[0].pixels.astype(np.float32)
 
 
-def look_for(shot, over=None):
+def _resolve(v, f):
+    if isinstance(v, K):
+        fr = [p[0] for p in v]
+        vals = [np.array(p[1], np.float32) for p in v]
+        out = np.zeros_like(vals[0])
+        for c in range(vals[0].size):
+            out.flat[c] = np.interp(f, fr, [x.flat[c] for x in vals])
+        return float(out) if out.ndim == 0 else tuple(float(x) for x in out)
+    if isinstance(v, dict):
+        return {k: _resolve(x, f) for k, x in v.items()}
+    return v
+
+
+def look_for(shot, over=None, f=1):
     d = dict(DEFAULT)
     d.update(LOOKS.get(shot, {}))
     if over:
         d.update(over)
-    return d
+    return {k: _resolve(v, f) for k, v in d.items()}
+
+
+def rain_overlay(img, f, amount, seed=3):
+    """Falling rain streaks drawn at output resolution: three depth layers, advancing consistently frame to frame."""
+    if amount <= 0.01:
+        return img
+    h, w = img.shape[:2]
+    rng = np.random.default_rng(seed)
+    lum = cv2.GaussianBlur(img.mean(-1), (0, 0), 6.0)
+    layers = []
+    for (n, lmin, lmax, spd, th, br, bl) in ((1100, 26, 46, 26.0, 1, 0.16, 0.5), (420, 55, 95, 46.0, 1, 0.22, 0.7), (70, 150, 250, 90.0, 2, 0.30, 1.6)):
+        out = np.zeros((h, w), np.float32)
+        x0 = rng.random(n) * (w + 400) - 200
+        y0 = rng.random(n) * h
+        L = rng.uniform(lmin, lmax, n)
+        k = rng.uniform(0.7, 1.3, n)
+        a = rng.uniform(0.5, 1.0, n)
+        for i in range(n):
+            y = (y0[i] + spd * k[i] * f) % (h + L[i]) - L[i]
+            x = x0[i] + 0.16 * (y0[i] + spd * k[i] * f)
+            x = (x + 200) % (w + 400) - 200
+            cv2.line(out, (int(x), int(y)), (int(x + 0.16 * L[i]), int(y + L[i])), float(br * a[i]), th, cv2.LINE_AA)
+        layers.append(cv2.GaussianBlur(out, (0, 0), bl))
+    tot = layers[0] + layers[1] + layers[2]
+    gain = 0.30 + 0.9 * np.clip(lum, 0, 1.0)
+    return np.clip(img + (tot * gain * amount)[..., None] * np.array([0.82, 0.9, 1.0], np.float32), 0, 1)
 
 
 # ------------------------------------------------------------------ geometry
@@ -194,10 +233,12 @@ def grade(x, L):
     return np.clip(y, 0, 1)
 
 
-def finish(y, seed=0, grain=0.03):
+def finish(y, seed=0, grain=0.03, rain=0.0, frame=1):
     img = cv2.resize(y, (OUT_W, OUT_H), interpolation=cv2.INTER_LANCZOS4)
     bl = cv2.GaussianBlur(img, (0, 0), 1.1)
     img = np.clip(img + (img - bl) * 0.45, 0, 1)
+    if rain > 0.01:
+        img = rain_overlay(img, frame, rain)
     rng = np.random.default_rng(seed)
     n = cv2.GaussianBlur(rng.standard_normal((OUT_H, OUT_W)).astype(np.float32), (0, 0), 0.75)[..., None] * 1.9
     lum = img.mean(-1, keepdims=True)
@@ -210,7 +251,7 @@ def finish(y, seed=0, grain=0.03):
 
 # ------------------------------------------------------------------ frame pipeline
 def process(out_dir, shot, f, over=None, seed=0, cj=None):
-    L = look_for(shot, over)
+    L = look_for(shot, over, f)
     sd = os.path.join(out_dir, f's{shot:02d}')
     cj = cj or json.load(open(os.path.join(sd, 'camera.json')))
     p = os.path.join(sd, f'f_{f:04d}.exr')
@@ -231,7 +272,7 @@ def process(out_dir, shot, f, over=None, seed=0, cj=None):
             x = x + god_rays(img * L['exp'], depth, sxy, L['rays'])
     x = bloom(x, L['bloom'], L['streak'])
     y = grade(x, L)
-    return finish(y, seed + f * 7919, L['grain'])
+    return finish(y, seed + f * 7919, L['grain'], L.get('rain') or 0.0, f)
 
 
 def _cli():
