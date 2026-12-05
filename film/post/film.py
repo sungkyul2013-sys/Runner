@@ -1,0 +1,261 @@
+"""Post pipeline for the render:  beauty EXR + depth EXR + camera.json  ->  fog / sun shafts / bloom / ACES / grade / grain -> 1080p scope.
+
+    python film.py still <out_dir> <shot> <frame> <dest.png> [--set key=value ...]
+    python film.py shot  <out_dir> <shot> <dest_dir>            (all rendered frames of a shot)
+
+Atmosphere is done here (not in Cycles): depth-based exponential height fog with a forward-scattering sun phase function,
+plus screen-space sun shafts.  This is ~5x cheaper than path-traced volumes and fully tweakable after rendering.
+"""
+import glob
+import json
+import math
+import os
+import sys
+
+os.environ.setdefault('OPENCV_IO_ENABLE_OPENEXR', '1')
+import cv2
+import numpy as np
+import OpenEXR
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from shotlooks import LOOKS  # noqa: E402
+
+cv2.setNumThreads(2)
+
+OUT_W, OUT_H = 1920, 804
+CANVAS_W, CANVAS_H = 1920, 1080
+
+DEFAULT = dict(
+    exp=1.0, sat=1.05, con=1.08, shadow=(0.0, 0.012, 0.02), hi=(1.03, 1.0, 0.95), bloom=0.9, vig=0.35, streak=0.5, ca=0.0016, grain=0.03,
+    fog=None,      # dict(sigma, H, floor, amb, sun, g, tmax)
+    rays=None,     # dict(k, decay, length)
+)
+
+
+# ------------------------------------------------------------------ io
+def read_beauty(path):
+    img = cv2.imread(path, cv2.IMREAD_UNCHANGED)
+    if img is None:
+        raise RuntimeError('cannot read ' + path)
+    img = img[..., :3][..., ::-1].astype(np.float32)
+    img = np.nan_to_num(img, nan=0.0, posinf=1e4, neginf=0.0)
+    return np.clip(img, 0, 400.0)
+
+
+def read_depth(path):
+    f = OpenEXR.File(path)
+    return list(f.channels().values())[0].pixels.astype(np.float32)
+
+
+def look_for(shot, over=None):
+    d = dict(DEFAULT)
+    d.update(LOOKS.get(shot, {}))
+    if over:
+        d.update(over)
+    return d
+
+
+# ------------------------------------------------------------------ geometry
+def ray_dirs(cj, f, W, H):
+    fr = cj['frames'][f - 1]
+    R = np.array(fr['R'], np.float32)                 # columns: cam x (right), y (up), z (back)
+    half = cj['sensor'] / 2.0
+    fl = fr['lens']
+    xs = (np.arange(W, dtype=np.float32) + 0.5) / W * 2 - 1
+    ys = 1 - (np.arange(H, dtype=np.float32) + 0.5) / H * 2
+    cx = xs[None, :] * half / fl
+    cy = ys[:, None] * half / fl * (H / W)
+    d_cam = np.stack([np.broadcast_to(cx, (H, W)), np.broadcast_to(cy, (H, W)), -np.ones((H, W), np.float32)], -1)
+    d_cam /= np.linalg.norm(d_cam, axis=-1, keepdims=True)
+    d = d_cam @ R.T
+    fwd = -R[:, 2]
+    return d, fwd, np.array(fr['pos'], np.float32)
+
+
+def hg(cos_t, g):
+    return (1 - g * g) / np.power(np.maximum(1 + g * g - 2 * g * cos_t, 1e-4), 1.5)   # 4*pi-normalised: isotropic = 1
+
+
+# ------------------------------------------------------------------ atmosphere
+def apply_fog(img, depth, dirs, fwd, pos, sun, A):
+    cosang = np.maximum(dirs @ fwd, 0.05)
+    t = np.minimum(depth / cosang, A.get('tmax', 20000.0))
+    H = A['H']
+    k = dirs[..., 2] / H
+    ks = np.where(np.abs(k) < 1e-6, 1e-6, k)
+    h0 = max(float(pos[2]), 0.0)
+    tau = A['sigma'] * math.exp(-h0 / H) * (1 - np.exp(-ks * t)) / ks + A.get('floor', 0.0) * t
+    T = cv2.GaussianBlur(np.exp(-tau).astype(np.float32), (0, 0), 1.1)[..., None]
+    cs = dirs @ sun
+    ph = hg(cs, A.get('g', 0.6))[..., None]
+    amb = np.array(A['amb'], np.float32)
+    sc_ = np.array(A['sun'], np.float32)
+    fogc = amb + sc_ * ph
+    # sun disc / bright sky shouldn't be washed out totally: keep a fraction of it
+    return img * T + fogc * (1 - T), T[..., 0]
+
+
+def sun_screen(cj, f, sun, W, H):
+    fr = cj['frames'][f - 1]
+    R = np.array(fr['R'], np.float32)
+    dc = R.T @ sun
+    if dc[2] >= -1e-3:
+        return None
+    half = cj['sensor'] / 2.0
+    fl = fr['lens']
+    x = dc[0] / -dc[2] * fl / half
+    y = dc[1] / -dc[2] * fl / half * (W / H)
+    return ((x + 1) * 0.5 * W, (1 - y) * 0.5 * H)
+
+
+def god_rays(img, depth, sun_xy, A, T=None):
+    """Screen-space sun shafts: radial accumulation of bright sky from the sun's screen position."""
+    h, w = img.shape[:2]
+    sc = 0.5
+    sky = (depth > 1e8).astype(np.float32)[..., None]
+    src = np.minimum(img * sky, 12.0)
+    lum = src.max(-1, keepdims=True)
+    src = src * np.clip(lum - 0.6, 0, None) / np.maximum(lum, 1e-4)
+    src = cv2.resize(src, (int(w * sc), int(h * sc)), interpolation=cv2.INTER_AREA)
+    cx, cy = sun_xy[0] * sc, sun_xy[1] * sc
+    N = A.get('n', 36)
+    length = A.get('length', 0.85)
+    decay = A.get('decay', 0.955)
+    acc = np.zeros_like(src)
+    wsum = 0.0
+    for i in range(1, N + 1):
+        s = 1 - length * i / N
+        M = np.array([[s, 0, cx * (1 - s)], [0, s, cy * (1 - s)]], np.float32)
+        wgt = decay ** i
+        acc += cv2.warpAffine(src, M, (src.shape[1], src.shape[0]), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT) * wgt
+        wsum += wgt
+    acc /= max(wsum, 1e-3)
+    acc = cv2.GaussianBlur(acc, (0, 0), 2.0)
+    acc = cv2.resize(acc, (w, h), interpolation=cv2.INTER_LINEAR)
+    tint = np.array(A.get('tint', (1.0, 0.72, 0.42)), np.float32)
+    # shafts fall off with distance from the sun on screen
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    r = np.sqrt((xx - sun_xy[0]) ** 2 + (yy - sun_xy[1]) ** 2) / w
+    fall = np.exp(-r * A.get('fall', 2.2))[..., None]
+    occ = (1 - sky) * 0.0 + 1.0
+    return acc * tint * A['k'] * fall * occ
+
+
+# ------------------------------------------------------------------ glow / tonemap / grade
+def _blur(img, s):
+    k = int(s * 3) * 2 + 1
+    return cv2.GaussianBlur(img, (k, k), s, borderType=cv2.BORDER_REFLECT)
+
+
+def bloom(img, amount=1.0, streak=0.5):
+    h, w = img.shape[:2]
+    small = cv2.resize(img, (w // 2, h // 2), interpolation=cv2.INTER_AREA)
+    hi = np.minimum(np.maximum(small - 0.9, 0), 40.0)
+    g = (_blur(hi, 3) * 0.30 + _blur(hi, 10) * 0.30 + _blur(hi, 28) * 0.28 + _blur(hi, 70) * 0.22)
+    hal = _blur(np.maximum(small - 1.6, 0), 14) * np.array([1.0, 0.38, 0.14], np.float32)
+    st = np.minimum(np.maximum(small - 3.0, 0), 40.0)
+    k = max(3, int(w * 0.30) | 1)
+    stk = cv2.blur(cv2.GaussianBlur(st, (0, 0), 2.0), (k, 1)) * np.array([0.55, 0.75, 1.0], np.float32)
+    add = g * 0.55 * amount + hal * 0.35 * amount + stk * 3.0 * streak * 0.35
+    return img + cv2.resize(add, (w, h), interpolation=cv2.INTER_LINEAR)
+
+
+def aces(x):
+    m_in = np.array([[0.59719, 0.35458, 0.04823], [0.07600, 0.90834, 0.01566], [0.02840, 0.13383, 0.83777]], np.float32)
+    m_out = np.array([[1.60475, -0.53108, -0.07367], [-0.10208, 1.10813, -0.00605], [-0.00327, -0.07276, 1.07602]], np.float32)
+    v = x @ m_in.T
+    v = (v * (v + 0.0245786) - 0.000090537) / (v * (0.983729 * v + 0.4329510) + 0.238081)
+    return np.clip(v @ m_out.T, 0, 1)
+
+
+def srgb(x):
+    return np.where(x <= 0.0031308, x * 12.92, 1.055 * np.power(np.maximum(x, 1e-8), 1 / 2.4) - 0.055)
+
+
+def grade(x, L):
+    h, w = x.shape[:2]
+    ca = L.get('ca', 0.0)
+    if ca > 0:
+        yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+        cx, cy = w / 2, h / 2
+        for ch, s in ((0, 1 + ca), (2, 1 - ca)):
+            x[..., ch] = cv2.remap(x[..., ch], (xx - cx) / s + cx, (yy - cy) / s + cy, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT)
+    y = srgb(aces(x))
+    y = (y - 0.5) * L['con'] + 0.5
+    lum = (y * np.array([0.2126, 0.7152, 0.0722], np.float32)).sum(-1, keepdims=True)
+    y = lum + (y - lum) * L['sat']
+    sh = np.array(L['shadow'], np.float32)
+    hi = np.array(L['hi'], np.float32)
+    y = y + sh * (1 - lum) ** 2
+    y = y * (1 + (hi - 1) * lum)
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    r = np.sqrt(((xx - w / 2) / (w / 2)) ** 2 + ((yy - h / 2) / (h / 2)) ** 2)
+    y = y * (1 - L['vig'] * np.clip(r - 0.35, 0, 1) ** 1.6)[..., None]
+    return np.clip(y, 0, 1)
+
+
+def finish(y, seed=0, grain=0.03):
+    img = cv2.resize(y, (OUT_W, OUT_H), interpolation=cv2.INTER_LANCZOS4)
+    bl = cv2.GaussianBlur(img, (0, 0), 1.1)
+    img = np.clip(img + (img - bl) * 0.45, 0, 1)
+    rng = np.random.default_rng(seed)
+    n = cv2.GaussianBlur(rng.standard_normal((OUT_H, OUT_W)).astype(np.float32), (0, 0), 0.75)[..., None] * 1.9
+    lum = img.mean(-1, keepdims=True)
+    img = np.clip(img + n * grain * (1.25 - lum), 0, 1)
+    canvas = np.zeros((CANVAS_H, CANVAS_W, 3), np.float32)
+    y0 = (CANVAS_H - OUT_H) // 2
+    canvas[y0:y0 + OUT_H] = img
+    return (canvas * 255 + 0.5).astype(np.uint8)
+
+
+# ------------------------------------------------------------------ frame pipeline
+def process(out_dir, shot, f, over=None, seed=0, cj=None):
+    L = look_for(shot, over)
+    sd = os.path.join(out_dir, f's{shot:02d}')
+    cj = cj or json.load(open(os.path.join(sd, 'camera.json')))
+    p = os.path.join(sd, f'f_{f:04d}.exr')
+    if not os.path.exists(p):
+        p = os.path.join(sd, f'still_{f:04d}.exr')
+    img = read_beauty(p)
+    zp = os.path.join(sd, f'z_D{f:04d}.exr')
+    depth = read_depth(zp) if os.path.exists(zp) else None
+    h, w = img.shape[:2]
+    sun = np.array(cj.get('sun', [0, 1, 0.1]), np.float32)
+    if depth is not None and L['fog']:
+        dirs, fwd, pos = ray_dirs(cj, f, w, h)
+        img, T = apply_fog(img, depth, dirs, fwd, pos, sun, L['fog'])
+    x = img * L['exp']
+    if depth is not None and L['rays']:
+        sxy = sun_screen(cj, f, sun, w, h)
+        if sxy is not None:
+            x = x + god_rays(img * L['exp'], depth, sxy, L['rays'])
+    x = bloom(x, L['bloom'], L['streak'])
+    y = grade(x, L)
+    return finish(y, seed + f * 7919, L['grain'])
+
+
+def _cli():
+    a = sys.argv[1:]
+    cmd = a.pop(0)
+    over = {}
+    if '--set' in a:
+        i = a.index('--set')
+        for kv in a[i + 1:]:
+            k, v = kv.split('=')
+            over[k] = json.loads(v)
+        a = a[:i]
+    if cmd == 'still':
+        out, shot, f, dest = a[0], int(a[1]), int(a[2]), a[3]
+        img = process(out, shot, f, over)
+        cv2.imwrite(dest, img[..., ::-1])
+    elif cmd == 'shot':
+        out, shot, dest = a[0], int(a[1]), a[2]
+        os.makedirs(dest, exist_ok=True)
+        fs = sorted(int(os.path.basename(p)[2:6]) for p in glob.glob(os.path.join(out, f's{shot:02d}', 'f_*.exr')))
+        for f in fs:
+            img = process(out, shot, f, over)
+            cv2.imwrite(os.path.join(dest, f'p_{f:04d}.png'), img[..., ::-1])
+
+
+if __name__ == '__main__':
+    _cli()
