@@ -23,15 +23,17 @@ ROOT = os.path.dirname(HERE)
 OUT = os.path.join(ROOT, 'out')
 FIN = os.path.join(OUT, 'final')
 FPS = 24
-LEN = {20: 60, 21: 60, 22: 36, 23: 318, 1: 72, 2: 84, 3: 96, 4: 96, 5: 96, 6: 108, 7: 108}
-ORDER = [20, 21, 22, 23, 1, 2, 3, 4, 5, 6, 7]       # prologue (TV news, blast, walk into the light) first, then the main film
+LEN = {20: 60, 21: 60, 22: 36, 23: 318, 1: 72, 2: 84, 3: 96, 4: 96, 5: 96, 6: 108, 7: 108, 8: 120, 9: 108, 10: 144}
+ORDER = [20, 21, 22, 23, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]       # prologue (TV news, blast, walk into the light) first, then the main film
 START = {}
 _n = 0
 for s in ORDER:
     START[s] = _n
     _n += LEN[s]
 BODY = _n                      # 660
-TITLE_FRAMES = 84
+TITLE_PAGE1 = 84
+TITLE_PAGE2 = 72
+TITLE_FRAMES = TITLE_PAGE1 + TITLE_PAGE2        # title page + credits page
 TOTAL = BODY + TITLE_FRAMES
 _ROOM_ARGS = ['--scale', '0.7', '--samples', '24', '--min-samples', '4', '--threshold', '0.05']
 RENDER_ARGS = {20: _ROOM_ARGS, 21: _ROOM_ARGS, 22: _ROOM_ARGS, 23: _ROOM_ARGS}   # per-shot overrides for the autonomous pipeline
@@ -45,7 +47,11 @@ def gain_for(shot, f):
     if gi <= FADE_IN:
         g *= (gi - 1) / FADE_IN
     if shot == 7:
-        g *= min(1.0, max(0.0, (LEN[7] - f) / FADE_OUT))
+        g *= min(1.0, max(0.0, (LEN[7] - f) / 5.0))
+    if shot == 8:
+        g *= min(1.0, f / 6.0)
+    if shot == 10:
+        g *= min(1.0, max(0.0, (LEN[10] - f) / 14.0))
     return g
 
 
@@ -119,16 +125,35 @@ def title_frames():
     _spaced(d, ((W - w3) / 2, H - 120), t3, f3, (120, 104, 82), 10)
     txt = np.asarray(base).astype(np.float32) / 255.0
     glow = cv2.GaussianBlur(txt, (0, 0), 14) * 0.55
+    # page 2: credits
+    base2 = Image.new('RGB', (W, H), (0, 0, 0))
+    d2 = ImageDraw.Draw(base2)
+    fh, fb, fs = _font(latin, 26), _font(kor, 26), _font(latin, 19)
+    lines = [('RENDERED WITH BLENDER CYCLES', fh, (226, 204, 164), 8),
+             ('3D MODELS AND TEXTURES  POLY HAVEN (CC0)', fh, (186, 164, 128), 6),
+             ('TYPEFACES  BLACK HAN SANS (SIL OFL)  INTER', fh, (186, 164, 128), 6),
+             ('MUSIC AND SOUND  SYNTHESISED IN CODE', fh, (186, 164, 128), 6),
+             ('이 영화의 모든 방송, 인물, 사건은 허구입니다', fb, (214, 190, 150), 6)]
+    y = H / 2 - 118
+    for (t_, f_, c_, tr) in lines:
+        w_ = _text_w(d2, t_, f_, tr)
+        _spaced(d2, ((W - w_) / 2, y), t_, f_, c_, tr)
+        y += 52
+    txt2 = np.asarray(base2).astype(np.float32) / 255.0
+    glow2 = cv2.GaussianBlur(txt2, (0, 0), 10) * 0.45
     yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
     vig = np.exp(-(((xx - W / 2) / (W * 0.55)) ** 2 + ((yy - H / 2) / (H * 0.55)) ** 2))[..., None]
     bg = np.array([0.045, 0.030, 0.016], np.float32) * vig
     rng = np.random.default_rng(5)
     for i in range(TITLE_FRAMES):
-        t = i / FPS
-        a = float(np.clip((t - 0.7) / 1.3, 0, 1)) * float(np.clip((TITLE_FRAMES / FPS - 0.2 - t) / 0.9, 0, 1))
+        if i < TITLE_PAGE1:
+            t, dur, tx, gl = i / FPS, TITLE_PAGE1 / FPS, txt, glow
+        else:
+            t, dur, tx, gl = (i - TITLE_PAGE1) / FPS, TITLE_PAGE2 / FPS, txt2, glow2
+        a = float(np.clip((t - 0.7) / 1.3, 0, 1)) * float(np.clip((dur - 0.2 - t) / 0.9, 0, 1))
         a = a * a * (3 - 2 * a)
         n = cv2.GaussianBlur(rng.standard_normal((H, W)).astype(np.float32), (0, 0), 0.75)[..., None] * 0.028
-        img = bg * (0.4 + 0.6 * min(1.0, t / 0.6)) + (txt + glow) * a
+        img = bg * (0.4 + 0.6 * min(1.0, (i / FPS) / 0.6)) + (tx + gl) * a
         img = np.clip(img + n * (1.0 - img.mean(-1, keepdims=True)), 0, 1)
         cv2.imwrite(os.path.join(FIN, f'g_{BODY + i + 1:04d}.png'), (img * 255 + 0.5).astype(np.uint8)[..., ::-1])
     print('title frames written')

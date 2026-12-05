@@ -60,3 +60,9 @@ _ROOM = dict(tb=0.0, exp=2.2, sat=0.88, con=1.07, bloom=0.24, vig=0.32, streak=0
              hi=(1.02, 1.0, 0.98), shadow=(0.0, 0.008, 0.018), fog=None, rays=None)
 for _s in (20, 21, 22, 23):
     LOOKS[_s] = dict(_ROOM)
+
+
+# ---- ending (time-lapse, shots 8-10): original colour, lifted so the night / blue-hour parts stay readable
+LOOKS[8] = dict(exp=K([(1, 1.2), (60, 2.0), (120, 1.9)]), sat=1.05, con=1.08, bloom=0.7, vig=0.38, streak=0.0, tb=0.0, fog=None, rays=None)
+LOOKS[9] = dict(exp=K([(1, 2.6), (40, 2.0), (70, 1.0), (108, 1.0)]), sat=1.06, con=1.08, bloom=0.8, vig=0.38, streak=0.0, tb=0.0, fog=None, rays=None)
+LOOKS[10] = dict(exp=K([(1, 1.7), (144, 1.5)]), sat=1.05, con=1.08, bloom=0.8, vig=0.40, streak=0.0, tb=0.0, fog=None, rays=None)
