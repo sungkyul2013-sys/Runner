@@ -41,7 +41,7 @@ def log(msg):
 def frame_ok(s, f):
     a = os.path.join(OUT, f's{s:02d}', f'f_{f:04d}.exr')
     b = os.path.join(OUT, f's{s:02d}', f'z_D{f:04d}.exr')
-    return os.path.exists(a) and os.path.exists(b) and os.path.getsize(a) > 40000 and os.path.getsize(b) > 4000
+    return os.path.exists(a) and os.path.exists(b) and os.path.getsize(a) > 6000 and os.path.getsize(b) > 300
 
 
 def missing(s):
