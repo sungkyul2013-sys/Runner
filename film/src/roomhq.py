@@ -253,9 +253,12 @@ def framed_print(name, path, w, h, loc, yaw, frame_mat, border=0.035, mat_w=0.03
     return root
 
 
+PANE = {}
+
+
 # ------------------------------------------------------------------------------------------------------------ the shell
 def shell(L, dust):
-    plaster = pbr('Plaster', 'plastered_wall_04', 2.2, tint=(1.20, 1.04, 0.86), rough_min=0.55, bump=0.15)
+    plaster = pbr('Plaster', 'plastered_wall_04', 2.2, tint=(1.16, 1.08, 0.97), rough_min=0.55, bump=0.55, bump_dist=0.002)
     ceil = pbr('Ceiling', 'ceiling_interior', 1.6, tint=(1.18, 1.10, 0.98), rough_min=0.7, bump=0.25)
     floor_m = pbr('Floor', 'laminate_floor_02', 1.5, tint=(0.88, 0.70, 0.56), rough_min=0.30, rough_gain=0.9, bump=0.22, coat=0.28, coat_rough=0.14, spec=0.55)
     trim = paint('Trim', (0.74, 0.71, 0.65), 0.42)
@@ -285,6 +288,13 @@ def shell(L, dust):
     for (px, pz, sx, sz) in ((x0 + fw / 2, (z0 + z1) / 2, fw, z1 - z0), (x1 - fw / 2, (z0 + z1) / 2, fw, z1 - z0), ((x0 + x1) / 2, z0 + fw / 2, x1 - x0, fw),
                              ((x0 + x1) / 2, z1 - fw / 2, x1 - x0, fw), ((x0 + x1) / 2, (z0 + z1) / 2, 0.045, z1 - z0), ((x0 + x1) / 2, (z0 + z1) / 2 + 0.1, x1 - x0, 0.045)):
         box('winframe', (sx, 0.08, sz), trim, loc=(px, L.RY1 - 0.02, pz), bevel=0.004, segs=2)
+    gmb = MB('WindowGlass')
+    gp = principled(gmb, Roughness=0.012)
+    gp.inputs['Transmission Weight'].default_value = 1.0
+    gp.inputs['IOR'].default_value = 1.45
+    gp.inputs['Base Color'].default_value = (0.96, 0.98, 1.0, 1)
+    gmb.finish(gp.outputs['BSDF'])
+    PANE['obj'] = box('window_pane', (x1 - x0 - 0.06, 0.006, z1 - z0 - 0.06), gmb.m, loc=((x0 + x1) / 2, L.RY1 - 0.02, (z0 + z1) / 2))
     box('sill', (x1 - x0 + 0.20, 0.24, 0.05), trim, loc=((x0 + x1) / 2, L.RY1 - 0.08, z0 - 0.025), bevel=0.007, segs=2)
     box('apron', (x1 - x0 + 0.12, 0.03, 0.07), trim, loc=((x0 + x1) / 2, L.RY1 - 0.03, z0 - 0.085), bevel=0.005, segs=1)
     for sx_ in (x0 + 0.045, x1 - 0.045):                                                           # casement handles
@@ -343,7 +353,7 @@ def shell(L, dust):
 
 
 def rug(L, dust):
-    m = pbr('Rug', 'floral_jacquard', 0.8, tint=(1.9, 0.78, 0.66), rough_min=0.9, bump=1.3, sheen=0.6, bump_dist=0.004)
+    m = pbr('Rug', 'floral_jacquard', 0.8, tint=(2.3, 0.72, 0.60), rough_min=0.9, bump=1.3, sheen=0.12, bump_dist=0.004)
     s = aging.dust_material(m, scale=30.0, strength=0.9)
     if s is not None:
         dust.append(s)
@@ -436,7 +446,7 @@ def hallway(L, dust):
     X0, X1 = L.RX1 + 0.10, L.RX1 + 2.75
     Y0, Y1 = dy0 - 0.62, dy1 + 0.62
     Z = L.RZ
-    plaster = pbr('HallPlaster', 'plastered_wall_04', 2.0, tint=(1.12, 1.04, 0.92), rough_min=0.55, bump=0.15)
+    plaster = pbr('HallPlaster', 'plastered_wall_04', 2.0, tint=(1.12, 1.07, 0.99), rough_min=0.55, bump=0.15)
     tile = pbr('HallTile', 'floor_tiles_06', 1.2, tint=(0.95, 0.92, 0.88), rough_min=0.18, rough_gain=0.9, bump=0.3, coat=0.3, coat_rough=0.1)
     ceil = pbr('HallCeil', 'ceiling_interior', 1.6, tint=(1.15, 1.08, 1.0), rough_min=0.7, bump=0.2)
     trim = paint('HallTrim', (0.74, 0.71, 0.65), 0.42)
@@ -458,6 +468,7 @@ def hallway(L, dust):
     em = glare.n('ShaderNodeEmission')
     em.inputs['Color'].default_value = (1.0, 0.96, 0.88, 1)
     em.inputs['Strength'].default_value = 9.0
+    PANE['glare_em'] = em
     glare.finish(em.outputs['Emission'])
     box('hall_glass', (0.04, ew - 0.10, 2.10), glare.m, loc=(X1 + 0.08, cy, 1.05))
     for yy in (cy - ew / 2 + 0.03, cy + ew / 2 - 0.03):
@@ -490,3 +501,118 @@ def hallway(L, dust):
     place('drawer_cabinet', (X0 + 1.6, Y1 - 0.26, 0.0), 0.0, 0.78, dust)
     place('potted_plant_01', (X1 - 0.35, Y1 - 0.30, 0.0), 0.9, 0.9, dust)
     place('hanging_picture_frame_03', (X0 + 0.95, Y1 - 0.004, 1.50), 0.0, 1.0, dust, anchor='wall')
+
+
+# ------------------------------------------------------------------------------------------------------------ realism pass
+_SKIP_ANY = ('glass', 'artwork', '_print')
+_SKIP = ('city', 'out', 'mush', 'sky', 'pyro', 'hot', 'glow', 'jar', 'screen', 'glass', 'sheer', 'bot', 'paper', 'drawing', 'rim', 'cloud', 'dust_', 'air')
+
+
+def _principled_of(m):
+    out = next((n for n in m.node_tree.nodes if n.type == 'OUTPUT_MATERIAL'), None)
+    if out is None or not out.inputs['Surface'].is_linked:
+        return None, None
+    p = out.inputs['Surface'].links[0].from_node
+    return (out, p) if p.type == 'BSDF_PRINCIPLED' else (None, None)
+
+
+def realism(mats=None, arch_names=('Plaster', 'HallPlaster', 'Ceiling', 'HallCeil', 'Floor', 'HallTile')):
+    """Breaks the 'moulded plastic' look: every opaque Principled gets (a) low-frequency albedo drift + hue wander, (b) oily/dusty roughness
+    smudges, (c) a tiny edge bevel in the shading normal.  Architecture additionally gets floor-level scuffing, damp-free corner grime and
+    broad stains.  Written into the existing inputs, so no extra closures."""
+    mats = list(bpy.data.materials) if mats is None else list(mats)
+    done = []
+    for m in mats:
+        if m is None or not m.use_nodes or m.get('real_done') or m.name.lower().startswith(_SKIP) or any(k in m.name.lower() for k in _SKIP_ANY):
+            continue
+        out, p = _principled_of(m)
+        if p is None:
+            continue
+        if p.inputs['Transmission Weight'].default_value > 0.2:
+            continue
+        if p.inputs['Emission Strength'].default_value > 0.01 and (p.inputs['Emission Color'].is_linked or max(p.inputs['Emission Color'].default_value[:3]) > 0.02):
+            continue
+        arch = any(m.name.startswith(a) for a in arch_names)
+        nt = m.node_tree
+        mb = MB.__new__(MB)
+        mb.m, mb.nt, mb.out = m, nt, out
+        if arch:
+            vec = mb.n('ShaderNodeNewGeometry').outputs['Position']              # world space: seamless across the separate wall boxes
+        else:
+            vec = texcoord(mb).outputs['Object']                                  # sticks to the object (books fly, frames fall)
+        sc = 1.0 if arch else 2.2
+        n1 = noise_tex(mb, 0.55 * sc if arch else 1.6, 5.0, 0.58, vec, distortion=0.6)
+        n2 = noise_tex(mb, 2.6 * sc if arch else 9.0, 4.0, 0.62, vec)
+        n3 = noise_tex(mb, 24.0 * sc if arch else 55.0, 3.0, 0.65, vec)
+        # albedo: slow brightness drift + hue wander
+        drift = maprange(mb, n1.outputs['Fac'], 0.28, 0.72, 0.90 if arch else 0.92, 1.07 if arch else 1.06)
+        hue = mix_color(mb, maprange(mb, n2.outputs['Fac'], 0.3, 0.7), (0.97, 0.985, 1.03), (1.035, 1.0, 0.955))
+        bc = p.inputs['Base Color']
+        src = bc.links[0].from_socket if bc.is_linked else tuple(bc.default_value)[:3]
+        c = mix_color(mb, 1.0, src, hue, blend='MULTIPLY')
+        c = mix_color(mb, 1.0, c, drift, blend='MULTIPLY')
+        if arch:
+            g = mb.n('ShaderNodeNewGeometry')
+            sep = mb.n('ShaderNodeSeparateXYZ')
+            mb.l(g.outputs['Position'], sep.inputs['Vector'])
+            z = sep.outputs['Z']
+            scuff = math_node(mb, 'MULTIPLY', maprange(mb, z, 0.0, 0.55, 1.0, 0.0), maprange(mb, n3.outputs['Fac'], 0.35, 0.8, 0.25, 1.0))   # kicked-about lower wall
+            high = maprange(mb, z, 1.9, 2.6, 0.0, 1.0)                                                                                              # smoke / grease near the ceiling
+            gr = math_node(mb, 'ADD', math_node(mb, 'MULTIPLY', scuff, 0.20), math_node(mb, 'MULTIPLY', high, 0.10))
+            stain = maprange(mb, n1.outputs['Fac'], 0.55, 0.85, 0.0, 0.10)
+            dark = math_node(mb, 'SUBTRACT', 1.0, math_node(mb, 'ADD', gr, stain), True)
+            c = mix_color(mb, 1.0, c, dark, blend='MULTIPLY')
+        bv = None
+        if not arch:
+            bv = mb.n('ShaderNodeBevel', {'Radius': 0.0035, 'Samples': 3})
+            ng = mb.n('ShaderNodeNewGeometry')
+            dp = mb.n('ShaderNodeVectorMath', operation='DOT_PRODUCT')
+            mb.l(ng.outputs['Normal'], dp.inputs[0])
+            mb.l(bv.outputs['Normal'], dp.inputs[1])
+            edge = maprange(mb, dp.outputs['Value'], 0.992, 0.93, 0.0, 1.0)       # 1 on the rounded edges, 0 on flats
+            lighter = mix_color(mb, 1.0, c, (1.75, 1.62, 1.48), blend='MULTIPLY')    # worn / burnished edges
+            c = mix_color(mb, math_node(mb, 'MULTIPLY', edge, 0.55), c, lighter)
+        nt.links.new(c, bc)
+        # roughness: patches of oil (smoother) and dust (rougher)
+        rs = p.inputs['Roughness']
+        base = rs.links[0].from_socket if rs.is_linked else rs.default_value
+        d = math_node(mb, 'ADD', math_node(mb, 'MULTIPLY', math_node(mb, 'SUBTRACT', n2.outputs['Fac'], 0.5), 0.30),
+                      math_node(mb, 'MULTIPLY', math_node(mb, 'SUBTRACT', n3.outputs['Fac'], 0.5), 0.14))
+        rr = math_node(mb, 'ADD', base, d, True)
+        if bv is not None:
+            rr = math_node(mb, 'ADD', rr, math_node(mb, 'MULTIPLY', edge, 0.18), True)
+        nt.links.new(rr, rs)
+        # edge bevel in the normal (catches light on corners instead of razor-sharp CG edges)
+        if bv is not None:
+            nn = p.inputs['Normal']
+            if nn.is_linked and nn.links[0].from_node.type == 'BUMP':
+                mb.l(bv.outputs['Normal'], nn.links[0].from_node.inputs['Normal'])
+            elif not nn.is_linked:
+                mb.l(bv.outputs['Normal'], nn)
+        m['real_done'] = 1
+        done.append(m.name)
+    return done
+
+
+def air(L, size=((-2.5, 2.5), (-3.4, 2.7), (0.0, 2.6)), density=0.03):
+    """Participating medium filling the room (dust motes, light shafts); the returned Value socket is keyed for the blast dust cloud."""
+    (x0, x1), (y0, y1), (z0, z1) = size
+    mb = MB('Air')
+    v = mb.n('ShaderNodeValue')
+    v.name = 'airdens'
+    v.outputs[0].default_value = density
+    pv = mb.n('ShaderNodeVolumePrincipled', {'Color': (0.86, 0.80, 0.70, 1), 'Anisotropy': 0.55})
+    mb.l(v.outputs[0], pv.inputs['Density'])
+    mb.l(pv.outputs['Volume'], mb.out.inputs['Volume'])
+    me = bpy.data.meshes.new('airbox')
+    bm = bmesh.new()
+    bmesh.ops.create_cube(bm, size=1.0)
+    bm.to_mesh(me)
+    bm.free()
+    me.materials.append(mb.m)
+    o = obj_from_mesh(me, 'airbox')
+    o.location = ((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2)
+    o.scale = (x1 - x0 - 0.02, y1 - y0 - 0.02, z1 - z0 - 0.02)
+    o.visible_camera = True
+    o.visible_shadow = False
+    return v.outputs[0]

@@ -27,6 +27,7 @@ CANVAS_W, CANVAS_H = 1920, 1080
 
 DEFAULT = dict(
     exp=1.0, sat=1.05, con=1.08, shadow=(0.0, 0.012, 0.02), hi=(1.03, 1.0, 0.95), bloom=0.9, vig=0.35, streak=0.5, ca=0.0016, grain=0.03,
+    tb=1.0,        # teal & blue split-tone strength (cool balance, teal shadows, a touch of warmth kept in the highlights)
     fog=None,      # dict(sigma, H, floor, amb, sun, g, tmax)
     rays=None,     # dict(k, decay, length)
 )
@@ -124,6 +125,24 @@ def _norm_blur(img, mask, sigma):
     return num / np.maximum(den, 1e-4), den[..., 0]
 
 
+_LW = np.array([0.2126, 0.7152, 0.0722], np.float32)
+_TEAL = np.array([0.56, 0.98, 1.34], np.float32)
+_TEAL = _TEAL / float(_TEAL @ _LW)
+
+
+def cool_vec(c, k):
+    """Pull a colour (or an image) towards teal-blue, keeping its luminance."""
+    c = np.asarray(c, np.float32)
+    k = float(min(max(k, 0.0), 1.0))
+    lum = (c @ _LW)[..., None] if c.ndim > 1 else np.float32(c @ _LW)
+    return c * (1 - k) + lum * _TEAL * k
+
+
+def cool_fog(A, tb):
+    k = 0.9 * tb
+    return dict(A, amb=tuple(float(x) for x in cool_vec(A['amb'], k)), sun=tuple(float(x) for x in cool_vec(A['sun'], k * 0.9)), cool=k)
+
+
 def sky_coverage(img, depth):
     """Soft sky coverage + estimated sky colour.
 
@@ -151,6 +170,9 @@ def sky_coverage(img, depth):
 def apply_fog(img, depth, dirs, fwd, pos, sun, A):
     """Depth-based exponential height fog with a forward-scattering sun phase function (sky is fogged with the far transmittance)."""
     alpha, sky_col, sky = sky_coverage(img, depth)
+    sky_col0 = sky_col
+    if A.get('cool'):
+        sky_col = cool_vec(sky_col, A['cool'])
     real = np.where(sky, np.float32(3e4), depth).astype(np.float32)
     near = cv2.erode(real, np.ones((9, 9), np.uint8))            # nearest real surface depth within 4 px
     d_est = np.where(sky, np.minimum(near, 3e4), depth)
@@ -169,7 +191,7 @@ def apply_fog(img, depth, dirs, fwd, pos, sun, A):
     T_s = trans(np.full_like(d_est, A.get('tmax', 20000.0))).astype(np.float32)[..., None]
     a3 = alpha[..., None]
     sky_part = a3 * sky_col
-    bld_part = np.maximum(img - sky_part, 0.0)
+    bld_part = np.maximum(img - a3 * sky_col0, 0.0)        # the surface part is what is left after removing the ORIGINAL sky colour
     T = (1 - a3) * T_b + a3 * T_s
     cs = dirs @ sun
     ph = hg(cs, A.get('g', 0.6))[..., None]
@@ -241,12 +263,12 @@ def _blur(img, s):
     return cv2.GaussianBlur(img, (k, k), s, borderType=cv2.BORDER_REFLECT)
 
 
-def bloom(img, amount=1.0, streak=0.5):
+def bloom(img, amount=1.0, streak=0.5, tb=0.0):
     h, w = img.shape[:2]
     small = cv2.resize(img, (w // 2, h // 2), interpolation=cv2.INTER_AREA)
     hi = np.minimum(np.maximum(small - 0.9, 0), 40.0)
     g = (_blur(hi, 3) * 0.30 + _blur(hi, 10) * 0.30 + _blur(hi, 28) * 0.28 + _blur(hi, 70) * 0.22)
-    hal = _blur(np.maximum(small - 1.6, 0), 14) * np.array([1.0, 0.38, 0.14], np.float32)
+    hal = _blur(np.maximum(small - 1.6, 0), 14) * cool_vec(np.array([1.0, 0.38, 0.14], np.float32), 0.8 * tb)
     st = np.minimum(np.maximum(small - 3.0, 0), 40.0)
     k = max(3, int(w * 0.30) | 1)
     stk = cv2.blur(cv2.GaussianBlur(st, (0, 0), 2.0), (k, 1)) * np.array([0.55, 0.75, 1.0], np.float32)
@@ -266,6 +288,21 @@ def srgb(x):
     return np.where(x <= 0.0031308, x * 12.92, 1.055 * np.power(np.maximum(x, 1e-8), 1 / 2.4) - 0.055)
 
 
+def teal_blue(y, s):
+    """Teal-and-blue overall: the whole picture is pulled to a cool balance (orange skies go pale peach-grey / blue-teal), shadows sink
+    into deep teal-blue, only the very brightest lights keep a trace of warmth so lamps and sun still read as light sources."""
+    if s <= 1e-4:
+        return y
+    lum = np.clip((y * np.array([0.2126, 0.7152, 0.0722], np.float32)).sum(-1, keepdims=True), 0.0, 1.0)
+    sh = (1.0 - lum) ** 2.0
+    top = lum ** 6.0
+    cool = np.array([0.88, 1.00, 1.11], np.float32) - 1.0
+    shade = np.array([0.72, 1.05, 1.22], np.float32) - 1.0
+    warm = np.array([1.06, 1.0, 0.94], np.float32) - 1.0
+    m = 1.0 + s * (cool * (1.0 - 0.85 * top) + shade * sh * 0.6 + warm * top * 0.8)
+    return np.clip(y * m, 0, 1)
+
+
 def grade(x, L):
     h, w = x.shape[:2]
     ca = L.get('ca', 0.0)
@@ -282,6 +319,7 @@ def grade(x, L):
     hi = np.array(L['hi'], np.float32)
     y = y + sh * (1 - lum) ** 2
     y = y * (1 + (hi - 1) * lum)
+    y = teal_blue(y, L.get('tb', 1.0))
     yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
     r = np.sqrt(((xx - w / 2) / (w / 2)) ** 2 + ((yy - h / 2) / (h / 2)) ** 2)
     y = y * (1 - L['vig'] * np.clip(r - 0.35, 0, 1) ** 1.6)[..., None]
@@ -322,6 +360,10 @@ def process(out_dir, shot, f, over=None, seed=0, cj=None):
         L['fog'] = dict(L['fog'], amb=tuple(fr['fog_amb']), sun=tuple(fr['fog_sun']))
     if L['rays'] and 'rays' in fr:
         L['rays'] = dict(L['rays'], k=L['rays']['k'] * float(fr['rays']))
+    if L['fog']:
+        L['fog'] = cool_fog(L['fog'], L.get('tb', 1.0))
+    if L['rays']:
+        L['rays'] = dict(L['rays'], tint=tuple(float(x) for x in cool_vec(L['rays']['tint'], 0.55 * L.get('tb', 1.0))))
     if depth is not None and L['fog']:
         dirs, fwd, pos = ray_dirs(cj, f, w, h)
         img, T = apply_fog(img, depth, dirs, fwd, pos, sun, L['fog'])
@@ -330,7 +372,7 @@ def process(out_dir, shot, f, over=None, seed=0, cj=None):
         sxy = sun_screen(cj, f, sun, w, h)
         if sxy is not None:
             x = x + god_rays(img * L['exp'], depth, sxy, L['rays'])
-    x = bloom(x, L['bloom'], L['streak'])
+    x = bloom(x, L['bloom'], L['streak'], L.get('tb', 1.0))
     y = grade(x, L)
     return finish(y, seed + f * 7919, L['grain'], L.get('rain') or 0.0, f)
 
