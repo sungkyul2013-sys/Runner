@@ -90,7 +90,10 @@ def noise1(t, seed=0, octaves=3):
 
 
 def shake(t, amp=1.0, speed=1.0, seed=0):
-    return Vector((noise1(t * speed, seed), noise1(t * speed, seed + 1), noise1(t * speed, seed + 2))) * amp
+    """Slow, organic hand-held drift (periods of ~1-5 s).  The old version fed the noise with t*speed*2.1 rad per frame, i.e. a 3-10 Hz
+    vibration right at the Nyquist limit of 24 fps, which showed up as a nervous trembling camera."""
+    tt = t * speed * 0.035
+    return Vector((noise1(tt, seed, 2), noise1(tt, seed + 1, 2), noise1(tt, seed + 2, 2))) * amp
 
 
 # --------------------------------------------------------------------------- scene + render config

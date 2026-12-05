@@ -108,10 +108,10 @@ def shot1(sc):
     bot.key_scarf(sc, list(range(-40, n + 1)), wind_dir=(0, -1, 0), wind_speed=1.5)
 
     cam = Cam(sc, fstop=3.2)
-    pts = [(-2.6, -34, 1.8), (-1.8, -20, 1.05), (-0.2, -6, 0.9), (1.9, 6, 1.05), (3.0, 15.5, 1.25), (2.6, 24, 1.35)]
+    pts = [(-2.6, -34, 1.8), (-1.9, -22, 1.4), (-0.8, -9, 1.1), (0.9, 3.5, 1.0), (1.7, 11.0, 0.98), (1.9, 13.2, 1.0)]     # glides in and settles BEHIND the walker
     for f in range(1, n + 1):
         u = (f - 1) / (n - 1)
-        uu = ease_in_out(u) * 0.55 + u * 0.45
+        uu = 1.0 - (1.0 - u) ** 2.2                                   # long ease-out: the camera has slowed to walking pace when it arrives
         p = catmull(pts, uu) + shake(f, 0.012, 0.6, 1)
         rp = Vector((x0, y0 + v * ((f - 1) / FPS_), 0.62 + ROAD_Z))
         tgt = _target_lerp((1.0, 160, 9.0), rp + Vector((0, 0, 0.35)), smoothstep(0.25, 0.9, u))
@@ -130,14 +130,14 @@ def shot2(sc):
     bot.add_scarf()
     x0 = 0.55
     wrun = lambda f: smoothstep(56, 84, f)
-    v_fn = lambda f: lerp(0.8, 2.1, wrun(f))
+    v_fn = lambda f: lerp(0.8, 2.6, wrun(f))
     ypos = integrate(-46, n, v_fn, 6.0)
     exc = 0.30
 
     def cad_fn(f):
         w = wrun(f)
         beta = lerp(GAIT_BETA_TRUDGE, GAIT_BETA_RUN, w)
-        return v_fn(f) * beta / lerp(0.30, 0.30, w)
+        return v_fn(f) * beta / lerp(0.30, 0.40, w)
 
     tr = R.Track(-40, n, lambda f: (x0, ypos(f)), None, cad_fn, ground=road_ground)
 

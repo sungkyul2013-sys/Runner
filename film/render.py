@@ -55,6 +55,8 @@ def main():
     sc = core.reset()
     core.setup_render(sc, a.scale, a.samples, a.min_samples, a.threshold)
     n = shots.SHOTS[a.shot](sc)
+    from src import retime
+    n = retime.apply(bpy, sc, a.shot, n)           # slower action, continuous camera (shots 1-7)
     sc.frame_start, sc.frame_end = 1, n
     outdir = os.path.join(a.out, f's{a.shot:02d}')
     os.makedirs(outdir, exist_ok=True)

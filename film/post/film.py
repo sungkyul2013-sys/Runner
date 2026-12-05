@@ -26,7 +26,7 @@ OUT_W, OUT_H = 1920, 804
 CANVAS_W, CANVAS_H = 1920, 1080
 
 DEFAULT = dict(
-    exp=1.0, sat=1.05, con=1.08, shadow=(0.0, 0.012, 0.02), hi=(1.03, 1.0, 0.95), bloom=0.9, vig=0.35, streak=0.5, ca=0.0016, grain=0.03,
+    exp=1.0, sat=1.05, con=1.08, shadow=(0.0, 0.012, 0.02), hi=(1.03, 1.0, 0.95), bloom=0.9, vig=0.35, streak=0.5, ca=0.0016, grain=0.03, sharp=0.45,
     tb=0.0,        # teal & blue split-tone strength (OFF: the original colour is kept) (cool balance, teal shadows, a touch of warmth kept in the highlights)
     fog=None,      # dict(sigma, H, floor, amb, sun, g, tmax)
     rays=None,     # dict(k, decay, length)
@@ -61,12 +61,28 @@ def _resolve(v, f):
     return v
 
 
+_N_ANIM = {1: 72, 2: 84, 3: 96, 4: 96, 5: 96, 6: 108, 7: 108}     # animation lengths of the retimed shots (src/retime.py)
+
+
+def _anim_frame(shot, f):
+    """Output frame -> animation frame, for the shots whose action was stretched in time (keyed look values are in animation frames)."""
+    if shot not in _N_ANIM:
+        return f
+    import importlib.util
+    sp = importlib.util.spec_from_file_location('retime', os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'src', 'retime.py'))
+    m = importlib.util.module_from_spec(sp)
+    sp.loader.exec_module(m)
+    pts, _ = m.knots(shot, _N_ANIM[shot])
+    return float(np.interp(f, [p[1] for p in pts], [p[0] for p in pts]))
+
+
 def look_for(shot, over=None, f=1):
     d = dict(DEFAULT)
     d.update(LOOKS.get(shot, {}))
     if over:
         d.update(over)
-    return {k: _resolve(v, f) for k, v in d.items()}
+    fa = _anim_frame(shot, f)
+    return {k: _resolve(v, fa) for k, v in d.items()}
 
 
 def rain_overlay(img, f, amount, seed=3):
@@ -385,10 +401,11 @@ def grade(x, L):
     return np.clip(y, 0, 1)
 
 
-def finish(y, seed=0, grain=0.03, rain=0.0, frame=1):
-    img = cv2.resize(y, (OUT_W, OUT_H), interpolation=cv2.INTER_LANCZOS4)
-    bl = cv2.GaussianBlur(img, (0, 0), 1.1)
-    img = np.clip(img + (img - bl) * 0.45, 0, 1)
+def finish(y, seed=0, grain=0.03, rain=0.0, frame=1, sharp=0.45):
+    img = cv2.resize(y, (OUT_W, OUT_H), interpolation=cv2.INTER_CUBIC)
+    if sharp > 0:
+        bl = cv2.GaussianBlur(img, (0, 0), 1.1)
+        img = np.clip(img + (img - bl) * sharp, 0, 1)
     if rain > 0.01:
         img = rain_overlay(img, frame, rain)
     rng = np.random.default_rng(seed)
@@ -433,7 +450,7 @@ def process(out_dir, shot, f, over=None, seed=0, cj=None):
             x = x + god_rays(img * L['exp'], depth, sxy, L['rays'])
     x = bloom(x, L['bloom'], L['streak'], L.get('tb', 0.0))
     y = grade(x, L)
-    return finish(y, seed + f * 7919, L['grain'], L.get('rain') or 0.0, f)
+    return finish(y, seed + f * 7919, L['grain'], L.get('rain') or 0.0, f, L.get('sharp', 0.45))
 
 
 def _cli():
