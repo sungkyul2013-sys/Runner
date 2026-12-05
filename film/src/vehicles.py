@@ -17,6 +17,10 @@ _cache = {}
 
 
 def _path(name):
+    for res in ('2k', '1k'):
+        p = os.path.join(ASSET_DIR, name, f'{name}_{res}.gltf')
+        if os.path.exists(p):
+            return p
     return os.path.join(ASSET_DIR, name, f'{name}_2k.gltf')
 
 

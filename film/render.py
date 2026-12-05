@@ -47,6 +47,11 @@ def main():
     a = ap.parse_args(sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else sys.argv[1:])
 
     from src import shots, shots_b  # noqa: F401
+    for _m in ('ending', 'prologue'):
+        try:
+            __import__('src.' + _m)
+        except ImportError as e:
+            print('optional module', _m, 'not loaded:', e)
     sc = core.reset()
     core.setup_render(sc, a.scale, a.samples, a.min_samples, a.threshold)
     n = shots.SHOTS[a.shot](sc)
