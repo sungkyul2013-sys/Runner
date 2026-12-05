@@ -17,6 +17,45 @@ DUR = 31.5
 N = int(SR * DUR)
 RNG = np.random.default_rng(11)
 
+# ---- time warp: the main film (shots 1-7) was re-timed (src/retime.py), so every cue is placed through TW(old_seconds) -> new_seconds and
+# sustained layers get their duration through DW(t0, d).  Identity unless RETIME is switched on (score_full does).
+RETIME = False
+_OLD_START = (0.0, 3.0, 6.5, 10.5, 14.5, 18.5, 23.0, 27.5)       # shot 1..7 starts in the original cut (seconds)
+_OLD_N = (72, 84, 96, 96, 96, 108, 108)
+
+
+def _rt():
+    import importlib.util
+    import os
+    p = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'src', 'retime.py')
+    sp = importlib.util.spec_from_file_location('retime', p)
+    m = importlib.util.module_from_spec(sp)
+    sp.loader.exec_module(m)
+    return m
+
+
+def TW(t):
+    if not RETIME:
+        return t
+    m = _rt()
+    cum = 0.0
+    news = []
+    for k, n in enumerate(_OLD_N):
+        news.append(cum)
+        cum += m.out_len(k + 1, n) / 24.0
+    if t >= _OLD_START[-1]:
+        return t + (cum - _OLD_START[-1])
+    if t <= 0:
+        return t
+    k = max(i for i in range(7) if _OLD_START[i] <= t)
+    pts, _ = m.knots(k + 1, _OLD_N[k])
+    a = 1.0 + (t - _OLD_START[k]) * 24.0
+    return news[k] + (m._map(a, pts) - 1.0) / 24.0
+
+
+def DW(t0, d):
+    return TW(t0 + d) - TW(t0)
+
 
 # ----------------------------------------------------------------------------------------------- basics
 def T(d):
@@ -152,8 +191,9 @@ def fconv(x, ir):
     return np.fft.irfft(np.fft.rfft(x, m) * np.fft.rfft(ir, m), m)[:len(x)]
 
 
-def curve(points, n=N):
+def curve(points, n=None):
     """Piecewise-linear gain curve from [(sec, gain), ...] sampled over the whole film"""
+    n = N if n is None else n
     xs = [p[0] * SR for p in points]
     ys = [p[1] for p in points]
     return np.interp(np.arange(n), xs, ys)
@@ -162,6 +202,8 @@ def curve(points, n=N):
 # ----------------------------------------------------------------------------------------------- the piece
 def build():
     M = Mix()
+    _add0 = M.add
+    M.add = lambda sig, t0, gain=1.0, pan=0.0, send=0.0: _add0(sig, TW(t0), gain, pan, send)
     beat = 0.5                                   # 120 bpm grid for the tense middle
     # --- chords (MIDI): Dm-ish dead world, then B minor / G / D / A for the warm part
     Dm = [38, 45, 53, 57]
@@ -171,8 +213,8 @@ def build():
     A = [45, 52, 57, 61, 64]
 
     # ======================================================================= S1-S2  the dead world
-    M.add(pad([hz(n) for n in (38, 45, 50)], 7.0, 2.5, 2.5, 700.0), 0.0, 0.34, 0.0, 0.5)
-    M.add(pad([hz(n) for n in (38, 41, 45, 50)], 5.0, 1.5, 2.0, 900.0), 3.0, 0.22, 0.0, 0.5)
+    M.add(pad([hz(n) for n in (38, 45, 50)], DW(0.0, 7.0), 2.5, 2.5, 700.0), 0.0, 0.34, 0.0, 0.5)
+    M.add(pad([hz(n) for n in (38, 41, 45, 50)], DW(3.0, 5.0), 1.5, 2.0, 900.0), 3.0, 0.22, 0.0, 0.5)
     for i, (t0, n) in enumerate(((0.9, 74), (1.9, 69), (2.6, 65), (3.6, 62))):          # lonely glass motif
         M.add(bell(hz(n), 3.2, 0.55), t0, 0.28, -0.35 + 0.2 * i, 0.9)
     # footfall pulse of the courier (S2-S3)
@@ -193,9 +235,10 @@ def build():
         M.add(thump(70, 38, 0.35, 1.5), t0, 0.5, 0.0, 0.15)
         if k % 2:
             M.add(bandpass(noise(0.22), 700, 5000) * np.exp(-T(0.22) * 20), t0 + 0.0, 0.16, 0.2, 0.5)
-    M.add(pad([hz(n) for n in (50, 53, 57, 62)], 6.5, 3.0, 0.4, 2200.0), 6.5, 0.20, 0.0, 0.5)
+    M.add(pad([hz(n) for n in (50, 53, 57, 62)], DW(6.5, 6.5), 3.0, 0.4, 2200.0), 6.5, 0.20, 0.0, 0.5)
     # riser into the leap
-    rs = bandpass(noise(1.9), 400, 6000) * np.linspace(0, 1, int(1.9 * SR)) ** 2.5
+    d_rs = DW(6.5, 1.9)
+    rs = bandpass(noise(d_rs), 400, 6000) * np.linspace(0, 1, int(d_rs * SR)) ** 2.5
     M.add(rs, 6.5, 0.22, 0.0, 0.4)
     M.add(highpass(noise(0.9), 300) * np.concatenate([np.linspace(0, 1, int(0.5 * SR)), np.linspace(1, 0, int(0.4 * SR))]), 8.0, 0.14, 0.0, 0.3)
     # take-off hit & landing impact
@@ -207,7 +250,7 @@ def build():
         M.add(bandpass(noise(0.03), 600, 5000) * np.exp(-T(0.03) * 120), 9.8 + RNG.random() * 0.9, 0.03 + RNG.random() * 0.04, RNG.uniform(-0.8, 0.8), 0.2)
 
     # ======================================================================= S4  climb and the torn arm (10.5 - 14.5)
-    M.add(pad([hz(n) for n in (38, 45, 50, 53)], 2.2, 0.6, 0.15, 1100.0), 10.5, 0.24, 0.0, 0.5)
+    M.add(pad([hz(n) for n in (38, 45, 50, 53)], DW(10.5, 2.2), 0.6, 0.15, 1100.0), 10.5, 0.24, 0.0, 0.5)
     TEAR = 12.625
     M.add(np.concatenate([np.zeros(10), highpass(noise(0.12), 1500) * np.exp(-T(0.12) * 38)]), TEAR - 0.01, 0.5, 0.2, 0.4)    # snap
     t = T(1.4)
@@ -222,7 +265,7 @@ def build():
 
     # ======================================================================= S5  planting (14.5 - 18.5)
     for k, (t0, ch) in enumerate(((14.5, Bm), (16.0, G), (17.2, D))):
-        M.add(pad([hz(n) for n in ch], 2.8, 0.8, 1.4, 1500.0), t0, 0.17 + 0.03 * k, 0.0, 0.7)
+        M.add(pad([hz(n) for n in ch], DW(t0, 2.8), 0.8, 1.4, 1500.0), t0, 0.17 + 0.03 * k, 0.0, 0.7)
     arp = ((14.6, 59), (15.1, 62), (15.6, 66), (16.1, 62), (16.6, 67), (17.0, 71), (17.4, 74))
     for t0, n in arp:
         M.add(pluck(hz(n), 1.8, 0.9, 0.1), t0, 0.25, RNG.uniform(-0.4, 0.4), 0.8)
@@ -238,25 +281,28 @@ def build():
     M.add(bandpass(noise(1.0), 300, 1500) * np.exp(-T(1.0) * 6), 17.7, 0.05, 0.0, 0.3)
 
     # ======================================================================= S6  rain, sprout, tree (18.5 - 23.0)
-    rain = highpass(lowpass(noise(5.0), 9000), 1800)
-    drops = np.zeros(int(5.0 * SR))
-    for _ in range(900):
+    dl = DW(18.4, 5.0)
+    rain = highpass(lowpass(noise(dl), 9000), 1800)
+    drops = np.zeros(int(dl * SR))
+    for _ in range(int(900 * dl / 5.0)):
         i = RNG.integers(0, len(drops) - 600)
         drops[i:i + 600] += RNG.random() * np.exp(-np.arange(600) / 60.0) * np.sin(np.arange(600) * RNG.uniform(0.15, 0.7))
     rain = rain * 0.55 + highpass(drops, 1200) * 0.9
-    rt = np.arange(len(rain)) / SR + 18.4
-    rain = rain * np.interp(rt, [18.4, 19.0, 20.8, 22.5], [0.0, 1.0, 0.9, 0.0])
+    rt = np.arange(len(rain)) / SR + TW(18.4)
+    rain = rain * np.interp(rt, [TW(18.4), TW(19.0), TW(20.8), TW(22.5)], [0.0, 1.0, 0.9, 0.0])
     M.add(rain, 18.4, 0.24, 0.0, 0.2)
-    M.add(pad([hz(n) for n in (47, 54, 59, 62)], 3.4, 1.2, 1.6, 1200.0), 18.5, 0.16, 0.0, 0.8)
+    M.add(pad([hz(n) for n in (47, 54, 59, 62)], DW(18.5, 3.4), 1.2, 1.6, 1200.0), 18.5, 0.16, 0.0, 0.8)
     M.add(bell(hz(79), 3.2, 0.8), 19.05, 0.16, 0.15, 0.9)                                                # first leaf
     M.add(bell(hz(83), 3.0, 0.8), 19.45, 0.14, -0.15, 0.9)
-    gl = np.zeros(int(4.0 * SR))
+    dg = DW(19.3, 4.0)
+    sf = dg / 4.0
+    gl = np.zeros(int(dg * SR))
     for j, nn in enumerate((62, 66, 69, 74, 78, 81, 86)):                                                 # growth shimmer rising
-        tt = T(4.0)
-        gl += np.sin(2 * np.pi * hz(nn) * tt) * np.clip((tt - 0.28 * j) / 0.9, 0, 1) ** 2 * np.exp(-np.clip(tt - 3.0, 0, None) * 2.2)
+        tt = T(dg)
+        gl += np.sin(2 * np.pi * hz(nn) * tt) * np.clip((tt - 0.28 * j * sf) / (0.9 * sf), 0, 1) ** 2 * np.exp(-np.clip(tt - 3.0 * sf, 0, None) * 2.2 / sf)
     M.add(gl * 0.045, 19.3, 1.0, 0.0, 0.8)
     for t0, ch, g in ((20.1, G, 0.20), (21.0, D, 0.30), (22.0, A, 0.30)):
-        M.add(pad([hz(n) for n in ch], 3.0, 0.35, 1.4, 2600.0), t0, g, 0.0, 0.8)
+        M.add(pad([hz(n) for n in ch], DW(t0, 3.0), 0.35, 1.4, 2600.0), t0, g, 0.0, 0.8)
     M.add(thump(60, 40, 0.8, 1.0), 21.0, 0.4, 0.0, 0.4)                                                    # the sun breaks
     M.add(bell(hz(74), 4.0, 0.9), 21.0, 0.22, 0.0, 0.9)
     M.add(highpass(noise(2.0), 2000) * np.exp(-T(2.0) * 1.4) * 0.15, 20.9, 0.2, 0.0, 0.5)
@@ -265,7 +311,7 @@ def build():
     prog = ((23.0, Bm), (24.15, G), (25.3, D), (26.45, A), (27.6, D))
     for k, (t0, ch) in enumerate(prog):
         dur = 4.2 if k == 4 else 1.9
-        M.add(pad([hz(n) for n in ch], dur, 0.45, 1.8 if k == 4 else 0.9, 2800.0 if k < 4 else 3200.0), t0, 0.30 if k < 4 else 0.38, 0.0, 0.8)
+        M.add(pad([hz(n) for n in ch], DW(t0, dur), 0.45, 1.8 if k == 4 else 0.9, 2800.0 if k < 4 else 3200.0), t0, 0.30 if k < 4 else 0.38, 0.0, 0.8)
         for j, nn in enumerate(ch[1:]):
             M.add(pluck(hz(nn + 12), 1.8, 1.0, 0.05), t0 + j * 0.16, 0.20, RNG.uniform(-0.5, 0.5), 0.8)
     for t0 in (23.2, 24.0, 24.5, 25.1, 25.6, 25.9):                                                         # butterfly sparkle
@@ -283,7 +329,8 @@ def build():
     # ======================================================================= atmosphere beds
     wind = bandpass(noise(DUR), 120, 1000)
     wind *= 0.6 + 0.4 * lowpass(noise(DUR), 0.8, 1.0) / (np.std(lowpass(noise(DUR), 0.8, 1.0)) + 1e-6) * 0.4
-    wind_env = curve([(0, 0.0), (1.0, 0.5), (3, 0.6), (6.5, 0.8), (10.5, 1.0), (12.5, 1.0), (13.2, 0.35), (14.5, 0.3), (17.5, 0.18), (18.5, 0.1), (21.5, 0.05), (23, 0.0), (DUR, 0.0)])
+    wind = wind[:N] if len(wind) >= N else np.pad(wind, (0, N - len(wind)))
+    wind_env = curve([(TW(a_), g_) for a_, g_ in ((0, 0.0), (1.0, 0.5), (3, 0.6), (6.5, 0.8), (10.5, 1.0), (12.5, 1.0), (13.2, 0.35), (14.5, 0.3), (17.5, 0.18), (18.5, 0.1), (21.5, 0.05), (23, 0.0))] + [(DUR, 0.0)])
     M.add(wind * wind_env * 0.11, 0.0, 1.0, 0.0, 0.1)
     birds = np.zeros(N)                                                                                     # a few distant calls in the green end
     for t0 in (24.2, 25.2, 26.9):
@@ -292,7 +339,7 @@ def build():
         M.add(birds_sig * 0.05, t0, 1.0, RNG.uniform(-0.8, 0.8), 0.7)
 
     # ---- the "silence" after the arm tears (duck everything except the tear sounds) then bring the world back
-    duck = curve([(0, 1), (TEAR + 0.12, 1), (TEAR + 0.4, 0.55), (TEAR + 0.9, 0.65), (TEAR + 1.6, 0.95), (DUR, 1.0)])
+    duck = curve([(0, 1), (TW(TEAR + 0.12), 1), (TW(TEAR + 0.4), 0.55), (TW(TEAR + 0.9), 0.65), (TW(TEAR + 1.6), 0.95), (DUR, 1.0)])
     # reverb
     irL, irR = reverb_ir(3.2, 1), reverb_ir(3.2, 2)
     rvL = fconv(M.wL, irL)[:N]

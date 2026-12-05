@@ -20,7 +20,7 @@ SPEC = {
     6: [(-1000, 1000, 1.5)],
     7: [(-1000, 1000, 1.5)],
 }
-SIGMA = {1: 6.0, 2: 5.0, 3: 5.0, 4: 5.0, 5: 6.0, 6: 6.0, 7: 6.0}      # camera low-pass (output frames)
+SIGMA = {1: 6.0, 2: 5.0, 3: 5.0, 4: 5.0, 5: 6.0, 6: 6.0, 7: 8.0}      # camera low-pass (output frames)
 SHUTTER = 0.65
 
 
