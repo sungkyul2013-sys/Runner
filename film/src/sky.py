@@ -55,6 +55,7 @@ def make_sky(sc, elev=5.0, rot=200.0, sun_strength=5.0, sky_strength=1.0, sun_co
     L(sky_c.outputs['Color'] if sun_visible else sky_l.outputs['Color'], mixc.inputs[7])
     col = mixc.outputs[2]
 
+    comb = None
     if clouds > 0:
         # flat cloud deck projected from view direction
         tc = N('ShaderNodeTexCoord')
@@ -127,7 +128,7 @@ def make_sky(sc, elev=5.0, rot=200.0, sun_strength=5.0, sky_strength=1.0, sun_co
     lo = bpy.data.objects.new('Sun', ld)
     lo.rotation_euler = sd.to_track_quat('Z', 'Y').to_euler()
     link(lo)
-    return {'world': w, 'sun': lo, 'dir': sd, 'bg': bg}
+    return {'world': w, 'sun': lo, 'dir': sd, 'bg': bg, 'sky_nodes': [sky_l, sky_c], 'cloud_z': comb, 'cloud_seed': cloud_seed}
 
 
 def point_light(name, loc, energy, color=(1, 0.8, 0.5), radius=0.05, parent=None):

@@ -156,13 +156,15 @@ def hill_fn():
     return T.dune_fn(seed=5.0, amp=2.2, hill=(0, 85, 48, 16.0), flat=(SUMMIT[0], SUMMIT[1], 7.0, 16.6))
 
 
-def hill_world(sc, stage, rkey=None):
+def hill_world(sc, stage, rkey=None, meadow=False, sky_over=None):
     S = dict(
         storm=dict(elev=6.0, rot=10, sun_strength=4.5, sky_strength=0.85, sun_color=(1.0, 0.55, 0.25), dust=6.0, clouds=0.95, cloud_color=(0.9, 0.5, 0.25), cloud_dark=(0.05, 0.035, 0.03)),
         calm=dict(elev=5.0, rot=25, sun_strength=7.5, sky_strength=1.0, sun_color=(1.0, 0.6, 0.3), dust=3.0, clouds=0.45, cloud_color=(1.0, 0.62, 0.35), cloud_dark=(0.18, 0.11, 0.09)),
         rain=dict(elev=14.0, rot=20, sun_strength=0.8, sky_strength=0.30, sun_color=(0.75, 0.8, 0.9), dust=1.5, clouds=1.0, cloud_color=(0.42, 0.47, 0.53), cloud_dark=(0.06, 0.07, 0.085)),
         green=dict(elev=9.0, rot=30, sun_strength=8.0, sky_strength=1.1, sun_color=(1.0, 0.72, 0.42), dust=1.6, clouds=0.4, cloud_color=(1.0, 0.8, 0.6), cloud_dark=(0.3, 0.25, 0.25)),
     )[stage]
+    if sky_over:
+        S.update(sky_over)
     sk = sky.make_sky(sc, air=1.0, **S)
     fn = hill_fn()
 
@@ -180,7 +182,7 @@ def hill_world(sc, stage, rkey=None):
         return maprange(mb, math_node(mb, 'SUBTRACT', d, rv.outputs[0]), 3.0, -3.0, 0.0, 1.0)
 
     wet = {'storm': 0.0, 'calm': 0.0, 'rain': 0.8, 'green': 0.15}[stage]
-    M_sand = mats.sand(wet=wet, green=gmask)
+    M_sand = mats.sand(wet=wet, green=gmask, meadow=meadow)
     edge = lambda x, y: max(abs(x) / 50.0, abs(y - 70) / 50.0)
 
     def gfn(x, y):
@@ -192,6 +194,7 @@ def hill_world(sc, stage, rkey=None):
     xs = T.stretch_axis(0.0, 50.0, 286)
     ys = T.stretch_axis(70.0, 50.0, 286)
     T.heightfield_nu('ground', xs, ys, gfn, M_sand)
+    hill_world.gfn = gfn
     M_conc = mats.concrete(windows=True)
     gp = lambda x, y: False
     T.skyline((0, -160), (180, 30), 20, 41, M_conc, hmin=30, hmax=95)

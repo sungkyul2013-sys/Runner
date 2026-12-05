@@ -33,6 +33,7 @@ for s in ORDER:
 BODY = _n                      # 660
 TITLE_FRAMES = 84
 TOTAL = BODY + TITLE_FRAMES
+RENDER_ARGS = {}               # optional per-shot overrides for the autonomous pipeline: {shot: ['--samples', '14', ...]}
 FADE_IN = 12
 FADE_OUT = 10                  # at the end of shot 7
 
@@ -135,8 +136,9 @@ def encode(dest):
     if missing:
         print('missing frames:', len(missing), missing[:10])
         return
-    cmd = (f'ffmpeg -y -loglevel error -framerate {FPS} -i {FIN}/g_%04d.png -i {wav} -c:v libx264 -preset slow -crf 15 -pix_fmt yuv420p '
-           f'-profile:v high -movflags +faststart -c:a aac -b:a 256k -shortest "{dest}"')
+    # crf 17 with a bitrate cap keeps a ~45 s film well under 100 MB; apad + shortest -> the video length decides if the score is short
+    cmd = (f'ffmpeg -y -loglevel error -framerate {FPS} -i {FIN}/g_%04d.png -i {wav} -af apad -c:v libx264 -preset slow -crf 17 -maxrate 10M -bufsize 20M '
+           f'-pix_fmt yuv420p -profile:v high -movflags +faststart -c:a aac -b:a 256k -shortest "{dest}"')
     print(cmd)
     os.system(cmd)
 

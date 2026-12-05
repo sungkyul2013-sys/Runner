@@ -20,8 +20,11 @@ def export_cameras(sc, n, outdir):
     out = {'w': sc.render.resolution_x, 'h': sc.render.resolution_y, 'sensor': cam.data.sensor_width, 'frames': []}
     for f in range(1, n + 1):
         sc.frame_set(f)
+        cam = sc.camera
         m = cam.matrix_world
-        out['frames'].append({'pos': list(m.translation), 'R': [list(r) for r in m.to_3x3()], 'lens': cam.data.lens})
+        rec = {'pos': list(m.translation), 'R': [list(r) for r in m.to_3x3()], 'lens': cam.data.lens}
+        rec.update(core.FRAME_EXTRA.get(f, {}))
+        out['frames'].append(rec)
     sc.frame_set(1)
     suns = [o for o in bpy.data.objects if o.type == 'LIGHT' and o.data.type == 'SUN']
     if suns:

@@ -316,12 +316,17 @@ def process(out_dir, shot, f, over=None, seed=0, cj=None):
     zp = os.path.join(sd, f'z_D{f:04d}.exr')
     depth = read_depth(zp) if os.path.exists(zp) else None
     h, w = img.shape[:2]
-    sun = np.array(cj.get('sun', [0, 1, 0.1]), np.float32)
+    fr = cj['frames'][f - 1] if 'frames' in cj and f - 1 < len(cj['frames']) else {}
+    sun = np.array(fr.get('sun', cj.get('sun', [0, 1, 0.1])), np.float32)
+    if L['fog'] and 'fog_amb' in fr:                      # time-lapse shots: fog colour follows the time of day
+        L['fog'] = dict(L['fog'], amb=tuple(fr['fog_amb']), sun=tuple(fr['fog_sun']))
+    if L['rays'] and 'rays' in fr:
+        L['rays'] = dict(L['rays'], k=L['rays']['k'] * float(fr['rays']))
     if depth is not None and L['fog']:
         dirs, fwd, pos = ray_dirs(cj, f, w, h)
         img, T = apply_fog(img, depth, dirs, fwd, pos, sun, L['fog'])
     x = img * L['exp']
-    if depth is not None and L['rays']:
+    if depth is not None and L['rays'] and L['rays']['k'] > 1e-3:
         sxy = sun_screen(cj, f, sun, w, h)
         if sxy is not None:
             x = x + god_rays(img * L['exp'], depth, sxy, L['rays'])

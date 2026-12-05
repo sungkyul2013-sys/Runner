@@ -94,6 +94,9 @@ def shake(t, amp=1.0, speed=1.0, seed=0):
 
 
 # --------------------------------------------------------------------------- scene + render config
+FRAME_EXTRA = {}          # frame -> dict of extra per-frame data exported to camera.json (sun, fog colours, ...)
+
+
 def reset():
     bpy.ops.wm.read_factory_settings(use_empty=True)
     sc = bpy.context.scene

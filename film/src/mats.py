@@ -16,7 +16,7 @@ def _bump(mb, height, strength=0.3, dist=0.02, normal_in=None):
     return b.outputs['Normal']
 
 
-def sand(name='Sand', color=SAND, scale=1.0, wet=0.0, green=None):
+def sand(name='Sand', color=SAND, scale=1.0, wet=0.0, green=None, meadow=False):
     """Wind-rippled desert sand.  `green` = socket providing a 0..1 mask that blends in moss/grass colour."""
     mb = MB(name)
     tc = texcoord(mb)
@@ -31,6 +31,12 @@ def sand(name='Sand', color=SAND, scale=1.0, wet=0.0, green=None):
     medium = noise_tex(mb, 5.0 * scale, 5.0, 0.55, obj)
     h = math_node(mb, 'ADD', math_node(mb, 'MULTIPLY', wv.outputs['Fac'], 0.55), math_node(mb, 'MULTIPLY', fine.outputs['Fac'], 0.25))
     h = math_node(mb, 'ADD', h, math_node(mb, 'MULTIPLY', medium.outputs['Fac'], 0.35))
+    green_sock = None
+    if green is not None:
+        green_sock = green(mb, obj) if callable(green) else green
+        green = green_sock
+    if meadow and green_sock is not None:
+        h = math_node(mb, 'MULTIPLY', h, math_node(mb, 'SUBTRACT', 1.0, math_node(mb, 'MULTIPLY', green_sock, 0.85)))   # no sand ripples under grass
     nrm = _bump(mb, h, 0.7, 0.05)
     # colour variation
     dark = (color[0] * 0.55, color[1] * 0.5, color[2] * 0.45)
@@ -38,11 +44,14 @@ def sand(name='Sand', color=SAND, scale=1.0, wet=0.0, green=None):
     col = mix_color(mb, maprange(mb, big.outputs['Fac'], 0.35, 0.65), dark, light)
     col = mix_color(mb, maprange(mb, medium.outputs['Fac'], 0.4, 0.6, 0, 0.35), col, dark)
     if green is not None:
-        if callable(green):
-            green = green(mb, obj)
         grass = mb.n('ShaderNodeTexNoise', {'Scale': 18.0, 'Detail': 6.0})
         mb.l(obj, grass.inputs['Vector'])
         gcol = mix_color(mb, grass.outputs['Fac'], (0.05, 0.12, 0.02), (0.14, 0.28, 0.04))
+        if meadow:      # large-scale patchwork: lush green, dry ochre, darker thicket
+            pw = noise_tex(mb, 0.035, 4.0, 0.55, obj)
+            pw2 = noise_tex(mb, 0.12, 3.0, 0.5, obj)
+            gcol = mix_color(mb, maprange(mb, pw.outputs['Fac'], 0.42, 0.62), gcol, (0.20, 0.215, 0.06))
+            gcol = mix_color(mb, maprange(mb, pw2.outputs['Fac'], 0.55, 0.75, 0.0, 0.7), gcol, (0.025, 0.07, 0.015))
         col = mix_color(mb, green, col, gcol)
     p = principled(mb, **{'Roughness': 0.9 - 0.25 * wet, 'Specular IOR Level': 0.3 - 0.12 * wet, 'Sheen Weight': 0.25, 'Sheen Roughness': 0.6})
     mb.l(col, p.inputs['Base Color'])
@@ -373,6 +382,10 @@ def leaf(name='Leaf', color=(0.12, 0.30, 0.04), tint2=(0.30, 0.42, 0.06), trans=
     n = noise_tex(mb, 12.0, 3.0, 0.5, tc.outputs['Object'])
     col = mix_color(mb, oi.outputs['Random'], color, tint2)
     col = mix_color(mb, maprange(mb, n.outputs['Fac'], 0.4, 0.6, 0, 0.3), col, (color[0] * 0.5, color[1] * 0.6, color[2] * 0.5))
+    hs = mb.n('ShaderNodeHueSaturation')            # neutral unless keyed (seasons in the ending)
+    hs.name = 'season'
+    mb.l(col, hs.inputs['Color'])
+    col = hs.outputs['Color']
     p = principled(mb, **{'Roughness': 0.5, 'Specular IOR Level': 0.4})
     mb.l(col, p.inputs['Base Color'])
     tr = mb.n('ShaderNodeBsdfTranslucent')
@@ -446,7 +459,9 @@ def facade_concrete(name='FacadeConcrete'):
     surf = cavity(mb, p.outputs['BSDF'], 0.8, 0.5, (0.03, 0.024, 0.019))
     dm = dust_mask(mb, 0.85, 9.0, 0.3, 0.75)
     dp = principled(mb, **{'Base Color': (*DUST, 1), 'Roughness': 0.95})
-    return mb.finish(mix_shader(mb, dm, surf, dp.outputs['BSDF']))
+    surf = mix_shader(mb, dm, surf, dp.outputs['BSDF'])
+    surf = moss_layer(mb, surf, obj, value_node(mb, 'moss', 0.0), up_bias=0.55)      # keyed in the ending shots
+    return mb.finish(surf)
 
 
 def facade_interior(name='FacadeInterior'):
@@ -461,7 +476,23 @@ def facade_interior(name='FacadeInterior'):
     p = principled(mb, Roughness=0.95)
     mb.l(col, p.inputs['Base Color'])
     mb.l(nrm, p.inputs['Normal'])
-    return mb.finish(cavity(mb, p.outputs['BSDF'], 0.7, 0.6, (0.01, 0.009, 0.008)))
+    surf = cavity(mb, p.outputs['BSDF'], 0.7, 0.6, (0.01, 0.009, 0.008))
+    # inhabited rooms: warm light in a random subset of bays of a random subset of buildings, fades in with the 'lit' value
+    oi = mb.n('ShaderNodeObjectInfo')
+    bld = math_node(mb, 'GREATER_THAN', oi.outputs['Random'], 0.42)
+    vd = mb.n('ShaderNodeVectorMath', operation='DIVIDE')
+    mb.l(obj, vd.inputs[0])
+    vd.inputs[1].default_value = (3.4, 3.4, 3.7)
+    vf = mb.n('ShaderNodeVectorMath', operation='FLOOR')
+    mb.l(vd.outputs['Vector'], vf.inputs[0])
+    wn = mb.n('ShaderNodeTexWhiteNoise', noise_dimensions='3D')
+    mb.l(vf.outputs['Vector'], wn.inputs['Vector'])
+    on = math_node(mb, 'MULTIPLY', math_node(mb, 'LESS_THAN', wn.outputs['Value'], 0.22), bld)
+    warm = mix_color(mb, math_node(mb, 'FRACT', math_node(mb, 'MULTIPLY', wn.outputs['Value'], 13.7)), (1.0, 0.50, 0.17), (1.0, 0.72, 0.38))
+    em = mb.n('ShaderNodeEmission')
+    mb.l(warm, em.inputs['Color'])
+    mb.l(math_node(mb, 'MULTIPLY', math_node(mb, 'MULTIPLY', on, value_node(mb, 'lit', 0.0)), 14.0), em.inputs['Strength'])
+    return mb.finish(add_shader(mb, surf, em.outputs['Emission']))
 
 
 def facade_glass(name='FacadeGlass'):
@@ -489,3 +520,36 @@ def facade_glass(name='FacadeGlass'):
     tr = mb.n('ShaderNodeBsdfTransparent')
     seeth = math_node(mb, 'LESS_THAN', rv2, 0.22)
     return mb.finish(mix_shader(mb, seeth, p.outputs['BSDF'], tr.outputs['BSDF']))
+
+
+# ------------------------------------------------------------------ ending (time-lapse) hooks
+def add_shader(mb, a, b):
+    n = mb.n('ShaderNodeAddShader')
+    mb.l(a, n.inputs[0])
+    mb.l(b, n.inputs[1])
+    return n.outputs[0]
+
+
+def value_node(mb, name, v=0.0):
+    n = mb.n('ShaderNodeValue')
+    n.name = name
+    n.outputs[0].default_value = v
+    return n.outputs[0]
+
+
+def moss_layer(mb, surf, obj, amount, up_bias=0.5, scale=0.55, color=(0.045, 0.12, 0.022)):
+    """Moss/overgrowth that spreads with `amount` (a 0..1 Value socket): favours up-facing surfaces and noisy patches."""
+    nz = noise_tex(mb, scale, 6.0, 0.62, obj)
+    fine = noise_tex(mb, 22.0, 4.0, 0.6, obj)
+    thr = math_node(mb, 'SUBTRACT', 0.80, math_node(mb, 'MULTIPLY', amount, 0.5))
+    m = math_node(mb, 'MULTIPLY', math_node(mb, 'SUBTRACT', math_node(mb, 'ADD', nz.outputs['Fac'], math_node(mb, 'MULTIPLY', fine.outputs['Fac'], 0.12)), thr), 10.0, True)
+    g = mb.n('ShaderNodeNewGeometry')
+    d = mb.n('ShaderNodeVectorMath', operation='DOT_PRODUCT')
+    d.inputs[1].default_value = (0, 0, 1)
+    mb.l(g.outputs['Normal'], d.inputs[0])
+    up = maprange(mb, d.outputs['Value'], -0.2, 0.9, 1.0 - up_bias, 1.0)
+    m = math_node(mb, 'MULTIPLY', math_node(mb, 'MULTIPLY', m, up), maprange(mb, amount, 0.0, 0.12), True)   # exactly zero while amount == 0
+    col = mix_color(mb, fine.outputs['Fac'], color, (color[0] * 2.2, color[1] * 1.9, color[2] * 1.5))
+    mp = principled(mb, **{'Roughness': 0.92})
+    mb.l(col, mp.inputs['Base Color'])
+    return mix_shader(mb, m, surf, mp.outputs['BSDF'])
