@@ -10,13 +10,14 @@ Every prop keeps its place between shots (layout constants below are the single 
 import math
 import os
 import random
+import sys
 
 import bpy
 import numpy as np
 from mathutils import Vector, Matrix
 
 from .core import *
-from . import mats, sky, terrain as T, robot as R, aging, paper as PP, vehicles as V, shapes as S
+from . import mats, sky, terrain as T, robot as R, aging, paper as PP, vehicles as V, shapes as S, roomhq as RH
 from .shots import SHOTS
 from .shots_b import sit_pose
 
@@ -47,7 +48,10 @@ MUGS = [Vector((1.55, 1.42, TABLE_TOP)), Vector((1.78, 1.70, TABLE_TOP)), Vector
 DRAW_WALL = Vector((1.82, RY1 - 0.012, 1.55))
 DRAW_FLOOR = Vector((0.82, 1.02, 0.014))
 YAW_LAND = 0.55
-EXIT = Vector((2.65, 0.42, 0.0))
+EXIT = Vector((3.85, 0.62, 0.0))
+RUG_C = (0.40, 0.85)
+RUG_S = (2.8, 2.0)
+TV_SCR_Z = 0.85                                 # centre of the CRT picture above the floor
 P_UP = Vector((-0.05, 0.02, 0.0))
 P_PAP = Vector((0.60, 0.70, 0.0))
 P_TAB = Vector((0.72, 1.52, 0.0))
@@ -201,83 +205,63 @@ def asset(name, loc, yaw=0.0, scale=1.0, dust=None):
     return root
 
 
+W_ROOM = {}
+
+
 def build_room(dust):
-    plaster = _mat('Plaster', (0.46, 0.40, 0.33), 0.92, noise=3.0, bump=0.25)
-    ceil = _mat('Ceiling', (0.55, 0.53, 0.49), 0.95)
-    white = _mat('WhitePaint', (0.66, 0.64, 0.60), 0.55)
-    floor_m = wood_mat('Floor', (0.20, 0.10, 0.045), (0.13, 0.062, 0.028), 0.38)
-    cab_m = wood_mat('Cabinet', (0.12, 0.06, 0.03), (0.09, 0.045, 0.022), 0.45, 0.5, 0.5)
-    rug_m = _mat('Rug', (0.30, 0.10, 0.08), 0.95, noise=18.0, bump=0.6)
-    for m in (plaster, ceil, white, floor_m, cab_m, rug_m):
-        s = aging.dust_material(m, scale=30.0)
-        if s is not None:
-            dust.append(s)
-    W, D, Z = RX1 - RX0, RY1 - RY0, RZ
-    cx, cy = (RX0 + RX1) / 2, (RY0 + RY1) / 2
-    box('floor', (W + 0.2, D + 0.2, 0.1), floor_m, loc=(cx, cy, -0.05))
-    box('ceiling', (W + 0.2, D + 0.2, 0.1), ceil, loc=(cx, cy, Z + 0.05))
-    box('wall_L', (0.1, D, Z), plaster, loc=(RX0 - 0.05, cy, Z / 2))
-    box('wall_front', (W + 0.2, 0.1, Z), plaster, loc=(cx, RY0 - 0.05, Z / 2))
-    dy0, dy1, dh = DOOR
-    box('wall_R_a', (0.1, dy0 - RY0, Z), plaster, loc=(RX1 + 0.05, (RY0 + dy0) / 2, Z / 2))
-    box('wall_R_b', (0.1, RY1 - dy1, Z), plaster, loc=(RX1 + 0.05, (dy1 + RY1) / 2, Z / 2))
-    box('wall_R_c', (0.1, dy1 - dy0, Z - dh), plaster, loc=(RX1 + 0.05, (dy0 + dy1) / 2, dh + (Z - dh) / 2))
-    x0, x1, z0, z1 = WIN
-    box('wall_B_a', (x0 - RX0, 0.1, Z), plaster, loc=((RX0 + x0) / 2, RY1 + 0.05, Z / 2))
-    box('wall_B_b', (RX1 - x1, 0.1, Z), plaster, loc=((x1 + RX1) / 2, RY1 + 0.05, Z / 2))
-    box('wall_B_c', (x1 - x0, 0.1, z0), plaster, loc=((x0 + x1) / 2, RY1 + 0.05, z0 / 2))
-    box('wall_B_d', (x1 - x0, 0.1, Z - z1), plaster, loc=((x0 + x1) / 2, RY1 + 0.05, z1 + (Z - z1) / 2))
-    fw = 0.07
-    for (px, pz, sx, sz) in ((x0 + fw / 2, (z0 + z1) / 2, fw, z1 - z0), (x1 - fw / 2, (z0 + z1) / 2, fw, z1 - z0), ((x0 + x1) / 2, z0 + fw / 2, x1 - x0, fw),
-                             ((x0 + x1) / 2, z1 - fw / 2, x1 - x0, fw), ((x0 + x1) / 2, (z0 + z1) / 2, 0.04, z1 - z0), ((x0 + x1) / 2, (z0 + z1) / 2 + 0.1, x1 - x0, 0.04)):
-        box('winframe', (sx, 0.08, sz), white, loc=(px, RY1 - 0.02, pz), bevel=0.004, segs=1)
-    box('sill', (x1 - x0 + 0.16, 0.22, 0.045), white, loc=((x0 + x1) / 2, RY1 - 0.07, z0 - 0.02), bevel=0.006, segs=1)
-    for (px, py, sx, sy) in ((0, RY1 - 0.02, W, 0.04), (RX0 + 0.02, 0, 0.04, D), (0, RY0 + 0.02, W, 0.04)):
-        box('skirt', (sx, sy, 0.11), white, loc=(px, py, 0.055), bevel=0.004, segs=1)
-    # door ajar, hinge on the far side; frame
-    hinge = empty('door_hinge', (RX1 - 0.03, dy1 - 0.02, 0.0), (0, 0, math.radians(-62)), size=0.2)
-    box('door_leaf', (0.04, dy1 - dy0 - 0.04, dh - 0.02), cab_m, loc=(0, -(dy1 - dy0 - 0.04) / 2, (dh - 0.02) / 2), parent=hinge, bevel=0.004, segs=1)
-    box('door_frame_t', (0.12, dy1 - dy0 + 0.14, 0.07), white, loc=(RX1 - 0.03, (dy0 + dy1) / 2, dh + 0.03), bevel=0.004, segs=1)
-    for yy in (dy0 - 0.035, dy1 + 0.035):
-        box('door_frame_s', (0.12, 0.07, dh + 0.06), white, loc=(RX1 - 0.03, yy, (dh + 0.06) / 2), bevel=0.004, segs=1)
-    # the bright hallway beyond the door (emissive card)
-    hall = MB('HallLight')
-    em = hall.n('ShaderNodeEmission', {'Strength': 2.0})
-    em.inputs['Color'].default_value = (0.85, 0.92, 1.0, 1)
-    hv = hall.n('ShaderNodeValue')
-    hv.name = 'hall'
-    hv.outputs[0].default_value = 1.0
-    hall.l(math_node(hall, 'MULTIPLY', hv.outputs[0], 2.0), em.inputs['Strength'])
-    hall.finish(em.outputs['Emission'])
-    box('hall_card', (0.05, 3.4, 3.2), hall.m, loc=(RX1 + 1.6, (dy0 + dy1) / 2, 1.5))
-    cur = _mat('Curtain', (0.34, 0.20, 0.17), 0.95, noise=14.0)
-    for sx, cxp in ((-1, x0 - 0.20), (1, x1 + 0.20)):
-        g = uv_plane(f'curtain{sx}', 0.40, z1 - z0 + 0.5, 28, 40, cur, z_fn=lambda x, y: 0.035 * math.sin(x * 46.0) + 0.012 * math.sin(y * 5.0 + x * 9.0))
-        g.location = (cxp, RY1 - 0.16, (z0 + z1) / 2 - 0.02)
-        g.rotation_euler = (math.pi / 2, 0, 0)
-    box('rug', (2.4, 1.7, 0.014), rug_m, loc=(0.35, 1.05, 0.007), bevel=0.003, segs=1)
+    L = sys.modules[__name__]
+    piv = RH.shell(L, dust)
+    RH.rug(L, dust)
+    W_ROOM['curtains'] = piv
+    W_ROOM['hall'] = RH.hallway(L, dust)
 
 
-def build_tv():
-    tv_wood = wood_mat('TVWood', (0.17, 0.085, 0.04), (0.13, 0.065, 0.03), 0.4, 0.5, 0.5)
-    plast = _mat('TVPlastic', (0.04, 0.04, 0.045), 0.35)
-    cab_m = wood_mat('TVCab', (0.11, 0.055, 0.027), (0.08, 0.04, 0.02), 0.42, 1.2, 0.5)
-    cx, cy = TV_POS.x, TV_POS.y
-    box('tv_cab', (1.25, 0.46, 0.46), cab_m, loc=(cx, cy, 0.23), bevel=0.006, segs=1)
-    root = empty('TV', (cx, cy - 0.03, 0.46), (0, 0, 0), size=0.2)
-    box('tv_body', (0.74, 0.50, 0.56), tv_wood, loc=(0, 0.06, 0.28), parent=root, bevel=0.01, segs=2)
-    box('tv_bezel', (0.62, 0.05, 0.47), plast, loc=(-0.04, -0.205, 0.30), parent=root, bevel=0.012, segs=2)
+def build_tv(dust):
+    """Low sideboard + 90s CRT (real models); the picture is a conformed mesh over the glass."""
+    RH.place('modern_wooden_cabinet', (TV_POS.x, TV_POS.y, 0), 0.0, 0.75, dust)
+    root, a, local = RH.place('television_02', (TV_POS.x - 0.04, TV_POS.y, 0.51), 0.0, 1.3, dust)
     mat, tvval = screen_material()
-    g = uv_plane('tv_screen', 0.50, 0.375, 30, 24, mat, z_fn=lambda x, y: -0.020 * (1.0 - 0.5 * ((x / 0.25) ** 2 + (y / 0.19) ** 2)))
-    g.parent = root
-    g.location = (-0.04, -0.232, 0.30)
-    g.rotation_euler = (math.pi / 2, 0, 0)
-    for k, kz in enumerate((0.40, 0.31)):
-        S.tube(f'tv_knob{k}', 0.022, 0.022, 0.018, plast, loc=(0.30, -0.232, kz), rot=(math.pi / 2, 0, 0), parent=root, rr=0.004, segs=20)
-    wire = simple_mat('Antenna', (0.55, 0.55, 0.55), 0.3, 0.9)
-    for sx in (-1, 1):
-        cyl(f'ear{sx}', 0.004, 0.004, 0.55, wire, loc=(sx * 0.11, 0.1, 0.56 + 0.22), rot=(0, sx * math.radians(32), 0), segs=6, parent=root)
+    RH.crt_screen(a, local, root, mat)
     return root, tvval
+
+
+def dress(dust, W):
+    """Everything that makes it a lived-in living room: shelves of books, plants, prints, lamp, basket."""
+    L = sys.modules[__name__]
+    rng = random.Random(21)
+    sc = 0.95
+    bx, by = RX0 + 0.29 * sc + 0.012, 0.95
+    RH.place('wooden_bookshelf_worn', (bx, by, 0.0), math.pi / 2, sc, dust)
+    bm = RH.book_mats()
+    for zz, fill in ((0.11, 0.9), (0.39, 0.85), (0.67, 0.55), (0.96, 0.8), (1.28, 0.7), (1.66, 0.5)):
+        RH.books('bk', bm, rng, (bx, by), 1.22 * sc, zz * sc, (0, 1), (1, 0), 0.54 * sc, hmax=0.30 if zz < 1.5 else 0.26, fill=fill)
+    RH.place('book_encyclopedia_set_01', (bx - 0.02, by - 0.28, 0.67 * sc), math.pi / 2, 0.78, dust)
+    RH.place('ceramic_vase_01', (bx, by + 0.45, 1.28 * sc), 0.0, 0.7, dust)
+    RH.place('potted_plant_02', (bx, by - 0.30, 2.06 * sc), 0.5, 0.42, dust)
+    RH.place('wooden_bowl_01', (bx, by + 0.30, 1.66 * sc), 0.0, 1.0, dust) if False else None
+    # plants by the window
+    RH.place('potted_plant_01', (-0.74, 2.33, 0.0), 0.5, 0.82, dust)
+    RH.place('potted_plant_02', (-2.12, 2.30, 0.0), -0.4, 0.8, dust)
+    # TV sideboard dressing
+    RH.place('ceramic_vase_02', (TV_POS.x - 0.80, TV_POS.y, 0.51), 0.0, 0.75, dust)
+    # sofa side: table + oil lamp (a warm practical that dies with the power)
+    RH.place('side_table_01', (1.20, -0.58, 0.0), 0.0, 1.0, dust)
+    RH.place('vintage_oil_lamp', (1.20, -0.58, 0.55), 0.0, 0.62, dust)
+    ll = bpy.data.lights.new('lamplight', 'POINT')
+    ll.energy = 38.0
+    ll.color = (1.0, 0.62, 0.30)
+    ll.shadow_soft_size = 0.05
+    lo = bpy.data.objects.new('lamplight', ll)
+    lo.location = (1.20, -0.58, 0.55 + 0.42)
+    link(lo)
+    W['lamp_light'] = ll
+    RH.place('wicker_basket_02', (-1.30, -0.78, 0.0), 0.5, 1.5, dust)
+    # walls
+    wood = RH.pbr('FrameWood', 'dark_wood', 0.5, tint=(0.52, 0.42, 0.36), rough_min=0.3, bump=0.1, coat=0.3)
+    RH.place('hanging_picture_frame_03', (TV_POS.x - 0.04, RY1 - 0.004, 1.72), 0.0, 1.0, dust, anchor='wall')
+    RH.place('wall_clock', (RX1 - 0.004, 2.08, 1.88), -math.pi / 2, 1.0, dust, anchor='wall')
+    RH.framed_print('print_family', RH.photo('family'), 0.30, 0.40, (RX0 + 0.001, -1.55, 1.52), math.pi / 2, wood)
+    RH.framed_print('print_lake', RH.photo('lake'), 0.50, 0.33, (RX0 + 0.001, -2.28, 1.46), math.pi / 2, wood)
 
 
 def mug(name, loc, color):
@@ -486,14 +470,15 @@ def build_prologue(sc, shot):
     W['table'] = asset('CoffeeTable_01', (TABLE_POS.x, TABLE_POS.y, 0), 0.0, TABLE_SC, dust)
     W['pillows'] = asset('throw_pillows_01', (-0.62, -0.62, 0.50), 0.4, 0.8, dust)
     W['duck'] = asset('rubber_duck_toy', (-1.45, -0.35, 0), 0.8, 0.8, dust)
-    W['clock'] = asset('mantel_clock_01', (TV_POS.x + 0.38, TV_POS.y, 0.46), math.pi, 1.0, dust)
+    W['clock'] = asset('mantel_clock_01', (TV_POS.x + 0.52, TV_POS.y, 0.51), math.pi, 1.0, dust)
     W['chair'] = asset('WoodenChair_01', (-1.70, 1.75, 0), 2.3, 0.42, dust)
     W['mugs'] = [mug(f'mug{i}', m, c) for i, (m, c) in enumerate(zip(MUGS, ((0.75, 0.2, 0.15), (0.85, 0.82, 0.75), (0.2, 0.35, 0.5))))]
     W['jar'], W['jar_glow'], W['jar_light'] = build_jar()
-    W['tv'], W['tv_val'] = build_tv()
+    W['tv'], W['tv_val'] = build_tv(dust)
+    dress(dust, W)
     install_tv_handler(f0)
     # lights
-    W['tvlight'] = sky.area_light('tvlight', (TV_POS.x - 0.04, TV_POS.y - 0.55, 0.78), (TV_POS.x - 0.04, -1.0, 0.55), 0.7, 40.0, (0.72, 0.82, 1.0), size_y=0.5)
+    W['tvlight'] = sky.area_light('tvlight', (TV_POS.x - 0.04, TV_POS.y - 0.55, TV_SCR_Z), (TV_POS.x - 0.04, -1.0, 0.55), 0.7, 40.0, (0.72, 0.82, 1.0), size_y=0.5)
     W['winlight'] = sky.area_light('winlight', (-1.28, RY1 + 0.25, 1.55), (-0.8, 0.6, 0.7), 1.45, 90.0, (1.0, 0.62, 0.34), size_y=1.3)
     W['doorlight'] = sky.area_light('doorlight', (RX1 + 0.9, 0.62, 1.1), (RX1 - 1.2, 0.62, 0.55), 1.0, 60.0, (0.70, 0.82, 1.0), size_y=1.9)
     W['fill'] = sky.area_light('ceilfill', (0.2, 0.2, RZ - 0.1), (0.2, 0.2, 0.0), 3.0, 18.0, (1.0, 0.78, 0.55), size_y=2.5)
@@ -551,6 +536,8 @@ def key_environment(sc, W, shot):
         sky_k = smoothstep(-6, 4, e)
         W['winlight'].data.energy = 90.0 * sky_k * (1.0 - 0.5 * smoothstep(F_FLASH + 10, F_FLASH + 60, tp))
         W['winlight'].data.keyframe_insert('energy', frame=f)
+        W['lamp_light'].energy = 38.0 * (1.0 - smoothstep(F_FLASH, F_FLASH + 3, tp))
+        W['lamp_light'].keyframe_insert('energy', frame=f)
         W['fill'].data.energy = 18.0 * (1.0 - smoothstep(F_FLASH, F_FLASH + 4, tp)) + 4.0 * smoothstep(F_FLASH + 4, F_FLASH + 30, tp)
         W['fill'].data.keyframe_insert('energy', frame=f)
         W['doorlight'].data.energy = 60.0 + 900.0 * smoothstep(T_W3 + 6, TP_END - 8, tp) + 25.0 * smoothstep(T_REB - 8, T_REB + 6, tp)
@@ -648,7 +635,7 @@ def key_paper_and_robot(sc, W, shot):
         P['squash'] = 1.0 - 0.14 * max(0.0, math.sin(math.pi * clamp((T_ - F_FLASH - 6) / 6.0)))
         P['armL'] = (lerp(0.55, -1.1, s_blast), lerp(0.25, 1.3, s_blast), 0.5, 0.0)
         P['armR'] = (lerp(0.5, -1.3, s_blast), lerp(0.3, 1.2, s_blast), 0.5, 0.0)
-        tvp = to_local(ROBOT0, 0.0, Vector((TV_POS.x, TV_POS.y - 0.4, 0.62)))
+        tvp = to_local(ROBOT0, 0.0, Vector((TV_POS.x, TV_POS.y - 0.4, TV_SCR_Z - 0.1)))
         door = to_local(ROBOT0, 0.0, Vector((RX1, 0.65, 0.7)))
         alert = smoothstep(86, 126, T_)
         dlook = smoothstep(80, 90, T_) * (1 - smoothstep(98, 108, T_))
@@ -837,7 +824,7 @@ def key_paper_and_robot(sc, W, shot):
 def cam_at(T_):
     """Master camera (position, target, lens, fstop)."""
     ER = Vector((-0.05, 0.28, 0.58))                    # robot eye, sitting (calibrate with test stills)
-    TV_C = Vector((TV_POS.x - 0.04, TV_POS.y - 0.24, 0.78))
+    TV_C = Vector((TV_POS.x - 0.04, TV_POS.y - 0.24, TV_SCR_Z))
     _dbg = os.environ.get('PCAM')
     if _dbg:
         v = [float(q) for q in _dbg.split(',')]
@@ -855,19 +842,22 @@ def cam_at(T_):
         r = lerp(1.55, 1.30, a) * (1.0 - 0.60 * b)
         pos = Vector((ROBOT0.x + r * math.cos(th), ROBOT0.y + r * math.sin(th), lerp(0.50, 0.60, a)))
         return pos, TV_C.lerp(ER, a).lerp(ER, b), lerp(40, 52, a) + 44 * b, lerp(2.4, 9.0, b)
-    # S22 + S23: one slow high wide shot from the front-left corner (above the sofa back, so the robot in front of the sofa stays visible)
-    u = clamp(smoothstep(121, 300, T_) * 0.8 + 0.2 * (T_ - 121) / (TP_END - 121.0))
-    pos = Vector((-2.25, -3.10, 2.20)).lerp(Vector((-1.45, -2.25, 1.75)), u)
-    centre = Vector((0.55, 1.0, 0.45))
-    tgt = centre
+    # S22 + S23: one wide from the right-hand wall - window, TV, robot and the sofa in profile; at the end it swings round to follow him out of the door
+    u = smoothstep(121, T_W3, T_)
+    pos = Vector((2.30, -0.55, 1.45)).lerp(Vector((2.05, -0.20, 1.38)), u)
+    tgt = Vector((-0.45, 1.2, 0.65))
     if T_ >= T_W1:
         p = robot_xy(T_)
-        tgt = centre.lerp(Vector((p.x + 0.2, p.y, 0.4)), 0.55 * smoothstep(T_W1, T_W1 + 40, T_))
-    if T_ >= T_W3 + 18:
-        k = smoothstep(T_W3 + 18, TP_END, T_)
-        pos = pos.lerp(Vector((-0.6, -1.2, 1.5)), k * 0.8)
-        tgt = tgt.lerp(Vector((2.3, 0.45, 0.8)), k * 0.7)
-    return pos, tgt, 24.0 + 6.0 * smoothstep(T_W3, TP_END, T_), 4.0
+        tgt = tgt.lerp(Vector((p.x, p.y + 0.2, 0.45)), 0.40 * smoothstep(T_W1, T_W1 + 40, T_))
+    lens = lerp(24.0, 30.0, u)
+    if T_ >= T_W3 - 12:
+        k = smoothstep(T_W3 - 12, T_W3 + 40, T_)
+        p = robot_xy(T_)
+        pos = pos.lerp(Vector((0.25, 0.72, 1.28)), k)
+        lead = Vector((p.x + 0.35, p.y, 0.62)).lerp(Vector((3.4, 0.65, 0.95)), smoothstep(T_W3 + 18, T_W3 + 60, T_))
+        tgt = tgt.lerp(lead, k)
+        lens = lerp(lens, 32.0, k)
+    return pos, tgt, lens, 4.0
 
 
 def key_camera(sc, W, shot):

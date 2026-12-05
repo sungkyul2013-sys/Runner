@@ -7,7 +7,7 @@ t = 0..155 (24 fps), 800x600 (4:3 CRT):
    58-59   signal tears
    60-79   wide shot, the shock front and a dust wall sweep the city
    80-95   a rooftop siren tower against a blood-red sky
-   96-131  alarm picture - pulsing warning sign, ripples, countdown 00:03 .. 00:01 (the news chrome stays on)
+   96-131  air-raid alert: black picture, small warning mark, red title and white instructions only (no news chrome), countdown embedded in the last line
   132-135  00:00, colour-bars glitch, white-out
   136-155  static, collapse to a dot, dead glass
 Everything is wrapped in a violent, bursty signal-glitch layer (line tearing, RGB split, vertical roll, macro-blocks, snow, tracking noise) that grows towards the end.
@@ -270,8 +270,18 @@ def scene_alarm(t, count):
 # ------------------------------------------------------------------------------------------------------------ broadcast UI
 INTER = {w: f'/usr/share/fonts/opentype/inter/Inter-{w}.otf' for w in ('Medium', 'SemiBold', 'ExtraBold')}
 ZEN = '/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc'
-HEADLINE = '51번째 원자폭탄 투하'
-TICKER = '핵전쟁으로 인해 인류 멸종 위기'
+# the one-line crawl at the bottom: situation report, generated for this film (fictional)
+BULLETIN = [
+    ('핵 교환 개시 72시간, 주요 도시와의 연락 전면 두절', 0),
+    ('지금 송출 중인 이 지역이 생존자가 확인된 마지막 거주지입니다', 1),
+    ('다른 모든 지역에서 응답 없음, 이 방송이 마지막 신호일 수 있습니다', 1),
+    ('방사성 낙진 대륙 전역 확산, 지상은 거주 불능 상태', 0),
+    ('이 지역 상공으로 추가 발사체 접근 중, 요격 불가', 2),
+    ('시민 여러분은 창문과 외벽에서 즉시 떨어지십시오', 2),
+]
+LINE_COL = {0: (255, 255, 255), 1: (255, 214, 72), 2: (255, 96, 84)}
+INTER = {w: f'/usr/share/fonts/opentype/inter/Inter-{w}.otf' for w in ('Medium', 'SemiBold', 'ExtraBold')}
+ZEN = '/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc'
 _F = {}
 
 
@@ -289,45 +299,14 @@ def _tw(f, txt):
     return f.getlength(txt)
 
 
-def _runs(text):
-    """Split into (is_digit, chunk) so numerals can use a clean sans while Hangul keeps the display face."""
-    out, cur, kind = [], '', None
-    for ch in text:
-        k = ch.isdigit()
-        if kind is None or k == kind:
-            cur += ch
-        else:
-            out.append((kind, cur))
-            cur = ch
-        kind = k
-    if cur:
-        out.append((kind, cur))
-    return out
-
-
-def _runs_width(text, size):
-    return sum(_tw(_font(INTER['ExtraBold'] if dg else KO, int(size * (0.93 if dg else 1.0))), ch) for dg, ch in _runs(text))
-
-
-def _draw_runs(d, x, base_y, text, size, fill):
-    for dg, ch in _runs(text):
-        f = _font(INTER['ExtraBold'] if dg else KO, int(size * (0.93 if dg else 1.0)))
-        d.text((x, base_y), ch, font=f, fill=fill, anchor='ls')
-        x += _tw(f, ch)
-
-
 def overlay_ui(img, t):
-    """Clean live-news chrome: LIVE badge + camera readout (top), headline plate and a scrolling ticker (bottom), viewfinder marks.
-    Drawn crisp at 3x and composited after the picture look, so the glitch layer tears it like real signal damage."""
+    """News chrome: square LIVE badge + camera readout + viewfinder (top) and a roll-up bulletin that fills the lower half (bottom)."""
     s = 3
-    L, R, T, B = 40, W - 40, 30, H - 30
+    L, R, T = 40, W - 40, 30
     e_live = sm(0, 6, t)
-    e_head = sm(5, 19, t)
-    e_tick = sm(10, 24, t)
     layer = Image.new('RGBA', (W * s, H * s), (0, 0, 0, 0))
     d = ImageDraw.Draw(layer)
 
-    # viewfinder corners + autofocus reticle that hunts for the cloud, then locks
     ca = int(150 * sm(0, 8, t))
     ins, ln = 16, 28
     for (cx, cy, sx, sy) in ((ins, ins, 1, 1), (W - ins, ins, -1, 1), (ins, H - ins, 1, -1), (W - ins, H - ins, -1, -1)):
@@ -335,7 +314,7 @@ def overlay_ui(img, t):
     lock = sm(10, 30, t)
     hunt = (1 - lock) * (10 * math.sin(t * 0.9) + 4 * math.sin(t * 2.3))
     rs = int(38 + 22 * (1 - lock) + hunt * 0.5)
-    fx, fy = W // 2, int(H * 0.40)
+    fx, fy = W // 2, int(H * 0.36)
     fc = (255, 255, 255, int(ca * (0.55 + 0.45 * lock))) if lock < 1 else (150, 255, 170, int(ca * 0.95))
     for (sx, sy) in ((-1, -1), (1, -1), (-1, 1), (1, 1)):
         px, py = fx + sx * rs, fy + sy * rs
@@ -343,71 +322,103 @@ def overlay_ui(img, t):
     d.line([((fx - 5) * s, fy * s), ((fx + 5) * s, fy * s)], fill=fc, width=s)
     d.line([(fx * s, (fy - 5) * s), (fx * s, (fy + 5) * s)], fill=fc, width=s)
 
-    # top-left: LIVE badge (pulsing dot) + camera tag
     xo = int((1 - e_live) * -90)
     bx0, by0, bx1, by1 = L + xo, T, L + xo + 78, T + 28
-    d.rounded_rectangle((bx0 * s, by0 * s, bx1 * s, by1 * s), radius=5 * s, fill=(214, 20, 30, 255))
+    d.rectangle((bx0 * s, by0 * s, bx1 * s, by1 * s), fill=(214, 20, 30, 255))                       # square, no rounding
     pdot = 0.5 + 0.5 * math.sin(t * 0.5)
-    d.ellipse(((bx0 + 9) * s, (by0 + 9) * s, (bx0 + 19) * s, (by0 + 19) * s), fill=(255, 255, 255, int(150 + 105 * pdot)))
+    d.rectangle(((bx0 + 9) * s, (by0 + 9) * s, (bx0 + 19) * s, (by0 + 19) * s), fill=(255, 255, 255, int(150 + 105 * pdot)))
     d.text(((bx0 + 25) * s, (by0 + 14.5) * s), 'LIVE', font=_font(INTER['ExtraBold'], 15 * s), fill=(255, 255, 255, 255), anchor='lm')
-    cx0 = bx1 + 8
-    d.rounded_rectangle((cx0 * s, by0 * s, (cx0 + 62) * s, by1 * s), radius=5 * s, fill=(8, 12, 26, 175))
+    cx0 = bx1 + 6
+    d.rectangle((cx0 * s, by0 * s, (cx0 + 62) * s, by1 * s), fill=(8, 12, 26, 185))
     d.text(((cx0 + 31) * s, (by0 + 14.5) * s), 'CAM 02', font=_font(INTER['SemiBold'], 13 * s), fill=(235, 240, 255, 235), anchor='mm')
 
-    # top-right: REC + timecode
-    rx = R
     tc = f'00:00:{(t // 24) + 11:02d}:{t % 24:02d}'
     f_tc = _font(INTER['Medium'], 14 * s)
     f_rec = _font(INTER['ExtraBold'], 14 * s)
-    wtc = _tw(f_tc, tc) / s
-    d.text(((rx - wtc) * s, (T + 8) * s), 'REC', font=f_rec, fill=(255, 255, 255, 235), anchor='lm') if False else None
-    d.text((rx * s, (T + 8) * s), tc, font=f_tc, fill=(255, 255, 255, int(235 * e_live)), anchor='rm')
-    rec_on = (t // 12) % 2 == 0
+    d.text((R * s, (T + 8) * s), tc, font=f_tc, fill=(255, 255, 255, int(235 * e_live)), anchor='rm')
     wr = _tw(f_rec, 'REC') / s
-    d.text((rx * s, (T + 26) * s), 'REC', font=f_rec, fill=(255, 255, 255, int(235 * e_live)), anchor='rm')
-    d.ellipse(((rx - wr - 18) * s, (T + 21) * s, (rx - wr - 8) * s, (T + 31) * s), fill=(235, 30, 36, int(255 * e_live) if rec_on else int(70 * e_live)))
+    d.text((R * s, (T + 26) * s), 'REC', font=f_rec, fill=(255, 255, 255, int(235 * e_live)), anchor='rm')
+    d.rectangle(((R - wr - 17) * s, (T + 21) * s, (R - wr - 8) * s, (T + 30) * s), fill=(235, 30, 36, int(255 * e_live) if (t // 12) % 2 == 0 else int(70 * e_live)))
 
-    # bottom: headline plate (wipes in from the left)
-    hw = int(_runs_width(HEADLINE, 31 * s) / s) + 46
-    hy0, hy1 = H - 30 - 30 - 6 - 52, H - 30 - 30 - 6
-    hx1 = L + 12 + hw
-    reveal = int((L + (hx1 - L) * e_head) * s)
-    plate = Image.new('RGBA', layer.size, (0, 0, 0, 0))
-    pd = ImageDraw.Draw(plate)
-    pd.rectangle((L * s, hy0 * s, hx1 * s, hy1 * s), fill=(6, 12, 34, 232))
-    pd.rectangle((L * s, hy0 * s, (L + 12) * s, hy1 * s), fill=(214, 20, 30, 255))
-    pd.rectangle(((L + 12) * s, hy0 * s, hx1 * s, (hy0 + 2) * s), fill=(120, 150, 235, 255))
-    _draw_runs(pd, (L + 12 + 22) * s, ((hy0 + hy1) / 2 + 11.5) * s, HEADLINE, 31 * s, (255, 255, 255, 255))
-    mask = Image.new('L', layer.size, 0)
-    ImageDraw.Draw(mask).rectangle((0, 0, reveal, H * s), fill=255)
-    layer.paste(plate, (0, 0), Image.composite(plate.getchannel('A'), Image.new('L', layer.size, 0), mask))
-
-    # bottom: ticker bar, the text scrolls right-to-left forever
-    ty0, ty1 = H - 30 - 30, H - 30
-    tx1 = int(L + (R - L) * e_tick)
-    d.rectangle((L * s, ty0 * s, tx1 * s, ty1 * s), fill=(2, 6, 20, 225))
-    d.rectangle((L * s, ty0 * s, (L + 4) * s, ty1 * s), fill=(214, 20, 30, 255))
-    tf = _font(ZEN, 19 * s)
-    unit = TICKER + '      \u25C6      '
-    uw = _tw(tf, unit) / s
+    # one-line crawl in a square bar along the bottom
+    e_bar = sm(6, 18, t)
+    ty0, ty1 = H - 34 - 32, H - 34
+    bx1 = int(L + (R - L) * e_bar)
+    d.rectangle((L * s, ty0 * s, bx1 * s, ty1 * s), fill=(3, 7, 22, 232))
+    d.rectangle((L * s, ty0 * s, (L + 6) * s, ty1 * s), fill=(214, 20, 30, 255))
+    f_b = _font(ZEN, 20 * s)
+    sep = '      \u25C6      '
+    units = [txt + sep for txt, _ in BULLETIN]
     tick = Image.new('RGBA', layer.size, (0, 0, 0, 0))
     td = ImageDraw.Draw(tick)
-    x = (R - 6) - ((t - 8) * 3.4 % uw) if t >= 8 else R + 40
-    x -= uw
-    while x < R:
-        td.text((x * s, ((ty0 + ty1) / 2 + 0.5) * s), unit, font=tf, fill=(255, 255, 255, 255), anchor='lm')
-        x += uw
+    x = (L + 20) + 8.0 * (16 - t)
+    for (txt, kind), u in zip(BULLETIN, units):
+        wdt = _tw(f_b, u) / s
+        if x + wdt > L + 14 and x < R:
+            td.text((x * s, ((ty0 + ty1) / 2 + 0.5) * s), u, font=f_b, fill=(*LINE_COL[kind], 255), anchor='lm')
+        x += wdt
     tm = Image.new('L', layer.size, 0)
-    ImageDraw.Draw(tm).rectangle(((L + 12) * s, ty0 * s, max(L + 12, tx1 - 6) * s, ty1 * s), fill=255)
+    ImageDraw.Draw(tm).rectangle(((L + 14) * s, ty0 * s, max(L + 14, bx1 - 8) * s, ty1 * s), fill=255)
     tick.putalpha(Image.composite(tick.getchannel('A'), Image.new('L', layer.size, 0), tm))
     layer = Image.alpha_composite(layer, tick)
 
     ov = np.asarray(layer.resize((W, H), Image.LANCZOS), np.float32) / 255.0
     a = ov[..., 3:4]
-    shade = np.zeros((H, W), np.float32)
-    shade[:T + 40] = np.linspace(0.35, 0.0, T + 40)[:, None] * e_live                              # soft scrim under the top row for legibility
-    img = img * (1 - 0.55 * shade[..., None])
+    scrim = np.clip((np.arange(H)[:, None] - H * 0.78) / (H * 0.22), 0, 1) ** 1.2 * 0.40 * sm(6, 20, t)
+    top = np.clip(1 - np.arange(H)[:, None] / 70.0, 0, 1) * 0.35 * e_live
+    img = img * (1 - np.broadcast_to(scrim + top, (H, W))[..., None])
     return img * (1 - a) + ov[..., :3] * a
+
+
+# ------------------------------------------------------------------------------------------------------------ air-raid alert (text only)
+ALERT_LINES = [
+    ('이 지역에 핵 공격이 임박했습니다.', (255, 255, 255)),
+    ('주민 여러분은 지금 즉시 가장 가까운', (255, 255, 255)),
+    ('지하 대피소로 이동하십시오.', (255, 255, 255)),
+    ('창문과 외벽에서 떨어지십시오.', (255, 90, 80)),
+]
+
+
+def scene_alert(t, count):
+    """Black picture, small warning mark, red title, white instructions - nothing else.  t = frames since the alert began."""
+    rng = np.random.default_rng(900 + t)
+    pulse = 0.5 + 0.5 * math.sin(t * 0.7)
+    s = 2
+    layer = Image.new('RGBA', (W * s, H * s), (0, 0, 0, 0))
+    d = ImageDraw.Draw(layer)
+    x0, y0 = 70, 150
+    cx, cy, r = x0 + 18, y0 + 14, 17                                                                   # small warning triangle
+    d.polygon([((cx) * s, (cy - r) * s), ((cx + r * 1.05) * s, (cy + r * 0.72) * s), ((cx - r * 1.05) * s, (cy + r * 0.72) * s)], outline=(255, 70, 60, 255), width=3 * s)
+    d.rectangle(((cx - 1.6) * s, (cy - 7) * s, (cx + 1.6) * s, (cy + 3) * s), fill=(255, 70, 60, 255))
+    d.rectangle(((cx - 1.6) * s, (cy + 6) * s, (cx + 1.6) * s, (cy + 9.4) * s), fill=(255, 70, 60, 255))
+    d.text(((x0 + 52) * s, (y0 + 16) * s), '공습경보', font=_font(KO, 58 * s), fill=(255, 52, 44, 255), anchor='lm')
+    d.rectangle((x0 * s, (y0 + 62) * s, (W - 70) * s, (y0 + 64) * s), fill=(255, 52, 44, int(160 + 90 * pulse)))
+    f_t = _font(ZEN, 25 * s)
+    for i, (txt, col) in enumerate(ALERT_LINES):
+        d.text((x0 * s, (y0 + 100 + i * 42) * s), txt, font=f_t, fill=(*col, 255), anchor='lm')
+    yb = y0 + 100 + len(ALERT_LINES) * 42 + 28
+    d.text((x0 * s, yb * s), '충격파 도달까지', font=_font(ZEN, 22 * s), fill=(255, 255, 255, 235), anchor='lm')
+    d.text(((x0 + 164) * s, yb * s), f'{count}', font=_font(INTER['ExtraBold'], 34 * s), fill=(255, 52, 44, 255), anchor='lm')
+    img = np.asarray(layer.resize((W, H), Image.LANCZOS), np.float32) / 255.0
+    a = img[..., 3]
+    out = np.zeros((H, W, 3), np.float32)
+    # jittery text: the text layer is cut into bands that slip sideways, and the red channel drifts away from the white one
+    bands = np.zeros((H, W, 4), np.float32)
+    y = 0
+    while y < H:
+        hh = int(rng.integers(6, 40))
+        dx = int(rng.normal(0, 2.0)) if rng.random() > 0.15 else int(rng.normal(0, 14))
+        bands[y:y + hh] = np.roll(img[y:y + hh], dx, axis=1)
+        y += hh
+    rgb, al = bands[..., :3], bands[..., 3:4]
+    out = rgb * al
+    r_sh = np.roll(out[..., 0], 2 + int(3 * pulse), axis=1)
+    out[..., 0] = np.maximum(out[..., 0] * 0.8, r_sh * 0.9)
+    out += blur(al[..., 0], 5.0)[..., None] * np.array([1.0, 0.18, 0.12], np.float32) * 0.32
+    if t % 7 in (2, 3):                                                                               # a flicker
+        out *= 0.55 + 0.4 * rng.random()
+    out += (rng.random((H, W, 1)).astype(np.float32) * 0.045)
+    return np.clip(out, 0, 1)
 
 
 # ------------------------------------------------------------------------------------------------------------ video / signal look
@@ -510,7 +521,7 @@ def frame(t):
         tt = t - 96
         count = 3 - tt // 12 if tt // 12 < 3 else 0
         edge = 1.0 if tt % 12 < 2 else 0.0                                                # a signal hiccup every time the digit changes
-        return glitch(overlay_ui(video_look(scene_alarm(tt, count), t, 4, shake=0.5), t), t, 0.30 + 0.35 * (tt / 36.0) + 0.5 * edge, 5)
+        return glitch(video_look(scene_alert(tt, count), t, 4, gain=1.35, shake=0.4), t, 0.16 + 0.16 * (tt / 36.0) + 0.35 * edge, 5)
     if t < 134:
         return glitch(video_look(color_bars(), t, 5, gain=1.2, shake=3.0), t, 1.0, 6)
     if t < 136:
