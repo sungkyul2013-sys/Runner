@@ -26,20 +26,24 @@
   grass reveal by keyed radius in the grass material; the world (houses, turbines, lights) lies SOUTH of the hill (y < 86); in shots 9-10 the robot
   yaw faces south (theta = pi - 0.45) and the camera sits behind-right of him.
 
-## Prologue plan (detailed) — "THE LAST BROADCAST", ~5 s = 120 frames, shots 0a (48f) / 0b (36f) / 0c (36f)
-Rule: no real countries/leaders/news brands, no bodies. Humanity is shown by *absence* (set table, photo, child's toy).
+## Prologue plan v2 - "THE LAST BROADCAST", 7.5 s = 180 frames, shots 20/21/22/23 (user: the TV must show the nuclear war bulletin; a bit longer)
+Rule: fictional and generic - no real countries/leaders/news brands, a stylised fictional map, no bodies. Humanity is shown by *absence*
+(set table for three, steaming cups, a chair pushed back, front door ajar, child's drawing of a tree on the wall, rubber duck on the floor).
 
-Set (Poly Haven CC0, 2k glTF via `src/vehicles.py` loader pattern): `Television_01` (or `television_02`) on a `CoffeeTable_01`/shelf, `Sofa_01`,
-`standing_picture_frame_01` on the TV, `mantel_clock_01`, `rubber_duck_toy` on the floor, two teacups (simple lathe) with steam on the table,
-walls/floor/ceiling boxes with `facade_interior`-style plaster, a window with curtain (cloth mat), dusk light + TV glow only (low-key).
-- **0a (48f) "the bulletin"**: black -> TV glow fades in; slow dolly-in from behind the sofa towards the screen (lens 35, f/2). Screen = generated frame sequence
-  (`post/prologue_tv.py`: PIL/numpy, 4:3, scanlines, phosphor bloom; bulletin bars, "속보 / BREAKING", abstract radar rings, ticker "긴급 경보 — 즉시 대피하십시오").
-  Image-sequence emission material (strength ~3) + glass reflection. Audio: muffled announcer babble (formant noise), then an attention tone.
-- **0b (36f) "the flash"**: the alert tone rises; the screen goes to rings and "SIGNAL LOST"; the window behind turns white: keyed sun/area light spike
-  (x40 for 3 f) + post whiteout `K` (0->1->0) + 6 f shock shake; shadows of the window bars sweep the wall; photo frame and cups tremble; hard cut to black,
-  4 f of silence with a high ringing tone.
-- **0c (36f) "afterward"**: same framing, years later: dust-grey, window empty, sand drifting in, TV dead glass with a last static flicker, duck toy and photo
-  dusty; time-lapse via the day-cycle infrastructure (sun sweeping through the window); camera glides back out through the window frame and the shot dissolves
-  (8f) into the first frame of shot 1 (the dead road at golden hour). Audio: wind, then the score starts.
-- Assemble: prologue shots get numbers 0 (a/b/c as 20, 21, 22 if needed); `ORDER = [20, 21, 22, 1..7, 8, 9, 10]`; fade-in moves to the prologue; score offset +5 s.
-- Cheaper fallback if credits are short: skip 3D interior for 0a - render only the TV (model + screen sequence) in a dark void with a dust-lit room hint.
+Set (Poly Haven CC0 via the `src/vehicles.py` loader pattern): `Television_01`/`television_02` on `CoffeeTable_01`, `Sofa_01`, `standing_picture_frame_01`,
+`mantel_clock_01`, `rubber_duck_toy`, `WoodenTable_01` + dining chairs; plaster walls, window with cloth curtain, door ajar; dusk key from the window + TV glow.
+TV screen = generated 4:3 frame sequence (`post/prologue_tv.py`, PIL + numpy, Korean via wqy-zenhei): scanlines, phosphor bloom, curvature in the shader.
+
+- **20 "an ordinary evening" (36f)**: black -> warm dusk room, steam from three cups, TV plays a cheerful children's programme (bouncing shapes, cartoon sun),
+  child's tree drawing on the wall (foreshadows the seed). Slow dolly-in from behind the sofa. Audio: jingle, cutlery-less quiet.
+- **21 "the bulletin" (60f)**: the programme is cut by static and an alert tone; red "긴급 속보" banner; stylised world map with two blobs and launch arcs;
+  lines scroll: "핵미사일 발사 감지", "전 지역 공습경보", "즉시 지하 대피소로 이동하십시오"; a countdown "도달 예상 00:03:12" that runs fast;
+  muffled announcer babble under the tone. Camera keeps pushing in to the screen; focus racks from the cups to the screen; a chair is pushed back (keyed),
+  the front door is ajar (cold light line). The room is empty - they ran.
+- **22 "the flash" (36f)**: countdown hits 00:00, screen = colour bars + "신호 끊김"; the window goes white without sound (window light x40 for 3 f + post
+  whiteout `K` 0->1->0), window-bar shadows sweep the wall, cups/photo/duck tremble, 6 f shock shake; hard cut to black; 4 f silence + ringing tone.
+- **23 "afterward" (48f)**: same framing, years later: dust-grey, window empty, sand drifting in, cups dry, TV dead glass with one last static flicker,
+  child's drawing faded; time-lapse (day-cycle infrastructure) sweeps light through the window; camera glides out through the window frame and dissolves
+  (8f) to the first frame of shot 1 (dead road, golden hour). Audio: wind, then the score starts.
+- Assemble: `ORDER = [20, 21, 22, 23, 1..7, 8, 9, 10]`, fade-in moves to shot 20, score offset +7.5 s, `RENDER_ARGS[20..23] = ['--samples','28', ...]`.
+  Cost ~1 h of render. Fallback if credits are short: skip the 3D room - render only the TV + screen sequence in a dark void with dust and the cups.
