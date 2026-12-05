@@ -1,5 +1,21 @@
 # Next steps (written so work can resume after a context or usage reset)
 
+## CURRENT STATE (update this block first)
+- Film order (post/assemble.py): prologue 20,21,22,23 -> main 1..7 -> ending 8,9,10 -> end card (title page + credits page). Total 1662 frames = 69.25 s.
+- `pipeline.py` renders every missing shot in ORDER (prologue first, room shots use RENDER_ARGS scale 0.7 / 24 spp, others 0.667 / 20 spp), grades, encodes
+  `out/film.mp4`, copies to `renders/the_last_seed.mp4` and pushes.  `out/STATUS.txt` = log, `out/STOP` stops it.  Never change START of existing shots after
+  they were graded without `rm out/final/g_*.png` (global frame numbers shift).
+- Score: `audio/score_full.py` -> `out/score.wav` (prologue + original score for shots 1-7 offset 19.75 s + ending + end card). Already generated.
+- Post: `post/film.py` (fog/rays/bloom/grade); teal-and-blue split-tone exists but is OFF (`tb=0.0`, user wanted the original colour); streak bloom disabled;
+  black-band (sky sliver clamp), out-of-focus edge speckle and ragged distant-edge fixes are in.  `post/shotlooks.py`: LOOKS[20..23] room look (exp 2.2),
+  LOOKS[8..10] ending looks.
+- Prologue: `src/prologue.py` (cameras, timeline, lights), `src/roomhq.py` (PBR shell, real Poly Haven props, hall behind the door, realism pass, air volume),
+  `src/blast.py` (deterministic master-time physics: glass shards, books, frames, plants, mugs, curtains, plaster chips), TV footage `post/prologue_tv.py`
+  -> `assets/gen/tv` (git-ignored, regenerate with `python post/prologue_tv.py --out assets/gen/tv --frames 0-155`).
+- Known open items: robot-eye reflection continuity S21 -> S8 is only approximate; room sofa area slightly brighter via `sofafill` light; resolution is
+  low by design (Cycles 852x356 / 896x375 upscaled to 1920x804 scope in a 1080p canvas) - re-render selected shots at higher scale if desired.
+
+
 ## State
 - `pipeline.py` runs unattended (render -> grade -> title -> encode -> commit/push `film/renders/the_last_seed.mp4`).
   It reloads `post/assemble.py` every loop: add shots to `ORDER` / `LEN` there (and an optional `RENDER_ARGS[shot]`) and it renders them.
