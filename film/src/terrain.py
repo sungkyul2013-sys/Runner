@@ -4,11 +4,12 @@ import random
 
 import bmesh
 import bpy
-from mathutils import Vector, noise as mn
+from mathutils import Vector, Euler, noise as mn
 
 from .core import (box, cyl, sphere, empty, link, obj_from_mesh, set_mat, lerp, clamp, smoothstep, add_mod,
                    mesh_from_bm, _finish_bm)
 from . import mats
+from . import vehicles as V
 
 
 def fbm(x, y, seed=0.0, octs=5, h=0.55, lac=2.0):
@@ -339,8 +340,22 @@ def make_car_mats(seed=0):
     return M
 
 
-def car(name, M, loc, yaw, rnd, sink=0.0, pitch=0.0, roll=0.0, paint_i=None):
+def car(name, M, loc, yaw, rnd, sink=0.0, pitch=0.0, roll=0.0, paint_i=None, covered=False):
+    """Wreck made of the lofted procedural body, with scanned (CC0) rusty rims and tyres; `covered=True` gives the tarp-covered CC0 car."""
+    h = sum(ord(c) for c in name)
+    # Wheels must stand ON the surface: no random burying, almost no tilt, and the root is lifted so the lowest tyre just touches.
+    flipped = abs(roll) > 2.0
+    if flipped:
+        lift, sink = 1.52, 0.0                    # roof resting on the ground (roof line is ~1.57 m above the tyre contact plane)
+    else:
+        pitch, roll, sink = pitch * 0.15, roll * 0.15, 0.0
+        rot = Euler((pitch, roll, yaw), 'XYZ').to_matrix()
+        lift = -min((rot @ Vector((sx * 0.86, sy, 0.0))).z for sx in (-1, 1) for sy in (-1.45, 1.5))
+    loc = (loc[0], loc[1], loc[2] + lift)
+    if covered and V.available('covered_car'):
+        return V.covered_car(name, loc, yaw, sink, pitch, roll, flip=bool(h % 2))
     body, glass, wheel = car_meshes(M)
+    real_wheels = V.available('old_tyre', 'rusted_wheel_rim_01', 'rusted_wheel_rim_02')
     root = empty(name, loc, (pitch, roll, yaw), size=0.5)
     ob = obj_from_mesh(body, name + '_b', parent=None)
     link_parent(ob, root)
@@ -354,6 +369,9 @@ def car(name, M, loc, yaw, rnd, sink=0.0, pitch=0.0, roll=0.0, paint_i=None):
     link_parent(og, root)
     for sx in (-1, 1):
         for sy in (-1.45, 1.5):
+            if real_wheels:
+                V.add_wheel(name + '_w', root, (sx * 0.86, sy, 0.40), sx, 'rusted_wheel_rim_0%d' % (1 + (h + int(sy * 10) + sx) % 2))
+                continue
             w = obj_from_mesh(wheel, name + '_w', loc=(sx * 0.86, sy, 0.40), rot=(0, 0, 0 if sx > 0 else math.pi))
             link_parent(w, root)
     root.location.z -= sink

@@ -44,11 +44,12 @@ def road_world(sc, cars=None, rocks=True):
     CM = T.make_car_mats(4)
     rnd = random.Random(8)
     car_list = cars or [(-3.0, -28, 0.1), (2.9, -22, -0.25), (-3.1, -14, 3.3), (3.4, -9, 0.4), (-2.8, -3, -0.3), (3.0, 3, 2.9),
-                                    (-3.4, 9, 0.2), (3.2, 22, -0.2), (-2.9, 28, 0.5), (0.4, 44, 0.05), (-3.3, 40, 3.2), (3.1, 52, 0.3),
+                                    (-3.4, 9, 0.2), (-3.5, 20, -0.2), (-2.9, 28, 0.5), (0.4, 44, 0.05), (-3.3, 40, 3.2), (3.1, 52, 0.3),
                                     (-2.2, -42, 0.2), (2.4, -38, -0.1), (-3.5, 60, 3.0), (2.8, 70, 0.1)]
     for i, (x, y, yaw) in enumerate(car_list):
         sink = rnd.uniform(0.0, 0.25)
-        T.car(f'car{i}', CM, (x, y, 0.0), yaw, rnd, sink=sink, pitch=rnd.uniform(-0.04, 0.04), roll=(math.pi if i == 5 else rnd.uniform(-0.05, 0.05)))
+        T.car(f'car{i}', CM, (x, y, ROAD_Z), yaw, rnd, sink=sink, pitch=rnd.uniform(-0.04, 0.04), roll=(math.pi if i == 5 else rnd.uniform(-0.05, 0.05)),
+              covered=(i in (1, 4, 8, 11, 13)))
     # pylons + cables
     pm = mats.dark_metal('pylon', (0.08, 0.06, 0.05), 0.6)
     ys = [-60 + 45 * k for k in range(10)]

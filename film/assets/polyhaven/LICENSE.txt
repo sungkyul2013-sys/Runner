@@ -1,0 +1,1 @@
+Poly Haven models (CC0 1.0): covered_car, old_tyre, rusted_wheel_rim_01, rusted_wheel_rim_02 - https://polyhaven.com/license

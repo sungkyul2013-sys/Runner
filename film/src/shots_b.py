@@ -69,8 +69,9 @@ def highway_world(sc, gap):
     T.highway('hw', -120, 150, 12.0, 7.0, gap=gap, mats_={'asphalt': M_asph, 'concrete': M_conc, 'rust': M_rust}, pillar_every=18.0)
     CM = T.make_car_mats(5)
     rnd = random.Random(14)
-    for i, (x, y, yaw) in enumerate([(-3.6, -60, 0.1), (3.5, -40, -0.2), (-3.4, -10, 3.3), (3.6, 12, 0.3), (-4.0, 18, 0.2), (3.3, 64, 0.1), (-3.5, 80, 3.0), (3.7, 100, -0.1)]):
-        T.car(f'car{i}', CM, (x, y, 7.0), yaw, rnd, sink=0.0, pitch=rnd.uniform(-0.03, 0.03), roll=rnd.uniform(-0.04, 0.04))
+    for i, (x, y, yaw) in enumerate([(-3.6, -60, 0.1), (3.5, -40, -0.2), (-3.4, -10, 3.3), (3.6, 12, 0.3), (-4.0, 18, 0.2), (3.3, 64, 0.1), (-3.5, 80, 3.0), (3.7, 100, -0.1),
+                                     (-4.1, 33.5, 0.04), (3.8, 36.5, 0.10)]):
+        T.car(f'car{i}', CM, (x, y, 7.0), yaw, rnd, sink=0.0, pitch=rnd.uniform(-0.03, 0.03), roll=rnd.uniform(-0.04, 0.04), covered=(i in (5, 9)))
     T.scatter_rocks((-20, -30, 20, 120), 30, mats.rock(), seed=7, zfn=fn, rmin=0.2, rmax=1.4, avoid=lambda x, y: abs(x) < 8)
     return fn
 
