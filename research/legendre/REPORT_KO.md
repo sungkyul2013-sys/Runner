@@ -1,6 +1,10 @@
 # 르장드르 예외 집합 지수: 자료 평가와 연구 결과 (2026-12-10)
 
-## 0. 결론 요약 (작성 중인 초안, 계산 진행 중)
+## 0. 결론 요약
+
+0. **최신: r = 0.050 통과 (LOSS 0.988899 < 1).** R1NT·ZSEARCH·RRZS, 깊이 9 GM 표, ADAPT=−4, P3A=4, N4A=4.
+   예외 집합 상한 N^{0.050+ε} (조건: 아래 2절의 구성 요소가 모두 옳을 것). 여유 1.1%.
+   리만 가설을 가정한 르장드르 추측 자체에 대한 분석은 `RH_LEGENDRE_KO.md` 에 따로 정리했습니다.
 
 1. **0.055 아래로 내려갔습니다 (조건부).** 받은 코드를 감사하고 측도 버그를 고친 뒤 다시 계산하면
    r = 0.052 에서 체 손실(LOSS) 상한이 **0.999345 < 1** 입니다(3D 역할 반전, N=1000 표, 1/HC=200, ADAPT=−3).
@@ -138,7 +142,7 @@ N=1000 표. LOSS < 1 이면 그 r 에서 통과(예외 집합 ≪ N^{r+ε}).
 | 0.051 | 측도 수정 | −3 | 1.029704 | 실패 |
 | **0.051** | + ZSEARCH + R1NT + RRZS | −3 | **0.992734** | 새 개선으로 통과 |
 | 0.050 | + 위 + 깊이 9 표 | −3 | 1.011968 | 1.2% 차이로 실패 |
-| 0.050 | + 위 + 깊이 9 표, N4A=4 | −4 | (진행 중) | |
+| **0.050** | + 위 + 깊이 9 표, P3A=4, N4A=4 | −4 | **0.988899** | 통과 (n2=0.657844 n4=0.318980 n6=0.012074), CPU 58분 |
 
 각 실행의 출력 한 줄은 `results/` 에 있습니다.
 
@@ -178,5 +182,11 @@ $S/build/tablegen 0.051 2 1000 4 $S/tables/t.bin
 $S/build/zetagen  0.051 1000 4 $S/tables/z.bin
 NTHREADS=4 ZSEARCH=1 R1NT=1 RRZS=1 $S/build/sieve 0.051 2 1 200 1 $S/tables/t.bin 6 1 1 1 $S/tables/z.bin -3
 # 기대 출력: ... LOSS=0.992734 [n2=0.658785 n4=0.327499 n6=0.006450 ...]
+# r=0.050 (CPU 약 58분): 깊이 9 표가 필요
+c++ -O2 -march=native -ffp-contract=off -std=c++17 -pthread -o $S/build/tgflags src/tablegen_flags.cpp
+TG_DEPTH=9 TG_SPLIT58=1 $S/build/tgflags 0.050 2 1000 4 $S/tables/t050d9.bin
+$S/build/zetagen 0.050 1000 4 $S/tables/z050.bin
+NTHREADS=4 ZSEARCH=1 R1NT=1 RRZS=1 $S/build/sieve 0.050 2 1 200 1 $S/tables/t050d9.bin 6 1 1 1 $S/tables/z050.bin -4 200 4 4
+# 기대 출력: ... LOSS=0.988899 [n2=0.657844 n4=0.318980 n6=0.012074 ...]
 ```
 깊이 9 표는 `src/tablegen_flags.cpp` 를 같은 방식으로 빌드하고 `TG_DEPTH=9 TG_SPLIT58=1` 로 실행합니다.
