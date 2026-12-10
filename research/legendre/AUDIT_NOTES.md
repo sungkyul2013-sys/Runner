@@ -104,3 +104,11 @@
 - RRZS (env, new): in role_reversal_3d, if maxz_b(rest) fails, use zsearch on the reversed configuration
   (z' up to x^{be_I/2} is valid because the reversed variable's upper sieve level is fixed there; S(A_rest, z')
   certified directly as in [J] 7.2 with R_i <= z'); in rr3_p4_rec the level z4 is capped at p4_l.
+- RESULT: r=0.051 ADAPT=-3 with ZSEARCH(capped)+R1NT+RRZS, default tables: LOSS=0.992734
+  [n2=0.659 n4=0.327 n6=0.0065] (797 s, 4 thr).  (old code at the same settings: 1.029704.)
+- TABLE (src/tablegen_flags.cpp = tablegen_v3_opt2 + env TG_DEPTH, TG_SPLIT58; defaults reproduce the original
+  r=0.051 N=1000 table byte for byte). TG_SPLIT58: (5.8) is a condition on the single number |T_sigma|
+  (|T_sigma| << min(S^-eps A^{2-2sA}C^{2-2sC}, H'R A^{1-2sA}C^{1-2sC}), [J] p.33), every candidate is an upper bound
+  for that same number, so on a sigma-leaf it suffices that some candidate meets t1(X) and some (possibly other)
+  candidate meets t2(X). Pointwise this equals the original same-candidate test (min_c U_c <= min(t1,t2)); the gain
+  is only at leaf granularity, like a deeper recursion. TG_DEPTH=9 TG_SPLIT58=1 at r=0.051: 33206 -> 33915 cells.
