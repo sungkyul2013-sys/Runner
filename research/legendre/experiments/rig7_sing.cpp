@@ -1,0 +1,1077 @@
+#include <iostream>
+#include <fstream>
+#include <vector>
+#include <cmath>
+#include <algorithm>
+#include <cstdint>
+#include <iomanip>
+#include <thread>
+#include <atomic>
+#include <chrono>
+#include <cstdlib>
+#include <string>
+
+static const double EPS = 1e-9;
+
+int TAB_N = 0;
+double TAB_R = 0.0;
+int TAB_KIT = 0;
+std::vector<uint8_t> TAB;
+std::vector<int> BADPS;
+
+bool load_table(const char* path) {
+    std::ifstream in(path, std::ios::binary);
+    if (!in) return false;
+    in.read((char*)&TAB_N, sizeof(int));
+    in.read((char*)&TAB_R, sizeof(double));
+    in.read((char*)&TAB_KIT, sizeof(int));
+    TAB.resize((size_t)(TAB_N + 1) * (TAB_N + 1));
+    in.read((char*)TAB.data(), TAB.size());
+    BADPS.assign((size_t)(TAB_N + 1) * (TAB_N + 2), 0);
+    for (int i = 0; i <= TAB_N; ++i) {
+        int s = 0;
+        BADPS[(size_t)i * (TAB_N + 2) + 0] = 0;
+        for (int j = 0; j <= TAB_N; ++j) {
+            int bad = (TAB[(size_t)i * (TAB_N + 1) + j] == 0) ? 1 : 0;
+            s += bad;
+            BADPS[(size_t)i * (TAB_N + 2) + (j + 1)] = s;
+        }
+    }
+    return true;
+}
+
+inline bool tab_ok(double Al, double Au, double Bl, double Bu, double Cl, double Cu) {
+    if (TAB_N == 0) return false;
+    if (Au < Al || Bu < Bl || Cu < Cl) return false;
+    if (Al < 0 || Bl < 0 || Cl < 0) return false;
+    if (Au > 1.0 || Bu > 1.0 || Cu > 1.0) return false;
+    int i0 = std::max(0, (int)std::floor(Al * TAB_N));
+    int i1 = std::min(TAB_N, (int)std::floor(Au * TAB_N));
+    int j_lo_b = std::max(0, (int)std::floor(Bl * TAB_N));
+    int j_hi_b = std::min(TAB_N, (int)std::floor(Bu * TAB_N));
+    for (int i = i0; i <= i1; ++i) {
+        int j_lo_c = (int)std::floor((1.0 - Cu) * TAB_N) - i - 2;
+        int j_hi_c = (int)std::floor((1.0 - Cl) * TAB_N) - i;
+        int j0 = std::max(j_lo_b, j_lo_c);
+        int j1 = std::min(j_hi_b, j_hi_c);
+        if (j0 <= j1) {
+            if (j0 < 0 || j1 > TAB_N) return false;
+            int bad = BADPS[(size_t)i * (TAB_N + 2) + (j1 + 1)] - BADPS[(size_t)i * (TAB_N + 2) + j0];
+            if (bad > 0) return false;
+        }
+    }
+    return true;
+}
+
+int ZTAB_N = 0;
+std::vector<uint8_t> ZTAB;
+std::vector<int> ZBADPS;
+
+bool load_ztable(const char* path) {
+    std::ifstream in(path, std::ios::binary);
+    if (!in) return false;
+    double zr; int zkit;
+    in.read((char*)&ZTAB_N, sizeof(int));
+    in.read((char*)&zr, sizeof(double));
+    in.read((char*)&zkit, sizeof(int));
+    ZTAB.resize((size_t)(ZTAB_N + 1) * (ZTAB_N + 1));
+    in.read((char*)ZTAB.data(), ZTAB.size());
+    ZBADPS.assign((size_t)(ZTAB_N + 1) * (ZTAB_N + 2), 0);
+    for (int i = 0; i <= ZTAB_N; ++i) {
+        int s = 0;
+        ZBADPS[(size_t)i * (ZTAB_N + 2) + 0] = 0;
+        for (int j = 0; j <= ZTAB_N; ++j) {
+            int bad = (ZTAB[(size_t)i * (ZTAB_N + 1) + j] == 0) ? 1 : 0;
+            s += bad;
+            ZBADPS[(size_t)i * (ZTAB_N + 2) + (j + 1)] = s;
+        }
+    }
+    return true;
+}
+
+inline bool ztab_ok(double Al, double Au, double Bl, double Bu, double Cl, double Cu) {
+    if (ZTAB_N == 0) return false;
+    if (Au < Al || Bu < Bl || Cu < Cl) return false;
+    if (Al < 0.25 || Bl < 0 || Cl < 0) return false;
+    if (Au > 1.0 || Bu > 1.0 || Cu > 1.0) return false;
+    int i0 = std::max(0, (int)std::floor(Al * ZTAB_N));
+    int i1 = std::min(ZTAB_N, (int)std::floor(Au * ZTAB_N));
+    int j_lo_b = std::max(0, (int)std::floor(Bl * ZTAB_N));
+    int j_hi_b = std::min(ZTAB_N, (int)std::floor(Bu * ZTAB_N));
+    for (int i = i0; i <= i1; ++i) {
+        int j_lo_c = (int)std::floor((1.0 - Cu) * ZTAB_N) - i - 2;
+        int j_hi_c = (int)std::floor((1.0 - Cl) * ZTAB_N) - i;
+        int j0 = std::max(j_lo_b, j_lo_c);
+        int j1 = std::min(j_hi_b, j_hi_c);
+        if (j0 <= j1) {
+            if (j0 < 0 || j1 > ZTAB_N) return false;
+            int bad = ZBADPS[(size_t)i * (ZTAB_N + 2) + (j1 + 1)] - ZBADPS[(size_t)i * (ZTAB_N + 2) + j0];
+            if (bad > 0) return false;
+        }
+    }
+    return true;
+}
+
+double R_PARAM = 0.058;
+int MODE = 2;
+int USE_HB = 1;
+int USE_HB2 = 1;
+int USE_EXACT_ORD = 1;
+int USE_ZETA_CERT = 1;
+int MAXN = 6;
+double HR1 = 1.0 / 1000.0;
+double HC = 1.0 / 200.0;
+int ADAPT_DEPTH = -3;
+double HC_DEC = 0.0;
+int P3_ADAPT_MAX = 4;
+int N4_ADAPT_MAX = 3;
+int USE_ROLE_REV = 1;
+int USE_SING = 1;      // count singular (cofactor m=1) mass; 0 = original behaviour
+double sing_by_n_thread[2][10];
+
+inline bool p75(double Al, double Au, double Bl, double Bu, double Cl, double Cu) {
+    if (Al < EPS || Bl < EPS || Cl < EPS) return false;
+    if (MODE == 3) return true;
+    double half_m_r = 0.5 - R_PARAM;
+    double half_p_r = 0.5 + R_PARAM;
+    double eight_r = 8.0 * R_PARAM;
+    if (Bu > half_m_r - EPS && Al <= half_m_r + EPS) return false;
+    if (Bl < half_m_r + EPS) {
+        if (Au + 0.6 * Cu >= half_p_r - EPS) return false;
+        if (Au >= eight_r + std::min(0.0, 1.0 - 8.0 * Cu) - EPS) return false;
+    }
+    return true;
+}
+
+inline bool pred(double Al, double Au, double Bl, double Bu, double Cl, double Cu) {
+    double L[3] = {Al, Bl, Cl};
+    double U[3] = {Au, Bu, Cu};
+    static const int perm[6][3] = {{0,1,2},{0,2,1},{1,0,2},{1,2,0},{2,0,1},{2,1,0}};
+    for (int p = 0; p < 6; ++p) {
+        if (p75(L[perm[p][0]], U[perm[p][0]],
+                L[perm[p][1]], U[perm[p][1]],
+                L[perm[p][2]], U[perm[p][2]])) return true;
+    }
+    if (MODE >= 1 && TAB_N > 0) {
+        if (tab_ok(Al, Au, Bl, Bu, Cl, Cu)) return true;
+    }
+    return false;
+}
+
+bool certbox_zeta(double Al, double Au, double Bl, double Bu, double Cl, double Cu) {
+    if (!USE_ZETA_CERT) return false;
+    if (ZTAB_N > 0) return ztab_ok(Al, Au, Bl, Bu, Cl, Cu);
+    return false;
+}
+
+inline bool two_parts_arr(const double* vals, int m) {
+    int lim = 1 << m;
+    for (int mask = 0; mask < lim; ++mask) {
+        double s1 = 0.0, s2 = 0.0;
+        for (int i = 0; i < m; ++i) {
+            if (mask & (1 << i)) s1 += vals[i];
+            else s2 += vals[i];
+        }
+        if (s1 < 0.5 - EPS && s2 < 0.25 + R_PARAM - EPS) return true;
+    }
+    return false;
+}
+
+inline double maxz_b(const double* beta, int n) {
+    double minN = 1e9;
+    int lim = 1 << n;
+    for (int mask = 0; mask < lim; ++mask) {
+        double M = 0.0, N = 0.0;
+        for (int i = 0; i < n; ++i) {
+            if (mask & (1 << i)) M += beta[i];
+            else N += beta[i];
+        }
+        if (M < 0.5 - EPS && M + N < 0.75 - EPS) {
+            if (N < minN) minN = N;
+        }
+    }
+    if (minN > 1e8) return -1.0;
+    double z = std::min(R_PARAM - EPS, 0.25 + R_PARAM - EPS - minN);
+    return (z > 0.0) ? z : -1.0;
+}
+
+bool any_abc_arr(const double* fl, const double* fu, int k) {
+    int p3 = 1;
+    for (int i = 1; i < k; ++i) p3 *= 3;
+    for (int code = 0; code < p3; ++code) {
+        int tmp = code;
+        double Al = fl[0], Au = fu[0], Bl = 0, Bu = 0, Cl = 0, Cu = 0;
+        int cntB = 0, cntC = 0;
+        for (int i = 1; i < k; ++i) {
+            int g = tmp % 3; tmp /= 3;
+            if (g == 0) { Al += fl[i]; Au += fu[i]; }
+            else if (g == 1) { Bl += fl[i]; Bu += fu[i]; cntB++; }
+            else { Cl += fl[i]; Cu += fu[i]; cntC++; }
+        }
+        if (cntB == 0 || cntC == 0) continue;
+        if (pred(Al, Au, Bl, Bu, Cl, Cu)) return true;
+    }
+    return false;
+}
+
+bool careful_rec(const double* al, const double* be, int n,
+                 double sum_al, double sum_be, double rl, double ru) {
+    double ql = std::max(0.0, 1.0 - sum_be - ru);
+    double qu = 1.0 - sum_al - rl;
+    if (qu < 0.0) return true;
+    double fl[16], fu[16];
+    for (int i = 0; i < n; ++i) { fl[i] = al[i]; fu[i] = be[i]; }
+    fl[n] = rl; fu[n] = ru;
+    fl[n + 1] = ql; fu[n + 1] = qu;
+    if (any_abc_arr(fl, fu, n + 2)) return true;
+    if (ru - rl < HR1) return false;
+    double rm = 0.5 * (rl + ru);
+    fl[n] = rm; fu[n] = rm;
+    fl[n + 1] = std::max(0.0, 1.0 - sum_be - rm);
+    fu[n + 1] = 1.0 - sum_al - rm;
+    if (fu[n + 1] >= 0.0 && !any_abc_arr(fl, fu, n + 2)) return false;
+    return careful_rec(al, be, n, sum_al, sum_be, rl, rm) &&
+           careful_rec(al, be, n, sum_al, sum_be, rm, ru);
+}
+
+bool check_factors(const double* al, const double* be, int n, double r1_max) {
+    double sum_al = 0.0, sum_be = 0.0;
+    for (int i = 0; i < n; ++i) { sum_al += al[i]; sum_be += be[i]; }
+
+    if (1.0 - sum_al > 0.25 - EPS) {
+        double vals[16];
+        for (int i = 0; i < n; ++i) vals[i] = be[i];
+        vals[n] = std::max(0.0, 0.75 - sum_al);
+        if (!two_parts_arr(vals, n + 1)) {
+            if (!USE_ZETA_CERT) return false;
+            double z_min = std::max(0.25, 1.0 - sum_be);
+            double z_max = 1.0 - sum_al;
+            const double ZSTEP = 0.005;
+            int nsteps = std::max(1, (int)std::ceil((z_max - z_min) / ZSTEP));
+            double st = (z_max - z_min) / nsteps;
+            for (int s = 0; s < nsteps; ++s) {
+                double zl = z_min + s * st;
+                double zu = z_min + (s + 1) * st;
+                bool ok_step = false;
+                int lim = 1 << n;
+                for (int mask = 0; mask < lim; ++mask) {
+                    double Ml = 0, Mu = 0, Nl = 0, Nu = 0;
+                    for (int i = 0; i < n; ++i) {
+                        if (mask & (1 << i)) { Ml += al[i]; Mu += be[i]; }
+                        else { Nl += al[i]; Nu += be[i]; }
+                    }
+                    double Bl = std::max(0.0, 1.0 - zu - Nu), Bu = 1.0 - zl - Nl;
+                    if (Bu < 0.5 - EPS && Nu < 0.25 + R_PARAM - EPS) { ok_step = true; break; }
+                    if (certbox_zeta(zl, zu, Bl, Bu, Nl, Nu)) { ok_step = true; break; }
+                }
+                if (!ok_step) return false;
+            }
+        }
+    }
+
+    double ql = std::max(0.0, 1.0 - sum_be);
+    double qu = 1.0 - sum_al;
+    if (qu >= ql) {
+        double fl[16], fu[16];
+        for (int i = 0; i < n; ++i) { fl[i] = al[i]; fu[i] = be[i]; }
+        fl[n] = ql; fu[n] = qu;
+        if (any_abc_arr(fl, fu, n + 1)) return true;
+        if (sum_be < 0.75 - EPS) {
+            double rmax = std::min(r1_max, 1.0 - sum_al);
+            if (careful_rec(al, be, n, sum_al, sum_be, 0.0, rmax)) return true;
+        }
+        return false;
+    }
+    return true;
+}
+
+bool hb_zeta_case_single(const double* al, const double* be, int n, int idx) {
+    double other_al[16], other_be[16];
+    int m = 0;
+    double sum_other_al = 0.0;
+    for (int i = 0; i < n; ++i) {
+        if (i == idx) continue;
+        other_al[m] = al[i];
+        other_be[m] = be[i];
+        sum_other_al += al[i];
+        m++;
+    }
+    const double HB_STEP = 0.005;
+    int nsteps = std::max(1, (int)std::ceil((be[idx] - 0.25) / HB_STEP));
+    double st = (be[idx] - 0.25) / nsteps;
+    int lim = 1 << m;
+
+    for (int s = 0; s < nsteps; ++s) {
+        double zl = 0.25 + s * st;
+        double zu = 0.25 + (s + 1) * st;
+        double p1p_u = std::max(0.0, be[idx] - zl);
+        double q_u = std::max(0.0, 1.0 - std::max(al[idx], zl) - sum_other_al);
+
+        bool ok = false;
+        for (int mask = 0; mask < lim; ++mask) {
+            double Ml = 0, Mu = 0, Nl = 0, Nu = 0;
+            for (int i = 0; i < m; ++i) {
+                if (mask & (1 << i)) { Ml += other_al[i]; Mu += other_be[i]; }
+                else { Nl += other_al[i]; Nu += other_be[i]; }
+            }
+            if (1.0 - zl - Nl < 0.5 - EPS && Nu < 0.25 + R_PARAM - EPS) { ok = true; break; }
+            if (Mu < 0.5 - EPS && 1.0 - zl - Ml < 0.25 + R_PARAM - EPS) { ok = true; break; }
+            if (Mu + p1p_u < 0.5 - EPS && Nu + q_u < 0.25 + R_PARAM - EPS) { ok = true; break; }
+            if (Mu + q_u < 0.5 - EPS && Nu + p1p_u < 0.25 + R_PARAM - EPS) { ok = true; break; }
+        }
+        if (!ok && USE_ZETA_CERT) {
+            for (int mask = 0; mask < lim; ++mask) {
+                double Ml = 0, Mu = 0, Nl = 0, Nu = 0;
+                for (int i = 0; i < m; ++i) {
+                    if (mask & (1 << i)) { Ml += other_al[i]; Mu += other_be[i]; }
+                    else { Nl += other_al[i]; Nu += other_be[i]; }
+                }
+                double Bl1 = std::max(0.0, 1.0 - zu - Nu), Bu1 = std::max(0.0, 1.0 - zl - Nl);
+                if (certbox_zeta(zl, zu, Bl1, Bu1, Nl, Nu)) { ok = true; break; }
+                double Cl2 = std::max(0.0, 1.0 - zu - Mu), Cu2 = std::max(0.0, 1.0 - zl - Ml);
+                if (certbox_zeta(zl, zu, Ml, Mu, Cl2, Cu2)) { ok = true; break; }
+            }
+        }
+        if (!ok) return false;
+    }
+    return true;
+}
+
+bool hb_single_factor(const double* al, const double* be, int n, int idx, double r1_max) {
+    if (al[idx] <= 0.25 + EPS) return false;
+    if (!hb_zeta_case_single(al, be, n, idx)) return false;
+
+    const double HB_STEP = 0.005;
+    double q1_min = 0.5 * al[idx];
+    double q1_max = std::min(be[idx], std::max(0.25, (2.0 / 3.0) * be[idx]));
+    int nsteps = std::max(1, (int)std::ceil((q1_max - q1_min) / HB_STEP));
+    double st = (q1_max - q1_min) / nsteps;
+    auto test_s = [&](int s) -> bool {
+        double q1l = q1_min + s * st;
+        double q1u = q1_min + (s + 1) * st;
+        double q2l = std::max(0.0, al[idx] - q1u);
+        double q2u = std::min(q1u, be[idx] - q1l);
+        if (q2u < q2l) return true;
+        double nal[16], nbe[16];
+        int nn = 0;
+        nal[nn] = q1l; nbe[nn] = q1u; nn++;
+        if (q2u > EPS) { nal[nn] = q2l; nbe[nn] = q2u; nn++; }
+        for (int i = 0; i < n; ++i) {
+            if (i == idx) continue;
+            nal[nn] = al[i]; nbe[nn] = be[i]; nn++;
+        }
+        return check_factors(nal, nbe, nn, r1_max);
+    };
+    if (!test_s(nsteps / 2)) return false;
+    if (nsteps > 1 && !test_s(0)) return false;
+    if (nsteps > 2 && !test_s(nsteps - 1)) return false;
+    for (int s = 1; s < nsteps - 1; ++s) {
+        if (s == nsteps / 2) continue;
+        if (!test_s(s)) return false;
+    }
+    return true;
+}
+
+bool hb_joint_factor(const double* al, const double* be, int n, double r1_max) {
+    if (n < 2 || al[0] <= 0.25 + EPS || al[1] <= 0.25 + EPS) return false;
+    const double JSTEP = 0.01;
+    double q1_min = 0.5 * al[0], q1_max = std::min(be[0], std::max(0.25, (2.0 / 3.0) * be[0]));
+    double q2_min = 0.5 * al[1], q2_max = std::min(be[1], std::max(0.25, (2.0 / 3.0) * be[1]));
+    int n1 = std::max(1, (int)std::ceil((q1_max - q1_min) / JSTEP));
+    int n2 = std::max(1, (int)std::ceil((q2_max - q2_min) / JSTEP));
+    double st1 = (q1_max - q1_min) / n1;
+    double st2 = (q2_max - q2_min) / n2;
+
+    {
+        int nz1 = std::max(1, (int)std::ceil((be[0] - 0.25) / JSTEP));
+        double stz1 = (be[0] - 0.25) / nz1;
+        auto check2 = [&](int s2, int sz) -> bool {
+            double q21l = q2_min + s2 * st2, q21u = q2_min + (s2 + 1) * st2;
+            double q22l = std::max(0.0, al[1] - q21u), q22u = std::min(q21u, be[1] - q21l);
+            if (q22u < q22l) return true;
+            double zl = 0.25 + sz * stz1;
+            double p1p_u = std::max(0.0, be[0] - zl);
+            double nal[16], nbe[16]; int nn = 0;
+            nal[nn] = q21l; nbe[nn] = q21u; nn++;
+            if (q22u > EPS) { nal[nn] = q22l; nbe[nn] = q22u; nn++; }
+            for (int i = 2; i < n; ++i) { nal[nn] = al[i]; nbe[nn] = be[i]; nn++; }
+            double sum_oth_al = 0.0; for (int i = 0; i < nn; ++i) sum_oth_al += nal[i];
+            double q_u = std::max(0.0, 1.0 - std::max(al[0], zl) - sum_oth_al);
+            int lim = 1 << nn;
+            for (int mask = 0; mask < lim; ++mask) {
+                double Ml = 0, Mu = 0, Nl = 0, Nu = 0;
+                for (int i = 0; i < nn; ++i) {
+                    if (mask & (1 << i)) { Ml += nal[i]; Mu += nbe[i]; }
+                    else { Nl += nal[i]; Nu += nbe[i]; }
+                }
+                if (1.0 - zl - Nl < 0.5 - EPS && Nu < 0.25 + R_PARAM - EPS) return true;
+                if (Mu < 0.5 - EPS && 1.0 - zl - Ml < 0.25 + R_PARAM - EPS) return true;
+                if (Mu + p1p_u < 0.5 - EPS && Nu + q_u < 0.25 + R_PARAM - EPS) return true;
+                if (Mu + q_u < 0.5 - EPS && Nu + p1p_u < 0.25 + R_PARAM - EPS) return true;
+            }
+            if (USE_ZETA_CERT) {
+                double zu = 0.25 + (sz + 1) * stz1;
+                for (int mask = 0; mask < lim; ++mask) {
+                    double Ml = 0, Mu = 0, Nl = 0, Nu = 0;
+                    for (int i = 0; i < nn; ++i) {
+                        if (mask & (1 << i)) { Ml += nal[i]; Mu += nbe[i]; }
+                        else { Nl += nal[i]; Nu += nbe[i]; }
+                    }
+                    double Bl1 = std::max(0.0, 1.0 - zu - Nu), Bu1 = std::max(0.0, 1.0 - zl - Nl);
+                    if (certbox_zeta(zl, zu, Bl1, Bu1, Nl, Nu)) return true;
+                    double Cl2 = std::max(0.0, 1.0 - zu - Mu), Cu2 = std::max(0.0, 1.0 - zl - Ml);
+                    if (certbox_zeta(zl, zu, Ml, Mu, Cl2, Cu2)) return true;
+                }
+            }
+            return false;
+        };
+        if (!check2(n2 / 2, 0)) return false;
+        for (int s2 = 0; s2 < n2; ++s2)
+            for (int sz = 0; sz < nz1; ++sz)
+                if (!check2(s2, sz)) return false;
+    }
+    {
+        int nz2 = std::max(1, (int)std::ceil((be[1] - 0.25) / JSTEP));
+        double stz2 = (be[1] - 0.25) / nz2;
+        auto check3 = [&](int s1, int sz) -> bool {
+            double q11l = q1_min + s1 * st1, q11u = q1_min + (s1 + 1) * st1;
+            double q12l = std::max(0.0, al[0] - q11u), q12u = std::min(q11u, be[0] - q11l);
+            if (q12u < q12l) return true;
+            double zl = 0.25 + sz * stz2;
+            double p2p_u = std::max(0.0, be[1] - zl);
+            double nal[16], nbe[16]; int nn = 0;
+            nal[nn] = q11l; nbe[nn] = q11u; nn++;
+            if (q12u > EPS) { nal[nn] = q12l; nbe[nn] = q12u; nn++; }
+            for (int i = 2; i < n; ++i) { nal[nn] = al[i]; nbe[nn] = be[i]; nn++; }
+            double sum_oth_al = 0.0; for (int i = 0; i < nn; ++i) sum_oth_al += nal[i];
+            double q_u = std::max(0.0, 1.0 - std::max(al[1], zl) - sum_oth_al);
+            int lim = 1 << nn;
+            for (int mask = 0; mask < lim; ++mask) {
+                double Ml = 0, Mu = 0, Nl = 0, Nu = 0;
+                for (int i = 0; i < nn; ++i) {
+                    if (mask & (1 << i)) { Ml += nal[i]; Mu += nbe[i]; }
+                    else { Nl += nal[i]; Nu += nbe[i]; }
+                }
+                if (1.0 - zl - Nl < 0.5 - EPS && Nu < 0.25 + R_PARAM - EPS) return true;
+                if (Mu < 0.5 - EPS && 1.0 - zl - Ml < 0.25 + R_PARAM - EPS) return true;
+                if (Mu + p2p_u < 0.5 - EPS && Nu + q_u < 0.25 + R_PARAM - EPS) return true;
+                if (Mu + q_u < 0.5 - EPS && Nu + p2p_u < 0.25 + R_PARAM - EPS) return true;
+            }
+            if (USE_ZETA_CERT) {
+                double zu = 0.25 + (sz + 1) * stz2;
+                for (int mask = 0; mask < lim; ++mask) {
+                    double Ml = 0, Mu = 0, Nl = 0, Nu = 0;
+                    for (int i = 0; i < nn; ++i) {
+                        if (mask & (1 << i)) { Ml += nal[i]; Mu += nbe[i]; }
+                        else { Nl += nal[i]; Nu += nbe[i]; }
+                    }
+                    double Bl1 = std::max(0.0, 1.0 - zu - Nu), Bu1 = std::max(0.0, 1.0 - zl - Nl);
+                    if (certbox_zeta(zl, zu, Bl1, Bu1, Nl, Nu)) return true;
+                    double Cl2 = std::max(0.0, 1.0 - zu - Mu), Cu2 = std::max(0.0, 1.0 - zl - Ml);
+                    if (certbox_zeta(zl, zu, Ml, Mu, Cl2, Cu2)) return true;
+                }
+            }
+            return false;
+        };
+        if (!check3(n1 / 2, 0)) return false;
+        for (int s1 = 0; s1 < n1; ++s1)
+            for (int sz = 0; sz < nz2; ++sz)
+                if (!check3(s1, sz)) return false;
+    }
+    {
+        auto check4 = [&](int s1, int s2) -> bool {
+            double q11l = q1_min + s1 * st1, q11u = q1_min + (s1 + 1) * st1;
+            double q12l = std::max(0.0, al[0] - q11u), q12u = std::min(q11u, be[0] - q11l);
+            if (q12u < q12l) return true;
+            double q21l = q2_min + s2 * st2, q21u = q2_min + (s2 + 1) * st2;
+            double q22l = std::max(0.0, al[1] - q21u), q22u = std::min(q21u, be[1] - q21l);
+            if (q22u < q22l) return true;
+            double nal[16], nbe[16]; int nn = 0;
+            nal[nn] = q11l; nbe[nn] = q11u; nn++;
+            if (q12u > EPS) { nal[nn] = q12l; nbe[nn] = q12u; nn++; }
+            nal[nn] = q21l; nbe[nn] = q21u; nn++;
+            if (q22u > EPS) { nal[nn] = q22l; nbe[nn] = q22u; nn++; }
+            for (int i = 2; i < n; ++i) { nal[nn] = al[i]; nbe[nn] = be[i]; nn++; }
+            return check_factors(nal, nbe, nn, r1_max);
+        };
+        if (!check4(n1 / 2, n2 / 2)) return false;
+        if (!check4(0, 0)) return false;
+        for (int s1 = 0; s1 < n1; ++s1)
+            for (int s2 = 0; s2 < n2; ++s2)
+                if (!check4(s1, s2)) return false;
+    }
+    return true;
+}
+
+bool direct_hb_with_rmax(const double* al, const double* be, int n, double r1_max) {
+    double z = maxz_b(be, n);
+    if (z >= r1_max) return true;
+    if (check_factors(al, be, n, r1_max)) return true;
+    if (!USE_HB) return false;
+    if (hb_single_factor(al, be, n, 0, r1_max)) return true;
+    if (USE_HB2 && n >= 2 && hb_single_factor(al, be, n, 1, r1_max)) return true;
+    if (USE_HB2 && n >= 3 && hb_single_factor(al, be, n, 2, r1_max)) return true;
+    if (USE_HB2 && n >= 2 && n <= 4 && hb_joint_factor(al, be, n, r1_max)) return true;
+    return false;
+}
+
+bool direct_hb(const double* al, const double* be, int n) {
+    return direct_hb_with_rmax(al, be, n, be[n - 1]);
+}
+
+bool direct_hb_unordered(const double* al, const double* be, int n, double r1_max) {
+    int idx[16];
+    for (int i = 0; i < n; ++i) idx[i] = i;
+    std::sort(idx, idx + n, [&](int a, int b) {
+        return (al[a] + be[a]) > (al[b] + be[b]);
+    });
+    double sal[16], sbe[16];
+    for (int i = 0; i < n; ++i) {
+        sal[i] = al[idx[i]];
+        sbe[i] = be[idx[i]];
+    }
+    return direct_hb_with_rmax(sal, sbe, n, r1_max);
+}
+
+inline bool inB1(double x, double y) {
+    return (x > y + EPS) &&
+           (y > 0.25 + EPS) &&
+           (x + y < 0.5 + R_PARAM - EPS) &&
+           (x + 0.7 * y > 0.5 - R_PARAM + EPS) &&
+           (x - 3.0 * y > -8.0 * R_PARAM + EPS) &&
+           (x + y > 1.0 - 8.0 * R_PARAM + EPS);
+}
+
+inline bool boxB1B2(double al0, double be0, double al1, double be1) {
+    double xs[4] = {al0, al0, be0, be0};
+    double ys[4] = {al1, be1, al1, be1};
+    bool ok1 = true, ok2 = true;
+    for (int k = 0; k < 4; ++k) {
+        if (!inB1(xs[k], ys[k])) ok1 = false;
+        if (!inB1(1.0 - xs[k] - ys[k], ys[k])) ok2 = false;
+    }
+    return ok1 || ok2;
+}
+
+inline double om_u(double u) {
+    if (u < 1.0) return 0.0;
+    if (u <= 2.0) return 1.0 / u;
+    if (u <= 3.0) return (1.0 + std::log(u - 1.0)) / u;
+    return 0.565;
+}
+
+inline double om_sup(double ul, double uu) {
+    if (uu < 1.0) return 0.0;
+    if (ul < 1.0) ul = 1.0;
+    double m = std::max(om_u(ul), om_u(uu));
+    const double u_star = 2.7632228343518967;
+    if (ul <= u_star && u_star <= uu) m = std::max(m, om_u(u_star));
+    if (ul <= 2.0 && 2.0 <= uu) m = std::max(m, 0.5);
+    if (ul <= 3.0 && 3.0 <= uu) m = std::max(m, (1.0 + std::log(2.0)) / 3.0);
+    if (uu > 3.0) m = std::max(m, 0.565);
+    return m * (1.0 + 1e-12);
+}
+
+double exact_ordered_meas(const double* al, const double* be, int n) {
+    bool separated = true;
+    for (int i = 0; i < n - 1; ++i) {
+        if (be[i + 1] > al[i] + 1e-15) { separated = false; break; }
+    }
+    if (separated || !USE_EXACT_ORD) {
+        double meas = 1.0;
+        for (int i = 0; i < n - 1; ++i) meas *= std::log(be[i] / al[i]);
+        meas *= (1.0 / al[n - 1] - 1.0 / be[n - 1]);
+        return meas;
+    }
+
+    double pts[32];
+    int npts = 0;
+    for (int i = 0; i < n; ++i) {
+        pts[npts++] = al[i];
+        pts[npts++] = be[i];
+    }
+    std::sort(pts, pts + npts);
+    int m = 0;
+    for (int i = 0; i < npts; ++i) {
+        if (m == 0 || pts[i] > pts[m - 1] + 1e-15) pts[m++] = pts[i];
+    }
+    int K = m - 1;
+    if (K <= 0) return 0.0;
+
+    double dp[16] = {0};
+    dp[0] = 1.0;
+    for (int k = K - 1; k >= 0; --k) {
+        double u = pts[k], v = pts[k + 1];
+        double L = std::log(v / u);
+        double ndp[16] = {0};
+        for (int i = 0; i <= n; ++i) {
+            if (dp[i] == 0.0) continue;
+            ndp[i] += dp[i];
+            double fact_prod = 1.0;
+            for (int j = i + 1; j <= n; ++j) {
+                int var_idx = j - 1;
+                if (al[var_idx] > u + 1e-15 || be[var_idx] < v - 1e-15) break;
+                int c = j - i;
+                if (j < n) {
+                    fact_prod *= L / c;
+                    ndp[j] += dp[i] * fact_prod;
+                } else {
+                    int p = c - 1;
+                    double term = 1.0;
+                    for (int t = 1; t <= p + 1; ++t) term *= L / t;
+                    double sum_tail = term;
+                    for (int t = p + 2; t <= p + 25; ++t) {
+                        term *= L / t;
+                        sum_tail += term;
+                        if (term < 1e-16 * sum_tail) break;
+                    }
+                    ndp[n] += dp[i] * (sum_tail / v);
+                }
+            }
+        }
+        for (int i = 0; i <= n; ++i) dp[i] = ndp[i];
+    }
+    return dp[n];
+}
+
+double loss_by_n_thread[2][10];
+
+// Upper bound for the density of N = p_1...p_n in A exactly (cofactor 1), units h/log x:
+//   int 1[a_n := 1 - sum_{i<n} a_i in [al_n, be_n]] / (a_1...a_{n-1} a_n) da_1..da_{n-1}.
+// 1/a_n <= 1/al_n; the slab constraint confines one free variable a_j to an interval of length
+// <= w = be_n - al_n, so int da_j/a_j <= min(log(be_j/al_j), w/al_j).
+double singular_mass(const double* al, const double* be, int n) {
+    double lo = al[n - 1], w = be[n - 1] - al[n - 1];
+    double lg[16];
+    for (int i = 0; i < n - 1; ++i) lg[i] = std::log(be[i] / al[i]);
+    double best = 1e300;
+    for (int j = 0; j < n - 1; ++j) {
+        double prod = 1.0;
+        for (int i = 0; i < n - 1; ++i) if (i != j) prod *= lg[i];
+        best = std::min(best, prod * std::min(lg[j], w / al[j]));
+    }
+    return best / lo * (1.0 + 1e-12);
+}
+
+double discard_box(const double* al, const double* be, int n) {
+    double sum_al = 0.0, sum_be = 0.0;
+    for (int i = 0; i < n; ++i) { sum_al += al[i]; sum_be += be[i]; }
+    double ul = (1.0 - sum_be) / be[n - 1];
+    double uu = (1.0 - sum_al) / al[n - 1];
+    if (uu < 1.0) return 0.0;
+    double meas = exact_ordered_meas(al, be, n);
+    return om_sup(ul, uu) * meas;
+}
+
+struct P3Slice { double l, u, z; };
+
+bool collect_p3_slices(const double* al, const double* be, int n,
+                       double p3_l, double p3_u, int depth, int max_depth,
+                       bool ordered, double r1_max_override,
+                       std::vector<P3Slice>& slices) {
+    if (p3_u <= p3_l + 1e-15) return true;
+    double al3[16], be3[16];
+    for (int i = 0; i < n; ++i) { al3[i] = al[i]; be3[i] = be[i]; }
+    al3[n] = p3_l; be3[n] = p3_u;
+    double rmax = (r1_max_override > 0.0) ? std::min(r1_max_override, p3_u) : p3_u;
+    bool cert = ordered ? direct_hb_with_rmax(al3, be3, n + 1, rmax)
+                        : direct_hb_unordered(al3, be3, n + 1, rmax);
+    if (cert) return true;
+    double z3 = maxz_b(be3, n + 1);
+    if (z3 > 0.0 && z3 < p3_u) {
+        slices.push_back({p3_l, p3_u, z3});
+        return true;
+    }
+    if (depth >= max_depth) return false;
+    double p3_m = 0.5 * (p3_l + p3_u);
+    return collect_p3_slices(al, be, n, p3_l, p3_m, depth + 1, max_depth, ordered, r1_max_override, slices) &&
+           collect_p3_slices(al, be, n, p3_m, p3_u, depth + 1, max_depth, ordered, r1_max_override, slices);
+}
+
+// Runbo Li's 4D -> 6D Buchstab role-reversal on a 4D box (al[0..3], be[0..3])
+// Splits S(A_{p1 p2 p3 p4}, p4) into composite cofactor + prime cofactor (m = q),
+// and applies 2-step Buchstab to p_I (where s4_l > al[I]).
+double role_reversal_4d(const double* al, const double* be, double loss_disc, int tid) {
+    if (!USE_ROLE_REV) {
+        loss_by_n_thread[tid][4] += loss_disc;
+        return loss_disc;
+    }
+    double sum_al = al[0] + al[1] + al[2] + al[3];
+    double sum_be = be[0] + be[1] + be[2] + be[3];
+    double s4_l = std::max(0.0, 1.0 - sum_be);
+    double s4_u = 1.0 - sum_al;
+    if (s4_l <= EPS || s4_u < al[3]) {
+        loss_by_n_thread[tid][4] += loss_disc;
+        return loss_disc;
+    }
+
+    double meas4 = exact_ordered_meas(al, be, 4);
+    double ul = s4_l / be[3];
+    double uu = s4_u / al[3];
+    double w_comp = 0.0;
+    if (uu > 2.0) {
+        if (uu <= 3.0) {
+            w_comp = (std::log(uu - 1.0) / uu) * (1.0 + 1e-12);
+        } else {
+            w_comp = std::max(0.0, om_sup(std::max(2.0, ul), uu) - 1.0 / uu);
+        }
+    }
+    double loss_comp = w_comp * meas4;
+    if (loss_comp >= loss_disc) {
+        loss_by_n_thread[tid][4] += loss_disc;
+        return loss_disc;
+    }
+
+    double meas_p4 = (be[3] / s4_l) * meas4;
+    double best_total = loss_disc;
+    double best_n4 = loss_disc;
+    double best_n6 = 0.0;
+
+    double h_dec = (HC_DEC > 0.0) ? HC_DEC : HC;
+
+    for (int I = 0; I < 4; ++I) {
+        if (s4_l <= al[I]) continue; // strictly s_4 > a_I
+        double ral[4], rbe[4];
+        int m = 0;
+        for (int j = 0; j < 4; ++j) {
+            if (j == I) continue;
+            ral[m] = al[j];
+            rbe[m] = be[j];
+            m++;
+        }
+        ral[3] = s4_l;
+        rbe[3] = s4_u;
+
+        double z4 = maxz_b(rbe, 4);
+        if (z4 <= 0.0) continue;
+
+        double p5_hi = 0.5 * be[I];
+        if (z4 >= p5_hi) {
+            // Prime cofactor part is 100% certified!
+            best_total = loss_comp;
+            best_n4 = loss_comp;
+            best_n6 = 0.0;
+            break;
+        }
+
+        int steps = std::max(1, (int)std::ceil((p5_hi - z4) / h_dec));
+        double step = (p5_hi - z4) / steps;
+        std::vector<P3Slice> p5_slices;
+        bool ok_p5 = true;
+        for (int s = steps - 1; s >= 0; --s) {
+            double p5_l = z4 + s * step;
+            double p5_u = z4 + (s + 1) * step;
+            if (!collect_p3_slices(ral, rbe, 4, p5_l, p5_u, 0, 2, false, p5_u, p5_slices)) {
+                ok_p5 = false;
+                break;
+            }
+        }
+        if (!ok_p5) continue;
+
+        double loss_rev6 = 0.0;
+        bool aborted = false;
+        for (const auto& sl5 : p5_slices) {
+            double p5_l = sl5.l, p5_u = sl5.u, z5 = sl5.z;
+            int steps6 = std::max(1, (int)std::ceil((p5_u - z5) / h_dec));
+            double step6 = (p5_u - z5) / steps6;
+            for (int s6 = 0; s6 < steps6; ++s6) {
+                double p6_l = z5 + s6 * step6;
+                double p6_u = std::min(p5_u, z5 + (s6 + 1) * step6);
+                if (p6_l >= p5_u) continue;
+                if (p5_l + 2.0 * p6_l > be[I] + EPS) continue;
+
+                double al6[6] = {ral[0], ral[1], ral[2], ral[3], p5_l, p6_l};
+                double be6[6] = {rbe[0], rbe[1], rbe[2], rbe[3], p5_u, p6_u};
+                if (direct_hb_unordered(al6, be6, 6, p6_u)) continue;
+
+                double ul6 = (al[I] - p5_u - p6_u) / p6_u;
+                double uu6 = (be[I] - p5_l - p6_l) / p6_l;
+                if (uu6 < 1.0) continue;
+                double ord_in[2] = {p5_l, p6_l};
+                double ord_be[2] = {p5_u, p6_u};
+                double meas56 = exact_ordered_meas(ord_in, ord_be, 2);
+                loss_rev6 += meas_p4 * be[I] * meas56 * om_sup(ul6, uu6);
+                if (loss_comp + loss_rev6 >= best_total) {
+                    aborted = true;
+                    break;
+                }
+            }
+            if (aborted) break;
+        }
+        if (!aborted && loss_comp + loss_rev6 < best_total) {
+            best_total = loss_comp + loss_rev6;
+            best_n4 = loss_comp;
+            best_n6 = loss_rev6;
+        }
+    }
+
+    loss_by_n_thread[tid][4] += best_n4;
+    loss_by_n_thread[tid][6] += best_n6;
+    return best_total;
+}
+
+double process(const double* al_in, const double* be_in, int n, int tid, int n4_depth = 0) {
+    double al[16], be[16];
+    for (int i = 0; i < n; ++i) { al[i] = al_in[i]; be[i] = be_in[i]; }
+    for (int i = n - 2; i >= 0; --i) al[i] = std::max(al[i], al[i + 1]);
+    for (int i = 0; i < n - 1; ++i) be[i + 1] = std::min(be[i + 1], be[i]);
+    for (int i = 0; i < n; ++i) if (al[i] >= be[i]) return 0.0;
+
+    double sum_al_no_last = 0.0, sum_be = 0.0;
+    for (int i = 0; i < n - 1; ++i) sum_al_no_last += al[i];
+    for (int i = 0; i < n; ++i) sum_be += be[i];
+    const bool has_cont = !(sum_al_no_last + 2.0 * al[n - 1] > 1.0 + EPS);
+    if (!has_cont && !USE_SING) return 0.0;                 // original rule
+    if (sum_al_no_last + al[n - 1] > 1.0 + EPS) return 0.0;  // truly empty: N >= x^{sum al} > x
+
+    if (n == 2 && boxB1B2(al[0], be[0], al[1], be[1])) return 0.0;
+    if (direct_hb(al, be, n)) return 0.0;   // covers the cofactor-1 terms too (Q length range starts at 0)
+
+    double loss_sing = 0.0;
+    if (USE_SING && n >= 3 && sum_be >= 1.0 - EPS) {
+        // F = P_1...P_n with no R/H: asymptotic iff some (A,B,C) grouping of the primes is certified
+        if (!any_abc_arr(al, be, n)) loss_sing = singular_mass(al, be, n);
+    }
+    if (!has_cont) {
+        loss_by_n_thread[tid][n] += loss_sing;
+        sing_by_n_thread[tid][n] += loss_sing;
+        return loss_sing;
+    }
+    double loss_disc = discard_box(al, be, n) + loss_sing;
+    if (n + 2 > MAXN) {
+        loss_by_n_thread[tid][n] += loss_disc;
+        sing_by_n_thread[tid][n] += loss_sing;
+        return loss_disc;
+    }
+
+    double saved[10], saved_s[10];
+    for (int k = 0; k < 10; ++k) { saved[k] = loss_by_n_thread[tid][k]; saved_s[k] = sing_by_n_thread[tid][k]; }
+
+    double z = maxz_b(be, n);
+    double loss_res = loss_disc;
+    bool did_dec = false;
+
+    if (z > 0.0 && z < be[n - 1]) {
+        double p_lo = z;
+        double p_hi = be[n - 1];
+        double h_dec = (HC_DEC > 0.0) ? HC_DEC : HC;
+        int steps = std::max(1, (int)std::ceil((p_hi - p_lo) / h_dec));
+        double step = (p_hi - p_lo) / steps;
+
+        int p3_max = (n == 2) ? P3_ADAPT_MAX : 2;
+        std::vector<P3Slice> slices;
+        bool ok_all = true;
+        for (int s = steps - 1; s >= 0; --s) {
+            double p3_l = p_lo + s * step;
+            double p3_u = p_lo + (s + 1) * step;
+            if (!collect_p3_slices(al, be, n, p3_l, p3_u, 0, p3_max, true, p3_u, slices)) {
+                ok_all = false;
+                break;
+            }
+        }
+
+        if (ok_all) {
+            double loss_dec = 0.0;
+            bool aborted = false;
+            for (const auto& sl : slices) {
+                double p3_l = sl.l, p3_u = sl.u, z3 = sl.z;
+                int steps4 = std::max(1, (int)std::ceil((p3_u - z3) / h_dec));
+                double step4 = (p3_u - z3) / steps4;
+                for (int s4 = 0; s4 < steps4; ++s4) {
+                    double p4_l = z3 + s4 * step4;
+                    double p4_u = std::min(p3_u, z3 + (s4 + 1) * step4);
+                    if (p4_l >= p3_u) continue;
+                    double nal[16], nbe[16];
+                    for (int i = 0; i < n; ++i) { nal[i] = al[i]; nbe[i] = be[i]; }
+                    nal[n] = p3_l; nbe[n] = p3_u;
+                    nal[n + 1] = p4_l; nbe[n + 1] = p4_u;
+                    loss_dec += process(nal, nbe, n + 2, tid, 0);
+                    if (loss_dec >= loss_disc) {
+                        aborted = true;
+                        break;
+                    }
+                }
+                if (aborted) break;
+            }
+            if (!aborted) {
+                loss_res = loss_dec;
+                did_dec = true;
+            } else {
+                for (int k = 0; k < 10; ++k) { loss_by_n_thread[tid][k] = saved[k]; sing_by_n_thread[tid][k] = saved_s[k]; }
+            }
+        }
+    }
+
+    if (!did_dec) {
+        if (n == 4 && loss_sing == 0.0) {
+            loss_res = role_reversal_4d(al, be, loss_disc, tid);
+        } else if (n == 4) {
+            // role reversal does not address the cofactor-1 part; keep the plain discard
+            loss_by_n_thread[tid][4] += loss_disc;
+            sing_by_n_thread[tid][4] += loss_sing;
+            loss_res = loss_disc;
+        } else {
+            loss_by_n_thread[tid][n] += loss_disc;
+            sing_by_n_thread[tid][n] += loss_sing;
+            loss_res = loss_disc;
+        }
+    }
+
+    // Adaptive subdivision on n4 if any n4 loss occurred!
+    if (n == 4 && n4_depth < N4_ADAPT_MAX && loss_by_n_thread[tid][4] > saved[4]) {
+        for (int k = 0; k < 10; ++k) { loss_by_n_thread[tid][k] = saved[k]; sing_by_n_thread[tid][k] = saved_s[k]; }
+        // Pick 2 widest dimensions among 0..3
+        int d1 = 0, d2 = 1;
+        double w1 = -1.0, w2 = -1.0;
+        for (int i = 0; i < 4; ++i) {
+            double w = be[i] - al[i];
+            if (w > w1) { w2 = w1; d2 = d1; w1 = w; d1 = i; }
+            else if (w > w2) { w2 = w; d2 = i; }
+        }
+        double m1 = 0.5 * (al[d1] + be[d1]);
+        double m2 = 0.5 * (al[d2] + be[d2]);
+        double sub_res = 0.0;
+        for (int b1 = 0; b1 < 2; ++b1) {
+            for (int b2 = 0; b2 < 2; ++b2) {
+                double nal[4], nbe[4];
+                for (int i = 0; i < 4; ++i) { nal[i] = al[i]; nbe[i] = be[i]; }
+                if (b1 == 0) nbe[d1] = m1; else nal[d1] = m1;
+                if (b2 == 0) nbe[d2] = m2; else nal[d2] = m2;
+                sub_res += process(nal, nbe, 4, tid, n4_depth + 1);
+            }
+        }
+        return sub_res;
+    }
+
+    return loss_res;
+}
+
+double process_n2_adaptive(double al0, double be0, double al1, double be1, int depth, int tid) {
+    al0 = std::max(al0, al1);
+    be1 = std::min(be1, be0);
+    if (al0 >= be0 || al1 >= be1) return 0.0;
+    if (al0 + 2.0 * al1 > 1.0 + EPS) return 0.0;
+    if (boxB1B2(al0, be0, al1, be1)) return 0.0;
+    double al[2] = {al0, al1}, be[2] = {be0, be1};
+    if (direct_hb(al, be, 2)) return 0.0;
+    if (ADAPT_DEPTH > 0 && depth < ADAPT_DEPTH) {
+        double m0 = 0.5 * (al0 + be0);
+        double m1 = 0.5 * (al1 + be1);
+        double res = 0.0;
+        res += process_n2_adaptive(al0, m0, al1, m1, depth + 1, tid);
+        res += process_n2_adaptive(al0, m0, m1, be1, depth + 1, tid);
+        res += process_n2_adaptive(m0, be0, al1, m1, depth + 1, tid);
+        res += process_n2_adaptive(m0, be0, m1, be1, depth + 1, tid);
+        return res;
+    }
+    double saved[10], saved_s[10];
+    for (int k = 0; k < 10; ++k) { saved[k] = loss_by_n_thread[tid][k]; saved_s[k] = sing_by_n_thread[tid][k]; }
+    double res = process(al, be, 2, tid, 0);
+    if (ADAPT_DEPTH < 0 && depth < -ADAPT_DEPTH && loss_by_n_thread[tid][2] > saved[2]) {
+        for (int k = 0; k < 10; ++k) { loss_by_n_thread[tid][k] = saved[k]; sing_by_n_thread[tid][k] = saved_s[k]; }
+        double m0 = 0.5 * (al0 + be0);
+        double m1 = 0.5 * (al1 + be1);
+        double sub_res = 0.0;
+        sub_res += process_n2_adaptive(al0, m0, al1, m1, depth + 1, tid);
+        sub_res += process_n2_adaptive(al0, m0, m1, be1, depth + 1, tid);
+        sub_res += process_n2_adaptive(m0, be0, al1, m1, depth + 1, tid);
+        sub_res += process_n2_adaptive(m0, be0, m1, be1, depth + 1, tid);
+        return sub_res;
+    }
+    return res;
+}
+
+int main(int argc, char** argv) {
+    if (argc < 6) {
+        std::cerr << "Usage: rig7_combined r MODE USE_HB 1/HC KD [table.bin] [MAXN=6] [HB2=1] [ORD=1] [ZETA=1] [ztable.bin] [ADAPT=-3] [1/HC_DEC=200] [P3_ADAPT=4] [N4_ADAPT=3] [ROLE_REV=1]\n";
+        return 1;
+    }
+    R_PARAM = std::atof(argv[1]);
+    MODE = std::atoi(argv[2]);
+    USE_HB = std::atoi(argv[3]);
+    HC = 1.0 / std::atof(argv[4]);
+    int KD = std::atoi(argv[5]);
+    if (argc > 6 && std::string(argv[6]) != "-") {
+        if (!load_table(argv[6])) { std::cerr << "Failed to load table\n"; return 1; }
+    }
+    if (argc > 7) MAXN = std::atoi(argv[7]);
+    if (argc > 8) USE_HB2 = std::atoi(argv[8]);
+    if (argc > 9) USE_EXACT_ORD = std::atoi(argv[9]);
+    if (argc > 10) USE_ZETA_CERT = std::atoi(argv[10]);
+    if (argc > 11 && std::string(argv[11]) != "-") {
+        if (!load_ztable(argv[11])) { std::cerr << "Failed to load ztable\n"; return 1; }
+    }
+    if (argc > 12) ADAPT_DEPTH = std::atoi(argv[12]);
+    if (argc > 13) HC_DEC = 1.0 / std::atof(argv[13]);
+    if (argc > 14) P3_ADAPT_MAX = std::atoi(argv[14]);
+    if (argc > 15) N4_ADAPT_MAX = std::atoi(argv[15]);
+    if (argc > 16) USE_ROLE_REV = std::atoi(argv[16]);
+    if (const char* e = std::getenv("SING")) USE_SING = std::atoi(e);
+
+    auto t0 = std::chrono::steady_clock::now();
+    int Ni = (int)std::ceil((0.5 - R_PARAM) / HC);
+
+    struct Task { double al0, be0, al1, be1; };
+    std::vector<Task> tasks;
+    for (int i = 0; i < Ni; ++i) {
+        double al0 = R_PARAM + i * HC;
+        double be0 = std::min(0.5, al0 + HC);
+        if (al0 >= 0.5) break;
+        for (int j = 0; j <= i; ++j) {
+            double al1 = R_PARAM + j * HC;
+            double be1 = std::min(be0, al1 + HC);
+            if (al1 >= be0) break;
+            if (al0 + 2.0 * al1 > 1.0 + EPS) continue;
+            for (int ki = 0; ki < KD; ++ki) {
+                double kal0 = al0 + ki * (be0 - al0) / KD;
+                double kbe0 = al0 + (ki + 1) * (be0 - al0) / KD;
+                for (int kj = 0; kj < KD; ++kj) {
+                    double kal1 = al1 + kj * (be1 - al1) / KD;
+                    double kbe1 = al1 + (kj + 1) * (be1 - al1) / KD;
+                    if (kal1 >= kbe0) continue;
+                    if (kbe1 > kbe0) kbe1 = kbe0;
+                    if (kal0 + 2.0 * kal1 > 1.0 + EPS) continue;
+                    tasks.push_back({kal0, kbe0, kal1, kbe1});
+                }
+            }
+        }
+    }
+
+    std::atomic<size_t> next_idx{0};
+    double thread_loss[2] = {0.0, 0.0};
+    for (int t = 0; t < 2; ++t)
+        for (int k = 0; k < 10; ++k) { loss_by_n_thread[t][k] = 0.0; sing_by_n_thread[t][k] = 0.0; }
+
+    auto worker = [&](int tid) {
+        double loc = 0.0;
+        while (true) {
+            size_t idx = next_idx.fetch_add(1);
+            if (idx >= tasks.size()) break;
+            const auto& tk = tasks[idx];
+            loc += process_n2_adaptive(tk.al0, tk.be0, tk.al1, tk.be1, 0, tid);
+        }
+        thread_loss[tid] = loc;
+    };
+
+    std::thread th0(worker, 0), th1(worker, 1);
+    th0.join(); th1.join();
+
+    double total_loss = thread_loss[0] + thread_loss[1];
+    auto t1 = std::chrono::steady_clock::now();
+    double secs = std::chrono::duration<double>(t1 - t0).count();
+
+    std::cout << std::fixed << std::setprecision(6)
+              << "r=" << R_PARAM << " MODE=" << MODE << " HB=" << USE_HB
+              << " HB2=" << USE_HB2 << " ORD=" << USE_EXACT_ORD << " ZC=" << USE_ZETA_CERT
+              << " MAXN=" << MAXN << " 1/HC=" << (int)std::round(1.0/HC) << " KD=" << KD
+              << " ADAPT=" << ADAPT_DEPTH << " P3A=" << P3_ADAPT_MAX
+              << " N4A=" << N4_ADAPT_MAX << " RR=" << USE_ROLE_REV
+              << " LOSS=" << total_loss << " [n2=" << (loss_by_n_thread[0][2]+loss_by_n_thread[1][2])
+              << " n4=" << (loss_by_n_thread[0][4]+loss_by_n_thread[1][4])
+              << " n6=" << (loss_by_n_thread[0][6]+loss_by_n_thread[1][6])
+              << " n8=" << (loss_by_n_thread[0][8]+loss_by_n_thread[1][8])
+              << "] SING=" << USE_SING << " sing[n4=" << (sing_by_n_thread[0][4]+sing_by_n_thread[1][4])
+              << " n6=" << (sing_by_n_thread[0][6]+sing_by_n_thread[1][6]) << "]"
+              << " (" << std::setprecision(2) << secs << "s)" << std::endl;
+    return 0;
+}

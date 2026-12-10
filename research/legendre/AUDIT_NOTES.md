@@ -1,0 +1,67 @@
+# Audit notes (working file)
+
+## Sources obtained (arXiv, pdftotext in scratchpad/papers)
+- [J] Järviniemi arXiv:2212.10965v2 (57 pp). [GM] Guth–Maynard arXiv:2405.20552. [TTY] Tao–Trudgian–Yang arXiv:2501.16779. [GT] Gafni–Tao arXiv:2505.24017.
+
+## Ground truth established
+- [J] Claim 5.1: ∫_{T1}^{2T1}|F M| ≪ Rx.  Sec 5.6: (5.7) |Tσ| ≪ A^{1-σA}B^{1-σB}C^{1-σC};
+  (5.8) |Tσ| ≪ min(S^{-ε}A^{2-2σA}C^{2-2σC}, H'R A^{1-2σA}C^{1-2σC}) (B paired with M via HB Prop 2.2, needs no zeta factor in B).
+  σ ≤ 4/5 by Lemma 5.8. Large-value input in [J] = Huxley Lemma 5.10 / (5.9).
+- [J] Sec 4 Lemma 4.9 + Remark 4.10 + start of Sec 7: Heath-Brown decomposition (k=4) of any subset of the p_i is ALLOWED
+  (μ-factors ≤ L_ζ=x^{1/4}; smooth factors > L_ζ are zeta factors). [J] Sec 7.2 itself does NOT use it for c=0.5 (uses it in 7.3, 7.4, Sec 8).
+- Balanced split lemma (checked): HB pieces all ≤ 1/4, total L∈[α,β] ⇒ two groups with larger q1 ∈ [L/2, max(1/4, 2L/3)] ⇒ code range OK.
+- [GM] Thm 1.1: R ≤ T^{o(1)}(N^2V^-2 + N^{18/5}V^-4 + T N^{12/5}V^-4), |b_n|≤1, no N–T restriction.  ✓ code.
+- [GM] (12.1): |W| ⪅ N^{2-2σ}+N^{5-6σ}+T^{k/(k+1)}N^{(4-6σ)k/(k+1)}+N^{(5-6σ)4k/(4k+3)}T^{2/(4k+3)}+T^{4/3}N^{2-4σ}
+  +T^{1/2}N^{3-4σ}+T N^{9/2-7σ}+T^{18/19}N^{(72-112σ)/19}. Ingredients: Prop 4.6, 6.1 (S2), 11.2 (S3; from Prop 11.1 which needs
+  T^{3/4} ≤ N ≤ T). No σ restriction found. Re-derived all 8 terms from |W|^3 N^{6σ-3} ⪅ N^3+S2+S3. ✓ code (add_gm12_1), range N∈[T^{3/4},T] ✓.
+- [GM] Prop 12.1: T^{5/6}≤N≤T, σ≥7/10: R ⪅ N^{2-2σ}+T^{1/2}N^{3-4σ}+inf_k(T^{k/(k+1)}N^{(4-6σ)k/(k+1)}+N^{(5-6σ)4k/(4k+3)}T^{2/(4k+3)}). ✓ code.
+- [TTY] (13) Huxley, (14) Heath-Brown'79 LV≤max(2-2σ,10+τ-13σ), (15) Jutila LV≤max(2-2σ, τ+(4-2/k)-(6-2/k)σ, τ+(6-8σ)k). ✓ code.
+  [TTY] Lemma 28 = generic Huxley subdivision (valid for LV, NOT for LV_ζ). Subdivision T1=N^γ, γ∈[1,4/3] of (12.1) is valid.
+- For σ<1/2 every LV candidate has a term ≥ τ ⇒ no gain from out-of-range use.
+- Convex combinations of valid bounds are valid (min ≤ convex comb.).
+
+## Open items
+- zeta_tablegen: Watt / BCR / DI / Bourgain inputs (DI formula unverifiable here; transfer zeta-sum ↔ ζ).
+- sieve: singular (m=1) mass in boxes with Σα ≤ 1 < Σα+α_n treated as empty (also in [J] 7.2 text) — CHECK.
+- role reversal 4D/3D validity; adaptivity; loss accounting.
+
+## FINDING S (singular / m=1 mass) — CONFIRMED numerically (work/singular_check.py)
+- [J] defines S(C,z) = #{k∈C: no prime factor < z}; k=1 counts. Discarded (n+2)-fold sums Σ S(A_{p1..p_{n+2}}, p_{n+2})
+  contain N = p1···p_{n+2} exactly (cofactor 1) whenever Σα_i = 1 is reachable in the box.
+- All such points satisfy Σα + α_n = 1 + α_n > 1 ⇒ [J] §7.2 "otherwise the sum is empty" and code process()
+  (`sum_al_no_last + 2*al[n-1] > 1+EPS → return 0`) and discard_box (`uu<1 → 0`) drop them with ZERO loss.
+- Identity test (a1,a2)=(0.40,0.30), θ=θ3=0.07: LHS ω(y/a2)/a2 = 3.3333; RHS without singular = −0.632; with = 3.3333.
+  Singular 4-fold mass 3.97 > the level-2 mass 3.33 itself ⇒ n=2→4 decomposition can look profitable only because this is ignored.
+- Correct singular density (units h/log x): ∫ dα1..dα_{n-1} / (α1···α_{n-1}·α_n), α_n = 1−Σ_{i<n}α_i, α_n∈[z_{p_{n-1}}, p_{n-1}).
+  It is NOT a loss if F = P1···Pn (no H, no R) admits an (A,B,C) split certified by Prop 6.1/table (asymptotic exists).
+- RESOLUTION for [J]-type n→n+2 decompositions: z_{p_{n+1}} = maxz_b > 0 needs Σ_{i≤n+1}β_i < 3/4 (Lemma 7.1), so the cofactor
+  of p1..p_{n+1} exceeds 1/4; a singular p_{n+2} (= cofactor > 1/4) would violate p_{n+2} < p_{n+1} < ... (sum would exceed 3/4).
+  Verified: rig7_sing (SING=1) gives identical LOSS and sing=0 for [J] rules at r=0.07. So [J]'s text is imprecise but its
+  procedure is safe. MUST re-check for role-reversal boxes (they are built differently).
+
+## UPDATE (session 2)
+- FINDING S RETRACTED as a bug: every sum S(A_{p1..pn},p_n) may be restricted to its non-empty region
+  (p1..pn*p_n <= x, a cross condition removable as in [J] Lemma 4.14 / short-interval decomposition) BEFORE the next
+  Buchstab step. With that restriction the next-next-level singular (cofactor=1) terms cannot occur, and the code's
+  continuous loss over the unrestricted box is an upper bound of the restricted loss. Same argument covers 3D RR's
+  6-fold (p5 loop skips p4+2p5>alpha_I) and 4D RR (p5+p6<alpha_I automatically). The unrestricted identity test
+  (work/singular_check.py) needed singular terms only because it decomposed over the empty region.
+- 3D role reversal (exp_rr3d_n6): mathematically valid in my analysis (u3<2 => cofactor prime since s3_l>EPS excludes 1;
+  reversed sum = sum_rest S(A_rest, sqrt(x/rest)); -S(A_rest,z_rev) asymptotic by Lemma 7.1 (maxz_b on rest upper bounds);
+  +sum_p4 S(A_rest p4, p4) discarded or decomposed). Cross conditions on p_I become product conditions on the sifted
+  variable's pieces -> removable by Perron twist (all k-pieces twisted by same w; zeta pieces become shifted partial
+  sums). Loss formula meas_p3*beta_I*int omega(u4)/p4^2 checked. [J] never uses role reversal (Remark 7.6 'new ideas').
+- Zeta table: Watt bound in 1/2-normalisation is T^{1+e}(1+M^2 T^{-1/2}) (the alternative T+T^{1/2}M would beat the
+  twisted 4th moment barrier T^{1/4}) -> code form correct. BCR main term << T^{1+e} for |a_m|<=1 checked.
+  Bourgain cut a0(s0-1/2)<=13/168 OK. Lemma 5.8 (sigma<=4/5) applies to zeta pieces too ([J] text).
+  DI: NO_DI table byte-identical at r=0.054 N=1000 => irrelevant. NO_WATT_BCR: 216029 -> 214855 cells.
+- RESULTS (rr3d_mt = exp_rr3d_n6 with N threads, identical output):
+  r=0.057 HC200 KD1 ADAPT-1: 0.807887 [n2=0.551 n4=0.252 n6=0.0044]  (paper: 0.857773, settings unknown)
+  r=0.057 same but ZC=0 (no zeta table): 0.908066
+  r=0.054 all: 0.965784 [n2=0.674 n4=0.286 n6=0.006]   <-- below 0.055 with loss < 1
+  r=0.050 all: 1.123796
+- BUG M (confirmed, soundness): exact_ordered_meas (all three sieve programs, ORD=1 default) uses sum_{t>=c} L^t/t!
+  for the last variable sharing an elementary interval with c-1 others; correct is sum_{t>=c} C(t-1,c-1) L^t/t!
+  (= int_0^L e^s s^{c-1}/(c-1)! ds). Underestimates measure by 0.15%..5% in tests (work/meas_test2.py, nested quad).
+  Fixed in src/rr3d_mt.cpp (binary rr3d_fix). Effect: r=0.057 0.807887->0.807319, r=0.054 0.965784->0.965206
+  (decreases because strategy choices change; all values now true upper bounds).
