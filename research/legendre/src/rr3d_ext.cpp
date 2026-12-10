@@ -122,6 +122,8 @@ double HR1 = 1.0 / 1000.0;
 double HC = 1.0 / 200.0;
 int ADAPT_DEPTH = -3;
 double HC_DEC = 0.0;
+// Heath-Brown piece-length grid (env HB_STEP, JSTEP). A finer grid only shrinks the intervals each check sees.
+double G_HB_STEP = 0.005, G_JSTEP = 0.01;
 int P3_ADAPT_MAX = 4;
 int N4_ADAPT_MAX = 3;
 int USE_ROLE_REV = 1;
@@ -348,7 +350,7 @@ bool hb_zeta_case_single(const double* al, const double* be, int n, int idx) {
         sum_other_al += al[i];
         m++;
     }
-    const double HB_STEP = 0.005;
+    const double HB_STEP = G_HB_STEP;
     int nsteps = std::max(1, (int)std::ceil((be[idx] - 0.25) / HB_STEP));
     double st = (be[idx] - 0.25) / nsteps;
     int lim = 1 << m;
@@ -393,7 +395,7 @@ bool hb_single_factor(const double* al, const double* be, int n, int idx, double
     if (al[idx] <= 0.25 + EPS) return false;
     if (!hb_zeta_case_single(al, be, n, idx)) return false;
 
-    const double HB_STEP = 0.005;
+    const double HB_STEP = G_HB_STEP;
     double q1_min = 0.5 * al[idx];
     double q1_max = std::min(be[idx], std::max(0.25, (2.0 / 3.0) * be[idx]));
     int nsteps = std::max(1, (int)std::ceil((q1_max - q1_min) / HB_STEP));
@@ -426,7 +428,7 @@ bool hb_single_factor(const double* al, const double* be, int n, int idx, double
 
 bool hb_joint_factor(const double* al, const double* be, int n, double r1_max) {
     if (n < 2 || al[0] <= 0.25 + EPS || al[1] <= 0.25 + EPS) return false;
-    const double JSTEP = 0.01;
+    const double JSTEP = G_JSTEP;
     double q1_min = 0.5 * al[0], q1_max = std::min(be[0], std::max(0.25, (2.0 / 3.0) * be[0]));
     double q2_min = 0.5 * al[1], q2_max = std::min(be[1], std::max(0.25, (2.0 / 3.0) * be[1]));
     int n1 = std::max(1, (int)std::ceil((q1_max - q1_min) / JSTEP));
@@ -1293,6 +1295,8 @@ int main(int argc, char** argv) {
     if (const char* e = std::getenv("ZSEARCH")) ZSEARCH = std::atoi(e);
     if (const char* e = std::getenv("R1NT")) R1NT = std::atoi(e);
     if (const char* e = std::getenv("RRZS")) RRZS = std::atoi(e);
+    if (const char* e = std::getenv("HB_STEP")) G_HB_STEP = std::atof(e);
+    if (const char* e = std::getenv("JSTEP")) G_JSTEP = std::atof(e);
     if (const char* e = std::getenv("ZS_MIN")) ZS_MIN = std::atof(e);
     if (const char* e = std::getenv("ZS_ITERS")) ZS_ITERS = std::atoi(e);
     if (const char* e = std::getenv("NTHREADS")) NTHREADS = std::max(1, std::min(64, std::atoi(e)));
@@ -1334,6 +1338,7 @@ int main(int argc, char** argv) {
               << " ADAPT=" << ADAPT_DEPTH << " P3A=" << P3_ADAPT_MAX
               << " N4A=" << N4_ADAPT_MAX << " RR=" << USE_ROLE_REV
               << " ZS=" << ZSEARCH << " R1NT=" << R1NT << " RRZS=" << RRZS
+              << " HBS=" << G_HB_STEP << " JS=" << G_JSTEP
               << " LOSS=" << total_loss << " [n2=" << nsum[2]
               << " n4=" << nsum[4]
               << " n6=" << nsum[6]

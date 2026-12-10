@@ -112,3 +112,10 @@
   for that same number, so on a sigma-leaf it suffices that some candidate meets t1(X) and some (possibly other)
   candidate meets t2(X). Pointwise this equals the original same-candidate test (min_c U_c <= min(t1,t2)); the gain
   is only at leaf granularity, like a deeper recursion. TG_DEPTH=9 TG_SPLIT58=1 at r=0.051: 33206 -> 33915 cells.
+- RESULT: r=0.050 ADAPT=-3, all improvements, depth-9 GM table: LOSS=1.011968 (fails by 1.2%).
+- HB grid (env HB_STEP default 0.005, JSTEP default 0.01): each check is a conjunction over sub-intervals of the
+  Heath-Brown piece lengths, and every sub-check is monotone under shrinking intervals, so a finer grid is sound and
+  can only certify more. Defaults reproduce the previous binary exactly (r=0.057, 1/HC=50: 1.191108 both);
+  HB_STEP=0.002 JSTEP=0.005 gives 1.182820 there.
+- Zeta table generator: TG_DEPTH/TG_SPLIT58 added (X restricted to the non-zeta factors 1,2 as before);
+  defaults reproduce z0.050_1000.bin byte for byte.
