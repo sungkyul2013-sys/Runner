@@ -341,12 +341,37 @@ bool cand_passes_box(const Cand& c, double r,
     return false;
 }
 
+int TG_DEPTH = 7; int TG_SPLIT58 = 0;
+// (5.8) bounds the single number |T_sigma|; a candidate meeting t1(X) and a (possibly different) candidate
+// meeting t2(X) together suffice. X ranges over the non-zeta factors 1,2 as in cand_passes_box.
+bool cand_meets(const Cand& c, int tt, int X, double r, const double al[3], const double au[3],
+                const double sl[3], const double su[3]) {
+    if (c.prop12_mask != 0) {
+        for (int k = 0; k < 3; ++k) if ((c.prop12_mask & (1 << k)) && sl[k] < 0.7 - 1e-15) return false;
+    }
+    double tol = (tt == 1) ? T1TOL : T2TOL;
+    for (const auto& f : c.terms) if (maxdiff(f, tt, X, r, al, au, sl, su) > tol) return false;
+    return true;
+}
+bool leaf_split_ok(const std::vector<Cand>& cands, double r, const double al[3], const double au[3],
+                   const double sl[3], const double su[3]) {
+    for (int X = 1; X <= 2; ++X) {
+        bool m1 = false, m2 = false;
+        for (const auto& c : cands) {
+            if (!m1 && cand_meets(c, 1, X, r, al, au, sl, su)) m1 = true;
+            if (!m2 && cand_meets(c, 2, X, r, al, au, sl, su)) m2 = true;
+            if (m1 && m2) return true;
+        }
+    }
+    return false;
+}
 bool rec(const std::vector<Cand>& cands, double r,
          const double al[3], const double au[3],
          const double sl[3], const double su[3], int depth) {
     if (al[0] * (sl[0] - 0.5) > ZETA_MU_HALF_LIMIT + 1e-9) return true;
     for (const auto& c : cands) if (cand_passes_box(c, r, al, au, sl, su)) return true;
-    if (depth >= 7) return false;
+    if (TG_SPLIT58 && leaf_split_ok(cands, r, al, au, sl, su)) return true;
+    if (depth >= TG_DEPTH) return false;
     double sm[3];
     for (int k = 0; k < 3; ++k) sm[k] = 0.5 * (sl[k] + su[k]);
     for (int oct = 0; oct < 8; ++oct) {
@@ -370,6 +395,7 @@ bool check_with_cands(const std::vector<Cand>& cands, double r, const double al[
             if (am[0] * (pt[0] - 0.5) > ZETA_MU_HALF_LIMIT + 1e-9) continue;
             bool ok = false;
             for (const auto& c : cands) if (cand_passes_box(c, r, am, am, pt, pt)) { ok = true; break; }
+            if (!ok && TG_SPLIT58 && leaf_split_ok(cands, r, am, am, pt, pt)) ok = true;
             if (!ok) return false;
         }
     double sl[3] = {0.0, 0.0, 0.0}, su[3] = {0.8, 0.8, 0.8};
@@ -378,6 +404,8 @@ bool check_with_cands(const std::vector<Cand>& cands, double r, const double al[
 
 int main(int argc, char** argv) {
     double r = std::atof(argv[1]);
+    if (const char* e = std::getenv("TG_DEPTH")) TG_DEPTH = std::atoi(e);
+    if (const char* e = std::getenv("TG_SPLIT58")) TG_SPLIT58 = std::atoi(e);
     int N = std::atoi(argv[2]);
     int nthreads = std::atoi(argv[3]);
     const char* outpath = argv[4];
