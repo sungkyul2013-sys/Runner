@@ -126,6 +126,24 @@ int P3_ADAPT_MAX = 4;
 int N4_ADAPT_MAX = 3;
 int USE_ROLE_REV = 1;
 
+// R1NT (audit addition): a group that contains the sieve piece R_1 is a Dirichlet polynomial
+// >= z_1 (R_1 runs over primes in [z_1, z)), which is all Prop 6.1(i)/(ii) ask of a factor
+// ('A, B, C >= z_1'); its length exponent may therefore be ~0.  Flags ntA/ntB/ntC mark such groups.
+int R1NT = 0;
+inline bool p75_nt(double Al, double Au, double Bl, double Bu, double Cl, double Cu,
+                   bool ntA, bool ntB, bool ntC) {
+    if ((!ntA && Al < EPS) || (!ntB && Bl < EPS) || (!ntC && Cl < EPS)) return false;
+    if (MODE == 3) return true;
+    double half_m_r = 0.5 - R_PARAM;
+    double half_p_r = 0.5 + R_PARAM;
+    double eight_r = 8.0 * R_PARAM;
+    if (Bu > half_m_r - EPS && Al <= half_m_r + EPS) return false;
+    if (Bl < half_m_r + EPS) {
+        if (Au + 0.6 * Cu >= half_p_r - EPS) return false;
+        if (Au >= eight_r + std::min(0.0, 1.0 - 8.0 * Cu) - EPS) return false;
+    }
+    return true;
+}
 inline bool p75(double Al, double Au, double Bl, double Bu, double Cl, double Cu) {
     if (Al < EPS || Bl < EPS || Cl < EPS) return false;
     if (MODE == 3) return true;
@@ -140,7 +158,7 @@ inline bool p75(double Al, double Au, double Bl, double Bu, double Cl, double Cu
     return true;
 }
 
-inline bool pred(double Al, double Au, double Bl, double Bu, double Cl, double Cu) {
+bool pred(double Al, double Au, double Bl, double Bu, double Cl, double Cu) {
     double L[3] = {Al, Bl, Cl};
     double U[3] = {Au, Bu, Cu};
     static const int perm[6][3] = {{0,1,2},{0,2,1},{1,0,2},{1,2,0},{2,0,1},{2,1,0}};
@@ -192,6 +210,43 @@ inline double maxz_b(const double* beta, int n) {
     return (z > 0.0) ? z : -1.0;
 }
 
+bool pred(double Al, double Au, double Bl, double Bu, double Cl, double Cu);
+// Same as pred() but with per-group 'contains R_1' flags for the [J] (7.5) test.
+inline bool pred_nt(double Al, double Au, double Bl, double Bu, double Cl, double Cu,
+                    bool ntA, bool ntB, bool ntC) {
+    double L[3] = {Al, Bl, Cl};
+    double U[3] = {Au, Bu, Cu};
+    bool F[3] = {ntA, ntB, ntC};
+    static const int perm[6][3] = {{0,1,2},{0,2,1},{1,0,2},{1,2,0},{2,0,1},{2,1,0}};
+    for (int p = 0; p < 6; ++p) {
+        int a = perm[p][0], b = perm[p][1], c = perm[p][2];
+        if (p75_nt(L[a], U[a], L[b], U[b], L[c], U[c], F[a], F[b], F[c])) return true;
+    }
+    if (MODE >= 1 && TAB_N > 0) {
+        if (tab_ok(Al, Au, Bl, Bu, Cl, Cu)) return true;
+    }
+    return false;
+}
+// ntidx: index of the item that is the sieve piece R_1 (>= z_1), or -1.
+bool any_abc_arr_nt(const double* fl, const double* fu, int k, int ntidx) {
+    int p3 = 1;
+    for (int i = 1; i < k; ++i) p3 *= 3;
+    for (int code = 0; code < p3; ++code) {
+        int tmp = code;
+        double Al = fl[0], Au = fu[0], Bl = 0, Bu = 0, Cl = 0, Cu = 0;
+        int cntB = 0, cntC = 0;
+        bool ntA = (ntidx == 0), ntB = false, ntC = false;
+        for (int i = 1; i < k; ++i) {
+            int g = tmp % 3; tmp /= 3;
+            if (g == 0) { Al += fl[i]; Au += fu[i]; if (i == ntidx) ntA = true; }
+            else if (g == 1) { Bl += fl[i]; Bu += fu[i]; cntB++; if (i == ntidx) ntB = true; }
+            else { Cl += fl[i]; Cu += fu[i]; cntC++; if (i == ntidx) ntC = true; }
+        }
+        if (cntB == 0 || cntC == 0) continue;
+        if (pred_nt(Al, Au, Bl, Bu, Cl, Cu, ntA, ntB, ntC)) return true;
+    }
+    return false;
+}
 bool any_abc_arr(const double* fl, const double* fu, int k) {
     int p3 = 1;
     for (int i = 1; i < k; ++i) p3 *= 3;
@@ -220,13 +275,13 @@ bool careful_rec(const double* al, const double* be, int n,
     for (int i = 0; i < n; ++i) { fl[i] = al[i]; fu[i] = be[i]; }
     fl[n] = rl; fu[n] = ru;
     fl[n + 1] = ql; fu[n + 1] = qu;
-    if (any_abc_arr(fl, fu, n + 2)) return true;
+    if (R1NT ? any_abc_arr_nt(fl, fu, n + 2, n) : any_abc_arr(fl, fu, n + 2)) return true;
     if (ru - rl < HR1) return false;
     double rm = 0.5 * (rl + ru);
     fl[n] = rm; fu[n] = rm;
     fl[n + 1] = std::max(0.0, 1.0 - sum_be - rm);
     fu[n + 1] = 1.0 - sum_al - rm;
-    if (fu[n + 1] >= 0.0 && !any_abc_arr(fl, fu, n + 2)) return false;
+    if (fu[n + 1] >= 0.0 && !(R1NT ? any_abc_arr_nt(fl, fu, n + 2, n) : any_abc_arr(fl, fu, n + 2))) return false;
     return careful_rec(al, be, n, sum_al, sum_be, rl, rm) &&
            careful_rec(al, be, n, sum_al, sum_be, rm, ru);
 }
@@ -659,6 +714,7 @@ struct P3Slice { double l, u, z; };
 // direct machinery used for S(A_{p1..pn}, p_n) ([J] Sec. 7.2 with R_i <= z instead of
 // R_i <= p_n; check is monotone in z).  Returns -1 if even ZS_MIN fails.
 int ZSEARCH = 0; double ZS_MIN = 0.004; int ZS_ITERS = 8;
+int RRZS = 0;
 double zsearch(const double* al, const double* be, int n, bool ordered, double zmax) {
     auto cert = [&](double z) -> bool {
         return ordered ? direct_hb_with_rmax(al, be, n, z) : direct_hb_unordered(al, be, n, z);
@@ -699,7 +755,8 @@ bool collect_p3_slices_rr3(const double* al, const double* be, int n,
         return true;
     }
     if (ZSEARCH) {
-        double zz = zsearch(al3, be3, n + 1, ordered, p3_u);
+        // z' must not exceed p3 anywhere in the slice (Buchstab needs z' <= p3), so cap at p3_l.
+        double zz = zsearch(al3, be3, n + 1, ordered, p3_l);
         if (zz > 0.0 && zz < p3_u) {
             slices.push_back({p3_l, p3_u, zz});
             return true;
@@ -746,7 +803,8 @@ bool collect_p3_slices(const double* al, const double* be, int n,
         return true;
     }
     if (ZSEARCH) {
-        double zz = zsearch(al3, be3, n + 1, ordered, p3_u);
+        // z' must not exceed p3 anywhere in the slice (Buchstab needs z' <= p3), so cap at p3_l.
+        double zz = zsearch(al3, be3, n + 1, ordered, p3_l);
         if (zz > 0.0 && zz < p3_u) {
             slices.push_back({p3_l, p3_u, zz});
             return true;
@@ -780,6 +838,7 @@ double rr3_p4_rec(const double* ral, const double* rbe, double p4_l, double p4_u
 
         // Try 2-step Buchstab (p5, p6) on B_{p4}
         double z4 = maxz_b(be4, 4);
+        if (!(z4 > 0.0 && z4 < p4_u) && RRZS) z4 = zsearch(al4, be4, 4, false, p4_l);  // z4 <= p4_l
         if (z4 > 0.0 && z4 < p4_u) {
             int steps5 = std::max(1, (int)std::ceil((p4_u - z4) / h_dec));
             double step5 = (p4_u - z4) / steps5;
@@ -859,6 +918,9 @@ bool role_reversal_3d(const double* al3, const double* be3, double& out_loss, do
         ral[2] = s3_l; rbe[2] = s3_u;
 
         double z_rev = maxz_b(rbe, 3);
+        // RRZS: direct certification of S(A_rest, z') (any z' <= x^{be_I/2} is valid here, since the
+        // upper sieve level of the reversed variable is fixed at x^{be_I/2}).
+        if (z_rev <= 0.0 && RRZS) z_rev = zsearch(ral, rbe, 3, false, 0.5 * be3[I]);
         if (z_rev <= 0.0) continue;
 
         double p4_hi = 0.5 * be3[I];
@@ -1021,7 +1083,8 @@ double process(const double* al_in, const double* be_in, int n, int tid, int n4_
     for (int k = 0; k < 10; ++k) saved[k] = loss_by_n_thread[tid][k];
 
     double z = maxz_b(be, n);
-    if (ZSEARCH && !(z > 0.0 && z < be[n - 1])) z = zsearch(al, be, n, true, be[n - 1]);
+    // cap at al[n-1]: S(A_d, p_n) = S(A_d, z) - sum_{z<=p<p_n} needs z <= p_n for every p_n in the box.
+    if (ZSEARCH && !(z > 0.0 && z < be[n - 1])) z = zsearch(al, be, n, true, al[n - 1]);
     double loss_res = loss_disc;
     bool did_dec = false;
     bool diag_ok_all = false; double diag_loss_dec = -1.0;
@@ -1228,6 +1291,8 @@ int main(int argc, char** argv) {
     double thread_loss[64] = {0.0};
     if (std::getenv("DIAG")) DIAG_ON = 1;
     if (const char* e = std::getenv("ZSEARCH")) ZSEARCH = std::atoi(e);
+    if (const char* e = std::getenv("R1NT")) R1NT = std::atoi(e);
+    if (const char* e = std::getenv("RRZS")) RRZS = std::atoi(e);
     if (const char* e = std::getenv("ZS_MIN")) ZS_MIN = std::atof(e);
     if (const char* e = std::getenv("ZS_ITERS")) ZS_ITERS = std::atoi(e);
     if (const char* e = std::getenv("NTHREADS")) NTHREADS = std::max(1, std::min(64, std::atoi(e)));
@@ -1268,6 +1333,7 @@ int main(int argc, char** argv) {
               << " MAXN=" << MAXN << " 1/HC=" << (int)std::round(1.0/HC) << " KD=" << KD
               << " ADAPT=" << ADAPT_DEPTH << " P3A=" << P3_ADAPT_MAX
               << " N4A=" << N4_ADAPT_MAX << " RR=" << USE_ROLE_REV
+              << " ZS=" << ZSEARCH << " R1NT=" << R1NT << " RRZS=" << RRZS
               << " LOSS=" << total_loss << " [n2=" << nsum[2]
               << " n4=" << nsum[4]
               << " n6=" << nsum[6]

@@ -65,3 +65,42 @@
   (= int_0^L e^s s^{c-1}/(c-1)! ds). Underestimates measure by 0.15%..5% in tests (work/meas_test2.py, nested quad).
   Fixed in src/rr3d_mt.cpp (binary rr3d_fix). Effect: r=0.057 0.807887->0.807319, r=0.054 0.965784->0.965206
   (decreases because strategy choices change; all values now true upper bounds).
+- RR cross conditions, more careful: conditions on the reversed variable k=p_I (k in [P,P'], ordering with neighbours)
+  are equivalent, via n=rest*k in A(m) (n=mH'(1+O(delta))), to m-dependent product conditions on rest (O(1) variables).
+  Handle by splitting the m-range into (log x)^C ranges of relative width eta: within a range the coefficients are
+  m-independent (Claim 5.1 per range, lengths unchanged => same certification), and the eta-boundary layer is a sieve
+  sum of identical lengths restricted to a thin product range of rest => same asymptotic => contributes O(eta)*main.
+  Exceptional sets add up to O(R x^{o(1)}). A written proof must spell this out; [J] does not use RR.
+- ZSEARCH (direct certification of S(A_{p..},z') for z' in (0,p_n)) is valid ([J] 7.2 analysis only uses R_i <= z),
+  but gave identical LOSS at r=0.053: failing top-end slices fail in the zeta-factor case (cofactor H~0.35 is a zeta
+  sum; Prop 6.1(iii) needs B<1/2, C<1/4+r; e.g. p2+p3=0.305 > 0.303), which does not depend on z'. RR does not help
+  there either (p1 ~ q ~ 0.35 symmetric). Box resolution matters: ADAPT=-3 at r=0.053 -> 0.959877 (vs 1.000345).
+
+## UPDATE (session 3)
+- RESULT: r=0.052 ADAPT=-3 (rr3d_fix, N=1000, 1/HC=200, KD=1): LOSS=0.999345 [n2=0.668 n4=0.322 n6=0.0096] (631 s, 3 thr).
+  r=0.051 ADAPT=-3: 1.029704. So with the measure-fixed paper code the threshold is r ~ 0.0520.
+- ADAPT soundness: process_n2_adaptive (ADAPT<0) replaces a box that had n2 loss by the sum over its 4 sub-boxes
+  (exact partition, each child an independent upper bound); n4 adaptivity likewise (2 widest dims). Sound.
+- CORRECTION to the session-2 note on ZSEARCH: re-running work/why.cpp on the failing slice
+  (p1 .3455-.3480, p2 .1505-.1530, p3 .1518-.1521, r=0.053) shows the ZETA case is certified (zeta table,
+  both H-steps), and the slice fails in the ZETA-FREE case: crude (P1,P2,P3,Q) and careful both fail.
+- FINDING R1 (over-conservative, not unsound): p75() starts with `if (Al<EPS||Bl<EPS||Cl<EPS) return false`.
+  In careful_rec the R_1 interval is bisected from [0, rmax]; the lowest piece always has rl=0, so a group made of
+  R_1 alone is never accepted there. But R_1 is a prime polynomial over [z_1, z) (z_1 = exp(log x/(loglog x)^5),
+  [J] sieves out p<z_1 at the start), and Prop 6.1(i)/(ii) only require A,B,C >= z_1 (the saving C^{2-2sigma_C}
+  >= z_1^{2(log x)^{-4/5}} beats S^eps). [J] 7.2 says the careful strategy exists precisely to have "the short
+  polynomial R_1 at our disposal". careful_rec is only called when sum_be < 3/4 (zeta-free => k>=1, R_1 exists).
+  Fix (env R1NT=1, src/rr3d_ext.cpp): any_abc_arr_nt/pred_nt/p75_nt skip the EPS test for the group containing
+  R_1 only (HB pieces q2 with lower bound 0 keep the test; the table path tab_ok is unchanged).
+  Effect on the failing slice: careful(R1<=0.05)=1 with R1NT=1 (0 without), so ZSEARCH now finds z'~0.05
+  (grouping (P1P2, P3Q, R1) ~ (0.50, 0.50, 0+) is Prop 6.1(i) with A,B >= x^{1/2-r}).
+- BUG Z (my own ZSEARCH, session 2): zsearch() bisected z' up to p3_u (slices) / be[n-1] (process). The identity
+  S(A_d,p) = S(A_d,z') - sum_{z'<=q<p} S(A_dq,q) needs z' <= p for every p in the box; for p < z' the true value is
+  S(A_d,z') + sum_{p<=q<z'} S(...) >= S(A_d,z'), i.e. the code's upper bound for a negative-sign term would be too
+  small (unsound). Harmless so far (ZSEARCH alone changed nothing), but with R1NT it fires. FIXED: cap at p3_l /
+  al[n-1] / p4_l. The paper's own maxz_b levels are safe: maxz_b is monotone (adding a variable can only shrink it),
+  so z3 = maxz_b(b1,b2,p3u) <= maxz_b(b1,b2) <= r-eps <= p2 and z3 <= p3_l for every decomposed slice.
+  The run r1nt_053_a1 = 0.964542 used the flawed search and is discarded (kept as runs/..._FLAWED_zcap.txt).
+- RRZS (env, new): in role_reversal_3d, if maxz_b(rest) fails, use zsearch on the reversed configuration
+  (z' up to x^{be_I/2} is valid because the reversed variable's upper sieve level is fixed there; S(A_rest, z')
+  certified directly as in [J] 7.2 with R_i <= z'); in rr3_p4_rec the level z4 is capped at p4_l.
