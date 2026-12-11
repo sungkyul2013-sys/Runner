@@ -1,0 +1,19 @@
+r = 0.048, medium settings, every improvement, N = 2000 tables (2026-12-11)
+
+Binary: sieve built from src/rr3d_ext.cpp at commit 86e122a (source md5 90ce2e408afde2c75b6af28a596db619,
+binary md5 513b6eda29dcc46f8dc1893da71adba0), g++ -O2 -march=native -ffp-contract=off -pthread.
+Tables (generators built from commit dee8096: src/tablegen_flags.cpp md5 dd9658a5..., original/zeta_tablegen_v2_opt.cpp md5 a64acdab...):
+        GM  t048_2000.bin  = tablegen_flags 0.048 2 2000 4 (env TG_DEPTH=9 TG_SPLIT58=1), md5 b6b493bdd713d9081c7dcdb4e611dcf6
+        zeta z048_2000.bin = zeta_tablegen_v2_opt 0.048 2000 4, md5 71342959de242fcc0f6218cc72439d92
+Command:
+  NTHREADS=4 ZSEARCH=1 R1NT=1 RRZS=1 RR4CHK=1 RR3C=1 RR3C3=1 ZRAISE=1 PCD=1 TAB3=1 BREAKDOWN=1 RRH=0.005 RRD=6 \
+  RRMEAS=2 DISCK=3 TASKLOG=m048_all.log ./sieve 0.048 2 1 200 1 t048_2000.bin 6 1 1 1 z048_2000.bin -2 200 3 2
+Output:
+  r=0.048 medium all (N=2000): LOSS=0.926886 [n2=0.248097 n4=0.663775 n6=0.015014 n8=0.000000] {inside n4: rr3=0.421603 of which rr3c=0.018050; 4D-RR composite=0.005307} (1974.26s) (1974s)
+Per-box log (idx al0 be0 al1 be1 loss n2 n4 n6 n8 seconds): r048_medium_all_perbox.log.gz (3336 boxes).
+
+Per-box minimum with the coarse run (N = 1000 tables, ADAPT=0 P3A=2 N4A=0, RR3C ZRAISE RR4CHK RRH=0.005 RRD=6
+RRMEAS=2 DISCK=3; total 1.076329):
+  boxes 3336  combined LOSS=0.9268241395  [n2=0.248097 n4=0.663714 n6=0.015014 n8=0.000000]  chosen from: {0: 3292, 1: 44}
+Each box's loss is an independent upper bound for the same level-2 box (same r, 1/HC = 200, KD = 1), so the
+per-box minimum is a valid total.
