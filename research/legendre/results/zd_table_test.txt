@@ -1,0 +1,22 @@
+Zero-density candidate for prime-structured factors (src/tablegen_zd.cpp), r = 0.046, kit 2, N = 300, depth 7, 2 threads.
+ZD_MASK=7 assumes all three factors are prime-structured (most favourable case; not valid in general).
+ZD_SCALE / ZD_SING / ZD_SGM are test knobs that weaken nothing but strengthen Z artificially: NOT valid bounds.
+
+tablegen_flags (no ZD)                      certified=1924 extra=26
+tablegen_zd ZD_MASK=0 (default)             certified=1924 extra=26   (output byte-identical to tablegen_flags)
+tablegen_zd ZD_MASK=7                       certified=1924 extra=26
+tablegen_zd ZD_MASK=7 ZD_TTY=1              certified=1936 extra=26
+ZD_MASK=7 ZD_SCALE=0.99                     certified=1930
+ZD_MASK=7 ZD_SCALE=0.97                     certified=2024
+ZD_MASK=7 ZD_SCALE=0.95                     certified=2279
+ZD_MASK=7 ZD_SCALE=0.93                     certified=3361
+ZD_MASK=7 ZD_SCALE=0.90                     certified=7333
+ZD_MASK=7 ZD_SCALE=0.80                     certified=45150 (whole simplex)
+ZD_MASK=7 ZD_SCALE=0.00                     certified=45150
+ZD_MASK=7 ZD_SING=0.93 (sigma<=0.7 only)    certified=1950
+ZD_MASK=7 ZD_SGM=0.93  (sigma>=0.7 only)    certified=2229
+ZD_MASK=7 ZD_SING=0.90                      certified=1950
+ZD_MASK=7 ZD_SGM=0.90                       certified=2664
+
+ADMIN=1 (keep min of whole box and sub-box sum): r = 0.048, medium settings (-2 200 3 2), N = 2000 tables, all switches,
+120 random boxes (TASKLIST): LOSS 0.0296937422 with the previous binary, with ADMIN=0 and with ADMIN=1.
