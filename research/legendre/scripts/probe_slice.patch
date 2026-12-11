@@ -1,0 +1,37 @@
+--- /home/user/Runner/research/legendre/src/rr3d_ext.cpp	2026-12-11 08:22:18.728767126 +0000
++++ /tmp/claude-0/s/085044399474/scratchpad/probe/probe.cpp	2026-12-11 12:49:45.936620328 +0000
+@@ -2117,6 +2117,34 @@
+     const char* tasklog_path = std::getenv("TASKLOG");
+     std::vector<std::vector<std::array<double, 11>>> task_rec(NTHREADS);
+ 
++    if (const char* pe = std::getenv("PROBE")) {
++        // PROBE="a1 b1 a2 b2 a3 b3": run the slice treatments on one level-3 slice with an unlimited budget.
++        double al3[3], be3[3];
++        sscanf(pe, "%lf %lf %lf %lf %lf %lf", &al3[0], &be3[0], &al3[1], &be3[1], &al3[2], &be3[2]);
++        double s3l = 1.0 - be3[0] - be3[1] - be3[2], s3u = 1.0 - al3[0] - al3[1] - al3[2];
++        printf("slice p=[%.5f,%.5f] [%.5f,%.5f] [%.5f,%.5f]  s3=[%.5f,%.5f] u3=[%.3f,%.3f]\n", al3[0], be3[0], al3[1], be3[1],
++               al3[2], be3[2], s3l, s3u, s3l / be3[2], s3u / al3[2]);
++        printf("direct=%d  pcd=%d  maxz_b=%.5f  zsearch=%.5f\n", (int)direct_hb_with_rmax(al3, be3, 3, be3[2]),
++               (int)(PCD ? pcd_cert(al3, be3, 3, al3[2]) : 0), maxz_b(be3, 3), ZSEARCH ? zsearch(al3, be3, 3, true, al3[2]) : -9.0);
++        printf("meas3=%.6e\n", exact_ordered_meas(al3, be3, 3));
++        for (int I = 0; I < 3; ++I) {
++            double ral[3], rbe[3]; int m = 0;
++            for (int j = 0; j < 3; ++j) if (j != I) { ral[m] = al3[j]; rbe[m] = be3[j]; m++; }
++            ral[2] = s3l; rbe[2] = s3u;
++            double zb = maxz_b(rbe, 3);
++            double zs = zsearch(ral, rbe, 3, false, 0.5 * be3[I]);
++            double zr = (std::max(zb, zs) > 0) ? zraise(ral, rbe, 3, false, std::max(zb, zs), 0.5 * be3[I]) : -1;
++            printf("  reverse I=%d (2al>be: %d)  rho_be=(%.4f,%.4f,%.4f)  maxz_b=%.5f zsearch=%.5f zraise=%.5f  p4_hi=%.5f\n",
++                   I, (int)(2 * al3[I] > be3[I]), rbe[0], rbe[1], rbe[2], zb, zs, zr, 0.5 * be3[I]);
++        }
++        double lp = -1, lc = -1;
++        bool okp = role_reversal_3d(al3, be3, lp, 1e9, true);
++        bool okc = role_reversal_3d_comp(al3, be3, lc, 1e9);
++        printf("RR prime part: ok=%d loss=%.6e   RR composite part: ok=%d loss=%.6e\n", (int)okp, lp, (int)okc, lc);
++        double lfull = -1; bool okf = role_reversal_3d(al3, be3, lfull, 1e9, false);
++        printf("RR3 (u3<2 only): ok=%d loss=%.6e\n", (int)okf, lfull);
++        return 0;
++    }
+     auto worker = [&](int tid) {
+         double loc = 0.0;
+         while (true) {
