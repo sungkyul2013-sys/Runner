@@ -767,6 +767,8 @@ double loss_by_n_thread[64][10];
 #include <array>
 std::vector<std::array<double,10>> diag_rec[64];
 thread_local double tl_fp3l=0, tl_fp3u=0, tl_fu3=0; thread_local int tl_fkind=0;
+thread_local double tl_rr3c_acc = 0.0;   // BREAKDOWN bookkeeping only (composite part of RR3C losses)
+int BREAKDOWN = 0;
 int DIAG_ON = 0;
 int NTHREADS = 4;
 
@@ -809,6 +811,12 @@ double zsearch(const double* al, const double* be, int n, bool ordered, double z
 // certified directly.  Every returned value is either z0 or a level where the direct check succeeded, so this is
 // valid whether or not the check is monotone in z (monotonicity only affects how good the result is).
 int ZRAISE = 0;
+// RRH (default 0.02): floor of the Buchstab step inside role reversals; RRD (default 2): bisection depth of the
+// reversed variable's range; RRD5 (default 1): depth of the p5 slices in rr3_p4_rec.  Finer values only refine
+// the same bounds (every piece is an exact partition or a monotone re-check).
+double RRH = 0.02; int RRD = 2; int RRD5 = 1;
+int RR3C2 = 0;  // env RR3C2=1: two-step Buchstab refinement (rr_gen2_rec) in the composite role reversal
+int RRGEN = 0;  // env RRGEN=1: use rr_gen2_rec (m = 3) in place of rr3_p4_rec (consistency test; must agree)
 double zraise(const double* al, const double* be, int n, bool ordered, double z0, double zmax) {
     if (!ZRAISE || z0 <= 0.0 || zmax <= z0 + 1e-6) return z0;
     auto cert = [&](double z) -> bool {
@@ -825,6 +833,9 @@ double zraise(const double* al, const double* be, int n, bool ordered, double z0
 
 struct RR3Slice { double l, u, loss; };
 bool role_reversal_3d(const double* al3, const double* be3, double& out_loss, double max_budget, bool prime_part_only);
+double rr_gen2_rec(const double* ral, const double* rbe, int m, double p4_l, double p4_u,
+                   int depth, int max_depth, double alI, double beI,
+                   double meas, double max_budget, double h_dec);
 bool role_reversal_3d_comp(const double* al3, const double* be3, double& out_loss, double max_budget);
 
 bool collect_p3_slices_rr3(const double* al, const double* be, int n,
@@ -878,6 +889,7 @@ bool collect_p3_slices_rr3(const double* al, const double* be, int n,
                 role_reversal_3d_comp(al3, be3, lc, budget - lp)) {
                 rr3_slices.push_back({p3_l, p3_u, lp + lc});
                 rr3_loss_acc += lp + lc;
+                tl_rr3c_acc += lc;
                 return true;
             }
             if (depth >= max_depth) { tl_fkind = 5; tl_fp3l = p3_l; tl_fp3u = p3_u; tl_fu3 = uu3; return false; }
@@ -970,7 +982,7 @@ double rr3_p4_rec(const double* ral, const double* rbe, double p4_l, double p4_u
                 double p5_l = z4 + s5 * step5;
                 double p5_u = z4 + (s5 + 1) * step5;
                 if (p4_l + 2.0 * p5_l > beI + EPS) continue;
-                if (!collect_p3_slices(al4, be4, 4, p5_l, p5_u, 0, 1, false, p5_u, p5_slices)) {
+                if (!collect_p3_slices(al4, be4, 4, p5_l, p5_u, 0, RRD5, false, p5_u, p5_slices)) {
                     ok5 = false;
                     break;
                 }
@@ -1026,7 +1038,7 @@ bool role_reversal_3d(const double* al3, const double* be3, double& out_loss, do
 
     double meas3 = exact_ordered_meas(al3, be3, 3);
     double meas_p3 = (be3[2] / s3_l) * meas3;
-    double h_dec = std::max(0.02, (HC_DEC > 0.0) ? HC_DEC : HC);
+    double h_dec = std::max(RRH, (HC_DEC > 0.0) ? HC_DEC : HC);
     double best_loss = max_budget;
     bool found = false;
 
@@ -1053,7 +1065,8 @@ bool role_reversal_3d(const double* al3, const double* be3, double& out_loss, do
             return true;
         }
 
-        double loss_rev = rr3_p4_rec(ral, rbe, z_rev, p4_hi, 0, 2, al3[I], be3[I], meas_p3, best_loss, h_dec);
+        double loss_rev = RRGEN ? rr_gen2_rec(ral, rbe, 3, z_rev, p4_hi, 0, RRD, al3[I], be3[I], meas_p3, best_loss, h_dec)
+                                : rr3_p4_rec(ral, rbe, z_rev, p4_hi, 0, RRD, al3[I], be3[I], meas_p3, best_loss, h_dec);
         if (loss_rev < best_loss) {
             best_loss = loss_rev;
             found = true;
@@ -1062,6 +1075,87 @@ bool role_reversal_3d(const double* al3, const double* be3, double& out_loss, do
     }
     if (found) { out_loss = best_loss; return true; }
     return false;
+}
+
+// rr_gen2_rec: rr3_p4_rec for m remaining variables rho (rr3_p4_rec is the case m = 3, kept unchanged for
+// reproducibility).  Reversed variable k in [x^alI, x^beI] (2 alI > beI), Buchstab on k from z' to x^{beI/2}:
+// the pieces p4 of the positive remainder sum_{p4} S(B_{rho p4}, p4) are certified directly, discarded
+// (loss meas*beI*int omega/p4^2), or decomposed twice more (p5: negative sign, certified via collect_p3_slices;
+// p6: positive sign, discarded with loss meas*beI*meas456*omega).  Every option is an exact identity plus
+// dropped nonnegative terms, so the minimum over options is a valid loss.
+double rr_gen2_rec(const double* ral, const double* rbe, int m, double p4_l, double p4_u,
+                   int depth, int max_depth, double alI, double beI,
+                   double meas, double max_budget, double h_dec) {
+    if (p4_u <= p4_l + 1e-15) return 0.0;
+    if (2.0 * p4_l > beI + EPS) return 0.0;
+    double al4[16], be4[16];
+    for (int i = 0; i < m; ++i) { al4[i] = ral[i]; be4[i] = rbe[i]; }
+    al4[m] = p4_l; be4[m] = p4_u;
+    if (direct_hb_unordered(al4, be4, m + 1, p4_u)) return 0.0;
+    if (PCD && pcd_cert(al4, be4, m + 1, p4_l)) return 0.0;
+
+    if (depth >= max_depth || (p4_u - p4_l) <= h_dec) {
+        double ul4 = (alI - p4_u) / p4_u;
+        double uu4 = (beI - p4_l) / p4_l;
+        if (uu4 < 1.0) return 0.0;
+        double loss4 = meas * beI * (1.0 / p4_l - 1.0 / p4_u) * om_sup(ul4, uu4);
+
+        double z4 = maxz_b(be4, m + 1);
+        if (!(z4 > 0.0 && z4 < p4_u) && RRZS) z4 = zsearch(al4, be4, m + 1, false, p4_l);  // z4 <= p4_l
+        if (z4 > 0.0 && z4 < p4_l) z4 = zraise(al4, be4, m + 1, false, z4, p4_l);
+        if (z4 > 0.0 && z4 < p4_u) {
+            int steps5 = std::max(1, (int)std::ceil((p4_u - z4) / h_dec));
+            double step5 = (p4_u - z4) / steps5;
+            std::vector<P3Slice> p5_slices;
+            bool ok5 = true;
+            for (int s5 = steps5 - 1; s5 >= 0; --s5) {
+                double p5_l = z4 + s5 * step5;
+                double p5_u = z4 + (s5 + 1) * step5;
+                if (p4_l + 2.0 * p5_l > beI + EPS) continue;
+                if (!collect_p3_slices(al4, be4, m + 1, p5_l, p5_u, 0, RRD5, false, p5_u, p5_slices)) {
+                    ok5 = false;
+                    break;
+                }
+            }
+            if (ok5) {
+                double loss6 = 0.0;
+                bool ab = false;
+                for (const auto& sl5 : p5_slices) {
+                    double p5_l = sl5.l, p5_u = sl5.u, z5 = sl5.z;
+                    int steps6 = std::max(1, (int)std::ceil((p5_u - z5) / h_dec));
+                    double step6 = (p5_u - z5) / steps6;
+                    for (int s6 = 0; s6 < steps6; ++s6) {
+                        double p6_l = z5 + s6 * step6;
+                        double p6_u = std::min(p5_u, z5 + (s6 + 1) * step6);
+                        if (p6_l >= p5_u) continue;
+                        if (p4_l + p5_l + 2.0 * p6_l > beI + EPS) continue;
+                        double al6[16], be6[16];
+                        for (int i = 0; i <= m; ++i) { al6[i] = al4[i]; be6[i] = be4[i]; }
+                        al6[m + 1] = p5_l; be6[m + 1] = p5_u;
+                        al6[m + 2] = p6_l; be6[m + 2] = p6_u;
+                        if (direct_hb_unordered(al6, be6, m + 3, p6_u)) continue;
+                        if (PCD && pcd_cert(al6, be6, m + 3, p6_l)) continue;
+                        double ul6 = (alI - p4_u - p5_u - p6_u) / p6_u;
+                        double uu6 = (beI - p4_l - p5_l - p6_l) / p6_l;
+                        if (uu6 < 1.0) continue;
+                        double ord_al[3] = {p4_l, p5_l, p6_l};
+                        double ord_be[3] = {p4_u, p5_u, p6_u};
+                        double meas456 = exact_ordered_meas(ord_al, ord_be, 3);
+                        loss6 += meas * beI * meas456 * om_sup(ul6, uu6);
+                        if (loss6 >= loss4) { ab = true; break; }
+                    }
+                    if (ab) break;
+                }
+                if (!ab && loss6 < loss4) return loss6;
+            }
+        }
+        return loss4;
+    }
+    double p4_m = 0.5 * (p4_l + p4_u);
+    double l1 = rr_gen2_rec(ral, rbe, m, p4_l, p4_m, depth + 1, max_depth, alI, beI, meas, max_budget, h_dec);
+    if (l1 >= max_budget) return l1;
+    double l2 = rr_gen2_rec(ral, rbe, m, p4_m, p4_u, depth + 1, max_depth, alI, beI, meas, max_budget - l1, h_dec);
+    return l1 + l2;
 }
 
 // Generic discard for a role reversal with m remaining prime variables rho (ranges ral/rbe) and reversed
@@ -1111,7 +1205,7 @@ bool role_reversal_3d_comp(const double* al3, const double* be3, double& out_los
     if (meas_c <= 0.0) { out_loss = 0.0; return true; }
     double q1l = al3[2], q1u = 0.5 * s3_u;
     double q2l = std::max(al3[2], 0.5 * s3_l), q2u = s3_u - al3[2];
-    double h_dec = std::max(0.02, (HC_DEC > 0.0) ? HC_DEC : HC);
+    double h_dec = std::max(RRH, (HC_DEC > 0.0) ? HC_DEC : HC);
     double best_loss = max_budget;
     bool found = false;
     for (int I = 0; I < 3; ++I) {
@@ -1130,7 +1224,8 @@ bool role_reversal_3d_comp(const double* al3, const double* be3, double& out_los
         z_rev = zraise(ral, rbe, 4, false, z_rev, 0.5 * be3[I]);
         double p_hi = 0.5 * be3[I];
         if (z_rev >= p_hi) { out_loss = 0.0; return true; }
-        double loss_rev = rr_gen_p_rec(ral, rbe, 4, z_rev, p_hi, 0, 2, al3[I], be3[I], meas_c, best_loss, h_dec);
+        double loss_rev = RR3C2 ? rr_gen2_rec(ral, rbe, 4, z_rev, p_hi, 0, RRD, al3[I], be3[I], meas_c, best_loss, h_dec)
+                                : rr_gen_p_rec(ral, rbe, 4, z_rev, p_hi, 0, RRD, al3[I], be3[I], meas_c, best_loss, h_dec);
         if (loss_rev < best_loss) {
             best_loss = loss_rev;
             found = true;
@@ -1262,6 +1357,7 @@ double role_reversal_4d(const double* al, const double* be, double loss_disc, in
 
     loss_by_n_thread[tid][4] += best_n4;
     loss_by_n_thread[tid][6] += best_n6;
+    if (best_total < loss_disc) loss_by_n_thread[tid][7] += best_n4;   // bookkeeping: composite part kept after a successful 4D RR
     return best_total;
 }
 
@@ -1381,6 +1477,7 @@ double process(const double* al_in, const double* be_in, int n, int tid, int n4_
         std::vector<RR3Slice> rr3_slices;
         double rr3_loss_acc = 0.0;
         bool ok_all = true;
+        double rr3c_c0 = tl_rr3c_acc;
         for (int s = steps - 1; s >= 0; --s) {
             double p3_l = p_lo + s * step;
             double p3_u = p_lo + (s + 1) * step;
@@ -1402,6 +1499,9 @@ double process(const double* al_in, const double* be_in, int n, int tid, int n4_
             double loss_dec = rr3_loss_acc;
             bool aborted = (loss_dec >= loss_disc);
             loss_by_n_thread[tid][4] += rr3_loss_acc;
+            loss_by_n_thread[tid][3] += rr3_loss_acc;                 // bookkeeping: all RR3 losses (inside n4)
+            loss_by_n_thread[tid][5] += tl_rr3c_acc - rr3c_c0;        // bookkeeping: composite part (inside n4)
+            tl_rr3c_acc = rr3c_c0;
             if (!aborted) for (const auto& sl : slices) {
                 double p3_l = sl.l, p3_u = sl.u, z3 = sl.z;
                 int steps4 = std::max(1, (int)std::ceil((p3_u - z3) / h_dec));
@@ -1588,6 +1688,12 @@ int main(int argc, char** argv) {
     if (const char* e = std::getenv("RR2")) RR2 = std::atoi(e);
     if (const char* e = std::getenv("RR4CHK")) RR4CHK = std::atoi(e);
     if (const char* e = std::getenv("ZRAISE")) ZRAISE = std::atoi(e);
+    if (const char* e = std::getenv("RRH")) RRH = std::atof(e);
+    if (const char* e = std::getenv("RRD")) RRD = std::atoi(e);
+    if (const char* e = std::getenv("RRD5")) RRD5 = std::atoi(e);
+    if (const char* e = std::getenv("RR3C2")) RR3C2 = std::atoi(e);
+    if (const char* e = std::getenv("RRGEN")) RRGEN = std::atoi(e);
+    if (const char* e = std::getenv("BREAKDOWN")) BREAKDOWN = std::atoi(e);
     if (const char* e = std::getenv("PCD")) PCD = std::atoi(e);
     if (const char* e = std::getenv("PCD_W")) PCD_W = std::atof(e);
     if (const char* e = std::getenv("PCD_MAXITEMS")) PCD_MAXITEMS = std::atoi(e);
@@ -1643,12 +1749,15 @@ int main(int argc, char** argv) {
               << " ADAPT=" << ADAPT_DEPTH << " P3A=" << P3_ADAPT_MAX
               << " N4A=" << N4_ADAPT_MAX << " RR=" << USE_ROLE_REV
               << " ZS=" << ZSEARCH << " R1NT=" << R1NT << " RRZS=" << RRZS
-              << " HBS=" << G_HB_STEP << " JS=" << G_JSTEP << (RR3 ? "" : " RR3=0") << (RR4CHK ? " RR4CHK=1" : "") << (RR3C ? " RR3C=1" : "") << (RR2 ? " RR2=1" : "") << (ZRAISE ? " ZRAISE=1" : "") << (PCD ? " PCD=1" : "")
+              << " HBS=" << G_HB_STEP << " JS=" << G_JSTEP << (RR3 ? "" : " RR3=0") << (RR4CHK ? " RR4CHK=1" : "") << (RR3C ? " RR3C=1" : "") << (RR2 ? " RR2=1" : "") << (ZRAISE ? " ZRAISE=1" : "") << (PCD ? " PCD=1" : "") << (RRH != 0.02 ? " RRH=" + std::to_string(RRH) : std::string()) << (RRD != 2 ? " RRD=" + std::to_string(RRD) : std::string()) << (RRD5 != 1 ? " RRD5=" + std::to_string(RRD5) : std::string()) << (RR3C2 ? " RR3C2=1" : "") << (RRGEN ? " RRGEN=1" : "")
               << (TASK_M > 1 ? " TASKMOD=" + std::to_string(TASK_K) + ":" + std::to_string(TASK_M) : std::string())
               << " LOSS=" << total_loss << " [n2=" << nsum[2]
               << " n4=" << nsum[4]
               << " n6=" << nsum[6]
-              << " n8=" << nsum[8]
-              << "] (" << std::setprecision(2) << secs << "s)" << std::endl;
+              << " n8=" << nsum[8] << "]";
+    if (BREAKDOWN)
+        std::cout << " {inside n4: rr3=" << nsum[3] << " of which rr3c=" << nsum[5]
+                  << "; 4D-RR composite=" << nsum[7] << "}";
+    std::cout << " (" << std::fixed << std::setprecision(2) << secs << "s)" << std::endl;
     return 0;
 }
