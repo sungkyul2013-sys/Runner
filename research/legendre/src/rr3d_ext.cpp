@@ -452,6 +452,60 @@ bool pcd_comp_only(const double* al, const double* be, int n, double lev_l) {
     return true;
 }
 
+// RR3C3 helpers (3 <= u < 4, where the cofactor is q, q1 q2 or q1 q2 q3).
+// Two-prime part only, any cofactor size: #{p1..pn q1 q2 in A}, lev_l <= q1 <= q2.  Same pieces as pcd_comp_only.
+bool pcd_comp2_part(const double* al, const double* be, int n, double lev_l) {
+    if (!PCD || lev_l <= EPS) return false;
+    double sal = 0.0, sbe = 0.0;
+    for (int i = 0; i < n; ++i) { sal += al[i]; sbe += be[i]; }
+    double cl = std::max(0.0, 1.0 - sbe), cu = 1.0 - sal;
+    double q1lo = lev_l, q1hi = 0.5 * cu;
+    if (q1hi < q1lo) return true;
+    if (n + 2 > PCD_MAXITEMS) return false;
+    double fl[16], fu[16];
+    for (int i = 0; i < n; ++i) { fl[i] = al[i]; fu[i] = be[i]; }
+    int ns = std::max(1, (int)std::ceil((q1hi - q1lo) / PCD_W));
+    double st = (q1hi - q1lo) / ns;
+    for (int k = 0; k < ns; ++k) {
+        double a = q1lo + k * st, b = q1lo + (k + 1) * st;
+        double q2l = std::max(a, cl - b), q2u = cu - a;
+        if (q2u < q2l) continue;
+        fl[n] = a; fu[n] = b; fl[n + 1] = q2l; fu[n + 1] = q2u;
+        if (!any_abc_arr(fl, fu, n + 2)) return false;
+    }
+    return true;
+}
+// Three-prime part: #{p1..pn q1 q2 q3 in A}, lev_l <= q1 <= q2 <= q3, q1+q2+q3 in [cl, cu].  q1 and q2 are cut
+// into pieces of width <= PCD_W; q3 gets the range left by the sum constraint (and q3 >= q2).
+bool pcd_comp3_part(const double* al, const double* be, int n, double lev_l) {
+    if (!PCD || lev_l <= EPS) return false;
+    double sal = 0.0, sbe = 0.0;
+    for (int i = 0; i < n; ++i) { sal += al[i]; sbe += be[i]; }
+    double cl = std::max(0.0, 1.0 - sbe), cu = 1.0 - sal;
+    double q1lo = lev_l, q1hi = cu / 3.0;
+    if (q1hi < q1lo) return true;                     // no three-prime cofactor possible
+    if (n + 3 > PCD_MAXITEMS) return false;
+    double fl[16], fu[16];
+    for (int i = 0; i < n; ++i) { fl[i] = al[i]; fu[i] = be[i]; }
+    int ns1 = std::max(1, (int)std::ceil((q1hi - q1lo) / PCD_W));
+    double st1 = (q1hi - q1lo) / ns1;
+    for (int k1 = 0; k1 < ns1; ++k1) {
+        double a1 = q1lo + k1 * st1, b1 = q1lo + (k1 + 1) * st1;
+        double q2lo = a1, q2hi = 0.5 * (cu - a1);
+        if (q2hi < q2lo) continue;
+        int ns2 = std::max(1, (int)std::ceil((q2hi - q2lo) / PCD_W));
+        double st2 = (q2hi - q2lo) / ns2;
+        for (int k2 = 0; k2 < ns2; ++k2) {
+            double a2 = q2lo + k2 * st2, b2 = q2lo + (k2 + 1) * st2;
+            double q3l = std::max(a2, cl - b1 - b2), q3u = cu - a1 - a2;
+            if (q3u < q3l) continue;
+            fl[n] = a1; fu[n] = b1; fl[n + 1] = a2; fu[n + 1] = b2; fl[n + 2] = q3l; fu[n + 2] = q3u;
+            if (!any_abc_arr(fl, fu, n + 3)) return false;
+        }
+    }
+    return true;
+}
+
 bool hb_zeta_case_single(const double* al, const double* be, int n, int idx) {
     double other_al[16], other_be[16];
     int m = 0;
@@ -805,6 +859,26 @@ double exact_ordered_meas(const double* al, const double* be, int n) {
     return dp[n];
 }
 
+// omega_3(u) = (1/u) int_2^{u-1} log(t-1)/t dt (3 <= u <= 4): the part of the Buchstab function omega(u) from
+// numbers with exactly three prime factors (omega = omega_1 + omega_2 + omega_3 on [3,4) with omega_1 = 1/u,
+// omega_2 = log(u-1)/u).  It increases on [3,4] (d/du [g/u] = (u g' - g)/u^2 with g' = log(u-2)/(u-1) >= g/u there),
+// so omega3_sup(uu) bounds omega_3 on any range with u <= uu.  Composite Simpson with 256 panels (error far below
+// the 1e-9 safety factor; the integrand is smooth and bounded on [2,3]).
+inline double omega3_sup(double uu) {
+    if (uu <= 3.0) return 0.0;
+    if (uu > 4.0) uu = 4.0;
+    const int P = 256;
+    double a = 2.0, b = uu - 1.0, h = (b - a) / P, sum = 0.0;
+    for (int i = 0; i <= P; ++i) {
+        double t = a + i * h;
+        double f = std::log(t - 1.0 > 0.0 ? t - 1.0 : 1e-300) / t;
+        if (i == 0) f = 0.0;                     // log(1) = 0 at t = 2
+        sum += f * ((i == 0 || i == P) ? 1.0 : (i % 2 ? 4.0 : 2.0));
+    }
+    double g = sum * h / 3.0;
+    return std::max(0.0, g) / uu * (1.0 + 1e-9) + 1e-15;
+}
+
 // RRMEAS=K (K >= 1; default 0 = previous bounds): tighter measure bounds inside role reversals, computed on K^n
 // sub-boxes.  A level-n term with cofactor exponent s = 1 - sum(al) has density dal/(al_1...al_{n-1} al_n^2) * w,
 // where w = al_n/s for the prime-cofactor part and w = omega(u) - 1/u (u = s/al_n) for the composite part.  The
@@ -840,6 +914,13 @@ double rr_meas(const double* al, const double* be, int n, int I, int kind, int K
             if (kind == 1) {
                 if (uu > 3.0) uu = 3.0;   // callers use kind 1 only when u < 3 on the whole box
                 w = std::log(uu - 1.0) / uu;
+            } else if (kind == 3) {
+                if (uu > 4.0) uu = 4.0;   // two-prime cofactor part; callers use kind 3 only when u < 4 on the box
+                w = std::log(uu - 1.0) / uu;
+            } else if (kind == 4) {
+                if (uu <= 3.0) continue;  // three-prime cofactor part (empty for u <= 3); callers: u < 4
+                if (uu > 4.0) uu = 4.0;
+                w = omega3_sup(uu);
             } else {
                 double ul = std::max(2.0, std::max(0.0, s_l) / sbe[n - 1]);
                 w = (uu <= 3.0) ? std::log(uu - 1.0) / uu : std::max(0.0, om_sup(ul, uu) - 1.0 / uu);
@@ -909,6 +990,7 @@ int ZSEARCH = 0; double ZS_MIN = 0.004; int ZS_ITERS = 8;
 int RRZS = 0;
 int RR3 = 1;   // env RR3=0 disables the 3D role reversal in collect_p3_slices_rr3 (diagnostic; default on)
 int RR4CHK = 0; // env RR4CHK=1: require 2 al_I > be_I for the reversed variable in role_reversal_4d (audit check)
+int RR3C3 = 0; // env RR3C3=1 (with RR3C=1): role reversal also for 3 <= u3 < 4 (cofactor q, q1q2 or q1q2q3)
 int RR3C = 0;  // env RR3C=1: 3D role reversal also for 2 <= u3 < 3 (prime and composite cofactor parts separately)
 double zsearch(const double* al, const double* be, int n, bool ordered, double zmax) {
     auto cert = [&](double z) -> bool {
@@ -953,7 +1035,8 @@ bool role_reversal_3d(const double* al3, const double* be3, double& out_loss, do
 double rr_gen2_rec(const double* ral, const double* rbe, int m, double p4_l, double p4_u,
                    int depth, int max_depth, double alI, double beI,
                    double meas, double max_budget, double h_dec);
-bool role_reversal_3d_comp(const double* al3, const double* be3, double& out_loss, double max_budget);
+bool role_reversal_3d_comp(const double* al3, const double* be3, double& out_loss, double max_budget, bool two_part_u4 = false);
+bool role_reversal_3d_comp3(const double* al3, const double* be3, double& out_loss, double max_budget);
 
 bool collect_p3_slices_rr3(const double* al, const double* be, int n,
                        double p3_l, double p3_u, int depth, int max_depth,
@@ -1010,6 +1093,19 @@ bool collect_p3_slices_rr3(const double* al, const double* be, int n,
                 return true;
             }
             if (depth >= max_depth) { tl_fkind = 5; tl_fp3l = p3_l; tl_fp3u = p3_u; tl_fu3 = uu3; return false; }
+        } else if (RR3C && RR3C3 && uu3 < 4.0 - EPS) {
+            // 3 <= u3 < 4: the cofactor is q, q1 q2 or q1 q2 q3 (all >= p3), all of negative sign; each part
+            // gets its own role reversal (or direct certification).  Nothing of negative sign is dropped.
+            double lp = 0.0, lc = 0.0, lc3 = 0.0, budget = loss_disc - rr3_loss_acc;
+            if (role_reversal_3d(al3, be3, lp, budget, true) &&
+                role_reversal_3d_comp(al3, be3, lc, budget - lp, true) &&
+                role_reversal_3d_comp3(al3, be3, lc3, budget - lp - lc)) {
+                rr3_slices.push_back({p3_l, p3_u, lp + lc + lc3});
+                rr3_loss_acc += lp + lc + lc3;
+                tl_rr3c_acc += lc + lc3;
+                return true;
+            }
+            if (depth >= max_depth) { tl_fkind = 6; tl_fp3l = p3_l; tl_fp3u = p3_u; tl_fu3 = uu3; return false; }
         } else if (PCD && uu3 < 3.0 - EPS && pcd_comp_only(al3, be3, n + 1, p3_l)) {
             // 2 <= u3 < 3: composite cofactor part certified directly (PCD); prime part by role reversal.
             double l3 = 0.0;
@@ -1309,15 +1405,17 @@ double rr_gen_p_rec(const double* ral, const double* rbe, int m, double p_l, dou
 //   N_comp = sum_rho S(A_rho, x^{be_I/2}) = sum_rho S(A_rho, z') - sum_rho sum_{z'<=p<x^{be_I/2}} S(A_{rho p}, p),
 // rho = (the other two p's, q1, q2).  -N_comp >= -sum_rho S(A_rho, z') (asymptotic: Lemma 7.1 or direct
 // certification), and the dropped positive part is the loss (rr_gen_p_rec with m = 4).
-bool role_reversal_3d_comp(const double* al3, const double* be3, double& out_loss, double max_budget) {
+bool role_reversal_3d_comp(const double* al3, const double* be3, double& out_loss, double max_budget, bool two_part_u4) {
     double sum_al = al3[0] + al3[1] + al3[2];
     double sum_be = be3[0] + be3[1] + be3[2];
     double s3_l = std::max(0.0, 1.0 - sum_be);
     double s3_u = 1.0 - sum_al;
     if (s3_u < 2.0 * al3[2] - 1e-15) { out_loss = 0.0; return true; }   // cofactor < p3^2: no composite part
     double uu3 = s3_u / al3[2];
-    if (uu3 >= 3.0 - EPS) return false;                                 // three prime factors possible
-    if (PCD && pcd_comp_only(al3, be3, 3, al3[2])) { out_loss = 0.0; return true; }
+    // two_part_u4 (RR3C3, 3 <= u3 < 4): only the two-prime part q1 q2; the three-prime part is handled by
+    // role_reversal_3d_comp3.  log(u-1)/u still bounds its weight (increasing on [2, 4.6]).
+    if (uu3 >= (two_part_u4 ? 4.0 : 3.0) - EPS) return false;           // more prime factors possible
+    if (PCD && (two_part_u4 ? pcd_comp2_part(al3, be3, 3, al3[2]) : pcd_comp_only(al3, be3, 3, al3[2]))) { out_loss = 0.0; return true; }
     double meas3 = exact_ordered_meas(al3, be3, 3);
     double meas_c = meas3 * std::max(0.0, std::log(uu3 - 1.0)) / uu3 * (1.0 + 1e-12);
     if (meas_c <= 0.0) { out_loss = 0.0; return true; }
@@ -1342,10 +1440,63 @@ bool role_reversal_3d_comp(const double* al3, const double* be3, double& out_los
         z_rev = zraise(ral, rbe, 4, false, z_rev, 0.5 * be3[I]);
         double p_hi = 0.5 * be3[I];
         if (z_rev >= p_hi) { out_loss = 0.0; return true; }
-        double mc = RRMEAS ? std::min(meas_c, rr_meas(al3, be3, 3, I, 1, RRMEAS) / be3[I]) : meas_c;
+        double mc = RRMEAS ? std::min(meas_c, rr_meas(al3, be3, 3, I, two_part_u4 ? 3 : 1, RRMEAS) / be3[I]) : meas_c;
         if (mc <= 0.0) { out_loss = 0.0; return true; }
         double loss_rev = RR3C2 ? rr_gen2_rec(ral, rbe, 4, z_rev, p_hi, 0, RRD, al3[I], be3[I], mc, best_loss, h_dec)
                                 : rr_gen_p_rec(ral, rbe, 4, z_rev, p_hi, 0, RRD, al3[I], be3[I], mc, best_loss, h_dec);
+        if (loss_rev < best_loss) {
+            best_loss = loss_rev;
+            found = true;
+            if (best_loss == 0.0) { out_loss = 0.0; return true; }
+        }
+    }
+    if (found) { out_loss = best_loss; return true; }
+    return false;
+}
+
+// Three-prime cofactor part of the level-3 term for 3 <= u3 < 4 (RR3C3):
+//   N_3 = #{p1 p2 p3 q1 q2 q3 in A : p3 <= q1 <= q2 <= q3},  sign - (not discardable).
+// Direct certification of the six-prime sum (PCD) gives loss 0; otherwise reverse p_I (2 al_I > be_I) as in
+// role_reversal_3d_comp with rho = (the other two p's, q1, q2, q3).  Measure: meas3 * omega_3(uu3).
+bool role_reversal_3d_comp3(const double* al3, const double* be3, double& out_loss, double max_budget) {
+    double sum_al = al3[0] + al3[1] + al3[2];
+    double sum_be = be3[0] + be3[1] + be3[2];
+    double s3_l = std::max(0.0, 1.0 - sum_be);
+    double s3_u = 1.0 - sum_al;
+    if (s3_u < 3.0 * al3[2] - 1e-15) { out_loss = 0.0; return true; }   // cofactor < p3^3: no three-prime part
+    double uu3 = s3_u / al3[2];
+    if (uu3 >= 4.0 - EPS) return false;                                 // four prime factors possible
+    if (PCD && pcd_comp3_part(al3, be3, 3, al3[2])) { out_loss = 0.0; return true; }
+    double meas3 = exact_ordered_meas(al3, be3, 3);
+    double mc3 = meas3 * omega3_sup(uu3) * (1.0 + 1e-12);
+    if (mc3 <= 0.0) { out_loss = 0.0; return true; }
+    double p3 = al3[2];
+    double q1l = p3, q1u = s3_u / 3.0;
+    double q2l = p3, q2u = 0.5 * (s3_u - p3);
+    double q3l = std::max(p3, s3_l / 3.0), q3u = s3_u - 2.0 * p3;
+    double h_dec = std::max(RRH, (HC_DEC > 0.0) ? HC_DEC : HC);
+    double best_loss = max_budget;
+    bool found = false;
+    for (int I = 0; I < 3; ++I) {
+        if (2.0 * al3[I] <= be3[I]) continue;
+        double ral[5], rbe[5];
+        int m = 0;
+        for (int j = 0; j < 3; ++j) {
+            if (j == I) continue;
+            ral[m] = al3[j]; rbe[m] = be3[j]; m++;
+        }
+        ral[2] = q1l; rbe[2] = q1u;
+        ral[3] = q2l; rbe[3] = q2u;
+        ral[4] = q3l; rbe[4] = q3u;
+        double z_rev = maxz_b(rbe, 5);
+        if (z_rev <= 0.0 && RRZS) z_rev = zsearch(ral, rbe, 5, false, 0.5 * be3[I]);
+        if (z_rev <= 0.0) continue;
+        z_rev = zraise(ral, rbe, 5, false, z_rev, 0.5 * be3[I]);
+        double p_hi = 0.5 * be3[I];
+        if (z_rev >= p_hi) { out_loss = 0.0; return true; }
+        double mc = RRMEAS ? std::min(mc3, rr_meas(al3, be3, 3, I, 4, RRMEAS) / be3[I]) : mc3;
+        if (mc <= 0.0) { out_loss = 0.0; return true; }
+        double loss_rev = rr_gen_p_rec(ral, rbe, 5, z_rev, p_hi, 0, RRD, al3[I], be3[I], mc, best_loss, h_dec);
         if (loss_rev < best_loss) {
             best_loss = loss_rev;
             found = true;
@@ -1807,6 +1958,7 @@ int main(int argc, char** argv) {
     if (const char* e = std::getenv("RRZS")) RRZS = std::atoi(e);
     if (const char* e = std::getenv("RR3")) RR3 = std::atoi(e);
     if (const char* e = std::getenv("RR3C")) RR3C = std::atoi(e);
+    if (const char* e = std::getenv("RR3C3")) RR3C3 = std::atoi(e);
     if (const char* e = std::getenv("RR2")) RR2 = std::atoi(e);
     if (const char* e = std::getenv("RR4CHK")) RR4CHK = std::atoi(e);
     if (const char* e = std::getenv("ZRAISE")) ZRAISE = std::atoi(e);
@@ -1923,7 +2075,7 @@ int main(int argc, char** argv) {
               << " ADAPT=" << ADAPT_DEPTH << " P3A=" << P3_ADAPT_MAX
               << " N4A=" << N4_ADAPT_MAX << " RR=" << USE_ROLE_REV
               << " ZS=" << ZSEARCH << " R1NT=" << R1NT << " RRZS=" << RRZS
-              << " HBS=" << G_HB_STEP << " JS=" << G_JSTEP << (RR3 ? "" : " RR3=0") << (RR4CHK ? " RR4CHK=1" : "") << (RR3C ? " RR3C=1" : "") << (RR2 ? " RR2=1" : "") << (ZRAISE ? " ZRAISE=1" : "") << (PCD ? " PCD=1" : "") << (RRH != 0.02 ? " RRH=" + std::to_string(RRH) : std::string()) << (RRD != 2 ? " RRD=" + std::to_string(RRD) : std::string()) << (RRD5 != 1 ? " RRD5=" + std::to_string(RRD5) : std::string()) << (RR3C2 ? " RR3C2=1" : "") << (RRGEN ? " RRGEN=1" : "") << (RRMEAS ? " RRMEAS=" + std::to_string(RRMEAS) : std::string()) << (DISCK ? " DISCK=" + std::to_string(DISCK) : std::string()) << (TAB3 ? " TAB3=1" : "")
+              << " HBS=" << G_HB_STEP << " JS=" << G_JSTEP << (RR3 ? "" : " RR3=0") << (RR4CHK ? " RR4CHK=1" : "") << (RR3C ? " RR3C=1" : "") << (RR3C3 ? " RR3C3=1" : "") << (RR2 ? " RR2=1" : "") << (ZRAISE ? " ZRAISE=1" : "") << (PCD ? " PCD=1" : "") << (RRH != 0.02 ? " RRH=" + std::to_string(RRH) : std::string()) << (RRD != 2 ? " RRD=" + std::to_string(RRD) : std::string()) << (RRD5 != 1 ? " RRD5=" + std::to_string(RRD5) : std::string()) << (RR3C2 ? " RR3C2=1" : "") << (RRGEN ? " RRGEN=1" : "") << (RRMEAS ? " RRMEAS=" + std::to_string(RRMEAS) : std::string()) << (DISCK ? " DISCK=" + std::to_string(DISCK) : std::string()) << (TAB3 ? " TAB3=1" : "")
               << (TASK_M > 1 ? " TASKMOD=" + std::to_string(TASK_K) + ":" + std::to_string(TASK_M) : std::string())
               << (task_on.empty() ? std::string() : std::string(" TASKLIST"))
               << " LOSS=" << total_loss << " [n2=" << nsum[2]

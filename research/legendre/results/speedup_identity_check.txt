@@ -17,3 +17,14 @@ differ in the 12th digit with thread scheduling, also between two runs of one bu
 New switch TAB3=1 (default off): consult the table also with the group A in the c slot (the table is
 symmetric in a<->b, checked at load; the certification is symmetric in the three factors).
   same 120 boxes, best setting: 0.0354922942 -> 0.0354409417 (-0.14%), time +20%.
+
+New switch RR3C3=1 (with RR3C=1; default off): role reversal for level-3 slices with 3 <= u3 < 4, where the
+cofactor is q, q1q2 or q1q2q3 (all >= p3).  Prime part: role_reversal_3d (prime part only); two-prime part:
+role_reversal_3d_comp with weight log(u-1)/u (increasing up to u ~ 4.6) or direct certification
+(pcd_comp2_part); three-prime part: direct certification of the six-prime sum (pcd_comp3_part, PCD=1) or role
+reversal with weight omega_3(u) = (1/u) int_2^{u-1} log(t-1)/t dt (increasing on [3,4]).  All three parts carry
+the negative sign; nothing of negative sign is dropped.
+  Default unchanged: 120 random boxes, best setting, per-box loss identical (0.0354922942).
+  r=0.048 coarse best, the 89 boxes whose level-3 slice failed with 3 <= u3 < 4 (coarse-best loss 0.0665706054):
+    RR3C3=1          0.0612026568  (-8.1%)
+    RR3C3=1 PCD=1    0.0591785161  (-11.1%)
