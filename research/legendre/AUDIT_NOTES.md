@@ -119,3 +119,26 @@
   HB_STEP=0.002 JSTEP=0.005 gives 1.182820 there.
 - Zeta table generator: TG_DEPTH/TG_SPLIT58 added (X restricted to the non-zeta factors 1,2 as before);
   defaults reproduce z0.050_1000.bin byte for byte.
+
+## UPDATE (session 4, 2026-12-11)
+- RESULT: r=0.048 medium (ADAPT=-2 P3A=3 N4A=2), all switches (ZSEARCH R1NT RRZS RR4CHK RR3C RR3C3 ZRAISE PCD TAB3
+  RRH=0.005 RRD=6 RRMEAS=2 DISCK=3), N=2000 tables: LOSS=0.926886 [n2 0.248 n4 0.664 (rr3 0.422) n6 0.015].
+  Per-box min with the coarse run: 0.926824. results/r048_medium_all.txt (+ per-box log).
+- Level-1 raise (S(A_p, z_p) with z_p > x^r certified directly): only p >= x^0.453 reaches z_p ~ x^0.09-0.11;
+  those boxes already have loss 0; straddling boxes hold 0.0014. Not implemented.
+- Reason 15 (RR3C budget failures): both parts always had a sieve level, but the reversed variable is long
+  (~x^0.48) with z' ~ x^r, so u ~ 10 and the Buchstab remainder is several times the main term
+  (median loss/budget 2.82 prime part, 1.16 composite part). Only better certification would help.
+- Cross conditions (R050 report appendix B): [J] Lemma 4.7 writes the z-rough cofactor as r q1..qn' h with no
+  condition on h; Lemma 4.14 removes O(1) cross conditions among the n_ij and r_i by short-interval
+  decomposition. Role-reversal conditions on the reversed variable k involve h (k = r q.. h); with m split into
+  (log x)^C pieces of relative width eta they become monomial conditions on the remaining variables (same type as
+  [J] (4.15)) plus an eta boundary layer that is itself a certified sum with O(eta) main term. Exceptions
+  O(R (log x)^O(1)). Same for the "cofactor >= p_n" restriction, RR3C/RR3C3, PCD (no h at all), ZRAISE.
+- Barrier check: at (1/3,1/3,1/3), sigma=0.7 the (5.7) target is N^{0.9} for one factor N=x^{1/3}=T^{2/3}
+  (tau = 3/2); GM gives LV(0.7,1.5) = 1.1 (T-term), MVT the same; DH would give 0.6. Nothing better is known
+  in this range (TTY 2025 framework; Lipschitz subdivision does not help).
+- ADMIN (env, new, default 0): with ADAPT<0 keep min(whole-box, sum of four sub-boxes); both valid bounds.
+  When the whole-box value is kept, its loss counters and diagnostic records are restored too.
+  Default (ADMIN=0) identity: 120 random r=0.048 boxes, medium settings, all switches: LOSS 0.0296937422
+  with the previous binary and with the new one (per-box columns identical).

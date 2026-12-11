@@ -1857,6 +1857,9 @@ double process(const double* al_in, const double* be_in, int n, int tid, int n4_
     return loss_res;
 }
 
+// ADMIN=1 (default 0): with ADAPT < 0, when the whole box gives a smaller loss than the sum over its four sub-boxes,
+// keep the whole-box value (each is a valid upper bound for the same box).  Default: always the sub-box sum.
+int ADMIN = 0;
 double process_n2_adaptive(double al0, double be0, double al1, double be1, int depth, int tid) {
     al0 = std::max(al0, al1);
     be1 = std::min(be1, be0);
@@ -1881,6 +1884,10 @@ double process_n2_adaptive(double al0, double be0, double al1, double be1, int d
     size_t dmark = diag_rec[tid].size();
     double res = process(al, be, 2, tid, 0);
     if (ADAPT_DEPTH < 0 && depth < -ADAPT_DEPTH && loss_by_n_thread[tid][2] > saved[2]) {
+        double after[10];
+        for (int k = 0; k < 10; ++k) after[k] = loss_by_n_thread[tid][k];
+        std::vector<std::array<double,10>> whole_diag;
+        if (ADMIN) whole_diag.assign(diag_rec[tid].begin() + dmark, diag_rec[tid].end());
         for (int k = 0; k < 10; ++k) loss_by_n_thread[tid][k] = saved[k];
         diag_rec[tid].resize(dmark);
         double m0 = 0.5 * (al0 + be0);
@@ -1890,6 +1897,12 @@ double process_n2_adaptive(double al0, double be0, double al1, double be1, int d
         sub_res += process_n2_adaptive(al0, m0, m1, be1, depth + 1, tid);
         sub_res += process_n2_adaptive(m0, be0, al1, m1, depth + 1, tid);
         sub_res += process_n2_adaptive(m0, be0, m1, be1, depth + 1, tid);
+        if (ADMIN && res < sub_res) {   // both are valid upper bounds for the same box: keep the smaller
+            for (int k = 0; k < 10; ++k) loss_by_n_thread[tid][k] = after[k];
+            diag_rec[tid].resize(dmark);
+            diag_rec[tid].insert(diag_rec[tid].end(), whole_diag.begin(), whole_diag.end());
+            return res;
+        }
         return sub_res;
     }
     return res;
@@ -1972,6 +1985,7 @@ int main(int argc, char** argv) {
     if (const char* e = std::getenv("DISCK")) DISCK = std::max(0, std::min(16, std::atoi(e)));
     if (const char* e = std::getenv("PCD")) PCD = std::atoi(e);
     if (const char* e = std::getenv("TAB3")) TAB3 = std::atoi(e);
+    if (const char* e = std::getenv("ADMIN")) ADMIN = std::atoi(e);
     if (TAB3 && TAB_N > 0) {
         for (int i = 0; i <= TAB_N; ++i)
             for (int j = 0; j < i; ++j)
@@ -2075,7 +2089,7 @@ int main(int argc, char** argv) {
               << " ADAPT=" << ADAPT_DEPTH << " P3A=" << P3_ADAPT_MAX
               << " N4A=" << N4_ADAPT_MAX << " RR=" << USE_ROLE_REV
               << " ZS=" << ZSEARCH << " R1NT=" << R1NT << " RRZS=" << RRZS
-              << " HBS=" << G_HB_STEP << " JS=" << G_JSTEP << (RR3 ? "" : " RR3=0") << (RR4CHK ? " RR4CHK=1" : "") << (RR3C ? " RR3C=1" : "") << (RR3C3 ? " RR3C3=1" : "") << (RR2 ? " RR2=1" : "") << (ZRAISE ? " ZRAISE=1" : "") << (PCD ? " PCD=1" : "") << (RRH != 0.02 ? " RRH=" + std::to_string(RRH) : std::string()) << (RRD != 2 ? " RRD=" + std::to_string(RRD) : std::string()) << (RRD5 != 1 ? " RRD5=" + std::to_string(RRD5) : std::string()) << (RR3C2 ? " RR3C2=1" : "") << (RRGEN ? " RRGEN=1" : "") << (RRMEAS ? " RRMEAS=" + std::to_string(RRMEAS) : std::string()) << (DISCK ? " DISCK=" + std::to_string(DISCK) : std::string()) << (TAB3 ? " TAB3=1" : "")
+              << " HBS=" << G_HB_STEP << " JS=" << G_JSTEP << (RR3 ? "" : " RR3=0") << (RR4CHK ? " RR4CHK=1" : "") << (RR3C ? " RR3C=1" : "") << (RR3C3 ? " RR3C3=1" : "") << (RR2 ? " RR2=1" : "") << (ZRAISE ? " ZRAISE=1" : "") << (PCD ? " PCD=1" : "") << (RRH != 0.02 ? " RRH=" + std::to_string(RRH) : std::string()) << (RRD != 2 ? " RRD=" + std::to_string(RRD) : std::string()) << (RRD5 != 1 ? " RRD5=" + std::to_string(RRD5) : std::string()) << (RR3C2 ? " RR3C2=1" : "") << (RRGEN ? " RRGEN=1" : "") << (RRMEAS ? " RRMEAS=" + std::to_string(RRMEAS) : std::string()) << (DISCK ? " DISCK=" + std::to_string(DISCK) : std::string()) << (TAB3 ? " TAB3=1" : "") << (ADMIN ? " ADMIN=1" : "")
               << (TASK_M > 1 ? " TASKMOD=" + std::to_string(TASK_K) + ":" + std::to_string(TASK_M) : std::string())
               << (task_on.empty() ? std::string() : std::string(" TASKLIST"))
               << " LOSS=" << total_loss << " [n2=" << nsum[2]
