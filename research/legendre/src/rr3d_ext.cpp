@@ -763,6 +763,54 @@ double exact_ordered_meas(const double* al, const double* be, int n) {
     return dp[n];
 }
 
+// RRMEAS=K (K >= 1; default 0 = previous bounds): tighter measure bounds inside role reversals, computed on K^n
+// sub-boxes.  A level-n term with cofactor exponent s = 1 - sum(al) has density dal/(al_1...al_{n-1} al_n^2) * w,
+// where w = al_n/s for the prime-cofactor part and w = omega(u) - 1/u (u = s/al_n) for the composite part.  The
+// term is restricted to s >= al_n (cofactor >= p_n), so al_n/s <= 1 there.  On each sub-box we bound
+//   prime part (kind 0):      w <= min(1, be_n/s_l)
+//   composite, 2 <= u < 3 (1): w = log(u-1)/u <= log(uu-1)/uu  (increasing on [2,3]); 0 if uu <= 2
+//   composite, any u (2):     w <= sup omega - 1/uu (0 if uu <= 2)
+// and multiply by be_I of the sub-box when I >= 0 (the reversed variable's exponent kappa <= be_I).
+int RRMEAS = 0;
+double rr_meas(const double* al, const double* be, int n, int I, int kind, int K) {
+    double total = 0.0;
+    int cnt = 1;
+    for (int i = 0; i < n; ++i) cnt *= K;
+    double sal[16], sbe[16];
+    for (int c = 0; c < cnt; ++c) {
+        int t = c;
+        for (int i = 0; i < n; ++i) {
+            int q = t % K; t /= K;
+            double w = (be[i] - al[i]) / K;
+            sal[i] = al[i] + q * w;
+            sbe[i] = (q == K - 1) ? be[i] : al[i] + (q + 1) * w;
+        }
+        double sum_al = 0.0, sum_be = 0.0;
+        for (int i = 0; i < n; ++i) { sum_al += sal[i]; sum_be += sbe[i]; }
+        double s_l = 1.0 - sum_be, s_u = 1.0 - sum_al;
+        if (s_u < sal[n - 1] - 1e-15) continue;            // cofactor < p_n everywhere: empty
+        double w;
+        if (kind == 0) {
+            w = (s_l > 1e-12) ? std::min(1.0, sbe[n - 1] / s_l) : 1.0;
+        } else {
+            double uu = s_u / sal[n - 1];
+            if (uu <= 2.0) continue;
+            if (kind == 1) {
+                if (uu > 3.0) uu = 3.0;   // callers use kind 1 only when u < 3 on the whole box
+                w = std::log(uu - 1.0) / uu;
+            } else {
+                double ul = std::max(2.0, std::max(0.0, s_l) / sbe[n - 1]);
+                w = (uu <= 3.0) ? std::log(uu - 1.0) / uu : std::max(0.0, om_sup(ul, uu) - 1.0 / uu);
+            }
+        }
+        if (w <= 0.0) continue;
+        double m = exact_ordered_meas(sal, sbe, n);
+        if (m <= 0.0) continue;
+        total += m * w * (I >= 0 ? sbe[I] : 1.0);
+    }
+    return total * (1.0 + 1e-12);
+}
+
 double loss_by_n_thread[64][10];
 #include <array>
 std::vector<std::array<double,10>> diag_rec[64];
@@ -772,6 +820,11 @@ int BREAKDOWN = 0;
 int DIAG_ON = 0;
 int NTHREADS = 4;
 
+// DISCK=K (K >= 2; default 0 = one box): the discarded term's density is omega(u) dal/(al_1...al_{n-1} al_n^2),
+// u = (1 - sum al)/al_n, and omega(u) = 0 for u < 1 (the term is restricted to cofactor >= p_n).  With DISCK the bound
+// sup(omega) * measure is taken on each of K^n sub-boxes (only when K^n <= 4096) and summed; never larger than the
+// one-box bound, which is also computed and the smaller value returned.
+int DISCK = 0;
 double discard_box(const double* al, const double* be, int n) {
     double sum_al = 0.0, sum_be = 0.0;
     for (int i = 0; i < n; ++i) { sum_al += al[i]; sum_be += be[i]; }
@@ -779,7 +832,29 @@ double discard_box(const double* al, const double* be, int n) {
     double uu = (1.0 - sum_al) / al[n - 1];
     if (uu < 1.0) return 0.0;
     double meas = exact_ordered_meas(al, be, n);
-    return om_sup(ul, uu) * meas;
+    double one = om_sup(ul, uu) * meas;
+    if (DISCK < 2 || one <= 0.0) return one;
+    int K = DISCK, cnt = 1;
+    for (int i = 0; i < n; ++i) { cnt *= K; if (cnt > 4096) return one; }
+    double sal[16], sbe[16], total = 0.0;
+    for (int c = 0; c < cnt; ++c) {
+        int t = c;
+        for (int i = 0; i < n; ++i) {
+            int q = t % K; t /= K;
+            double w = (be[i] - al[i]) / K;
+            sal[i] = al[i] + q * w;
+            sbe[i] = (q == K - 1) ? be[i] : al[i] + (q + 1) * w;
+        }
+        double sa = 0.0, sb = 0.0;
+        for (int i = 0; i < n; ++i) { sa += sal[i]; sb += sbe[i]; }
+        double uus = (1.0 - sa) / sal[n - 1];
+        if (uus < 1.0) continue;
+        double uls = (1.0 - sb) / sbe[n - 1];
+        double m = exact_ordered_meas(sal, sbe, n);
+        if (m > 0.0) total += om_sup(uls, uus) * m;
+    }
+    total *= (1.0 + 1e-12);
+    return std::min(one, total);
 }
 
 struct P3Slice { double l, u, z; };
@@ -1065,8 +1140,9 @@ bool role_reversal_3d(const double* al3, const double* be3, double& out_loss, do
             return true;
         }
 
-        double loss_rev = RRGEN ? rr_gen2_rec(ral, rbe, 3, z_rev, p4_hi, 0, RRD, al3[I], be3[I], meas_p3, best_loss, h_dec)
-                                : rr3_p4_rec(ral, rbe, z_rev, p4_hi, 0, RRD, al3[I], be3[I], meas_p3, best_loss, h_dec);
+        double mI = RRMEAS ? std::min(meas_p3, rr_meas(al3, be3, 3, I, 0, RRMEAS) / be3[I]) : meas_p3;
+        double loss_rev = RRGEN ? rr_gen2_rec(ral, rbe, 3, z_rev, p4_hi, 0, RRD, al3[I], be3[I], mI, best_loss, h_dec)
+                                : rr3_p4_rec(ral, rbe, z_rev, p4_hi, 0, RRD, al3[I], be3[I], mI, best_loss, h_dec);
         if (loss_rev < best_loss) {
             best_loss = loss_rev;
             found = true;
@@ -1224,8 +1300,10 @@ bool role_reversal_3d_comp(const double* al3, const double* be3, double& out_los
         z_rev = zraise(ral, rbe, 4, false, z_rev, 0.5 * be3[I]);
         double p_hi = 0.5 * be3[I];
         if (z_rev >= p_hi) { out_loss = 0.0; return true; }
-        double loss_rev = RR3C2 ? rr_gen2_rec(ral, rbe, 4, z_rev, p_hi, 0, RRD, al3[I], be3[I], meas_c, best_loss, h_dec)
-                                : rr_gen_p_rec(ral, rbe, 4, z_rev, p_hi, 0, RRD, al3[I], be3[I], meas_c, best_loss, h_dec);
+        double mc = RRMEAS ? std::min(meas_c, rr_meas(al3, be3, 3, I, 1, RRMEAS) / be3[I]) : meas_c;
+        if (mc <= 0.0) { out_loss = 0.0; return true; }
+        double loss_rev = RR3C2 ? rr_gen2_rec(ral, rbe, 4, z_rev, p_hi, 0, RRD, al3[I], be3[I], mc, best_loss, h_dec)
+                                : rr_gen_p_rec(ral, rbe, 4, z_rev, p_hi, 0, RRD, al3[I], be3[I], mc, best_loss, h_dec);
         if (loss_rev < best_loss) {
             best_loss = loss_rev;
             found = true;
@@ -1262,6 +1340,7 @@ double role_reversal_4d(const double* al, const double* be, double loss_disc, in
         }
     }
     double loss_comp = w_comp * meas4;
+    if (RRMEAS && loss_comp > 0.0) loss_comp = std::min(loss_comp, rr_meas(al, be, 4, -1, 2, RRMEAS));
     if (PCD && loss_comp > 0.0 && uu < 3.0 - EPS && pcd_comp_only(al, be, 4, al[3])) loss_comp = 0.0;
     if (loss_comp >= loss_disc) {
         loss_by_n_thread[tid][4] += loss_disc;
@@ -1295,6 +1374,7 @@ double role_reversal_4d(const double* al, const double* be, double loss_disc, in
         z4 = zraise(ral, rbe, 4, false, z4, 0.5 * be[I]);
 
         double p5_hi = 0.5 * be[I];
+        double mp4 = RRMEAS ? std::min(meas_p4, rr_meas(al, be, 4, I, 0, RRMEAS) / be[I]) : meas_p4;
         if (z4 >= p5_hi) {
             // Prime cofactor part is 100% certified!
             best_total = loss_comp;
@@ -1340,7 +1420,7 @@ double role_reversal_4d(const double* al, const double* be, double loss_disc, in
                 double ord_in[2] = {p5_l, p6_l};
                 double ord_be[2] = {p5_u, p6_u};
                 double meas56 = exact_ordered_meas(ord_in, ord_be, 2);
-                loss_rev6 += meas_p4 * be[I] * meas56 * om_sup(ul6, uu6);
+                loss_rev6 += mp4 * be[I] * meas56 * om_sup(ul6, uu6);
                 if (loss_comp + loss_rev6 >= best_total) {
                     aborted = true;
                     break;
@@ -1694,6 +1774,8 @@ int main(int argc, char** argv) {
     if (const char* e = std::getenv("RR3C2")) RR3C2 = std::atoi(e);
     if (const char* e = std::getenv("RRGEN")) RRGEN = std::atoi(e);
     if (const char* e = std::getenv("BREAKDOWN")) BREAKDOWN = std::atoi(e);
+    if (const char* e = std::getenv("RRMEAS")) RRMEAS = std::max(0, std::min(8, std::atoi(e)));
+    if (const char* e = std::getenv("DISCK")) DISCK = std::max(0, std::min(16, std::atoi(e)));
     if (const char* e = std::getenv("PCD")) PCD = std::atoi(e);
     if (const char* e = std::getenv("PCD_W")) PCD_W = std::atof(e);
     if (const char* e = std::getenv("PCD_MAXITEMS")) PCD_MAXITEMS = std::atoi(e);
@@ -1791,7 +1873,7 @@ int main(int argc, char** argv) {
               << " ADAPT=" << ADAPT_DEPTH << " P3A=" << P3_ADAPT_MAX
               << " N4A=" << N4_ADAPT_MAX << " RR=" << USE_ROLE_REV
               << " ZS=" << ZSEARCH << " R1NT=" << R1NT << " RRZS=" << RRZS
-              << " HBS=" << G_HB_STEP << " JS=" << G_JSTEP << (RR3 ? "" : " RR3=0") << (RR4CHK ? " RR4CHK=1" : "") << (RR3C ? " RR3C=1" : "") << (RR2 ? " RR2=1" : "") << (ZRAISE ? " ZRAISE=1" : "") << (PCD ? " PCD=1" : "") << (RRH != 0.02 ? " RRH=" + std::to_string(RRH) : std::string()) << (RRD != 2 ? " RRD=" + std::to_string(RRD) : std::string()) << (RRD5 != 1 ? " RRD5=" + std::to_string(RRD5) : std::string()) << (RR3C2 ? " RR3C2=1" : "") << (RRGEN ? " RRGEN=1" : "")
+              << " HBS=" << G_HB_STEP << " JS=" << G_JSTEP << (RR3 ? "" : " RR3=0") << (RR4CHK ? " RR4CHK=1" : "") << (RR3C ? " RR3C=1" : "") << (RR2 ? " RR2=1" : "") << (ZRAISE ? " ZRAISE=1" : "") << (PCD ? " PCD=1" : "") << (RRH != 0.02 ? " RRH=" + std::to_string(RRH) : std::string()) << (RRD != 2 ? " RRD=" + std::to_string(RRD) : std::string()) << (RRD5 != 1 ? " RRD5=" + std::to_string(RRD5) : std::string()) << (RR3C2 ? " RR3C2=1" : "") << (RRGEN ? " RRGEN=1" : "") << (RRMEAS ? " RRMEAS=" + std::to_string(RRMEAS) : std::string()) << (DISCK ? " DISCK=" + std::to_string(DISCK) : std::string())
               << (TASK_M > 1 ? " TASKMOD=" + std::to_string(TASK_K) + ":" + std::to_string(TASK_M) : std::string())
               << (task_on.empty() ? std::string() : std::string(" TASKLIST"))
               << " LOSS=" << total_loss << " [n2=" << nsum[2]
