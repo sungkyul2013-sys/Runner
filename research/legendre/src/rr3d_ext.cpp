@@ -9,6 +9,7 @@
 #include <thread>
 #include <atomic>
 #include <chrono>
+#include <string>
 
 static const double EPS = 1e-9;
 
@@ -335,6 +336,76 @@ bool check_factors(const double* al, const double* be, int n, double r1_max) {
             if (careful_rec(al, be, n, sum_al, sum_be, 0.0, rmax)) return true;
         }
         return false;
+    }
+    return true;
+}
+
+// ---- PCD (prime-cofactor direct certification; env PCD=1, default off) -----------------------------
+// S(A_{p1..pn}, w) with sieve level w >= x^{lev_l} and cofactor exponent in [1-sum(be), 1-sum(al)] < 3*lev_l:
+// the cofactor (restricted to >= w, see R050_VERIFICATION_KO.md appendix A, step 0) is a prime q >= w or a
+// product q1 q2 with w <= q1 <= q2.  Hence the sum equals #{p1..pn q in A} + #{p1..pn q1 q2 in A}, two sums
+// over prime polynomials only (no zeta factor, nothing decomposed, as P_i in [J] Lemma 7.1).  Each is
+// certified by an (A,B,C) grouping of the prime polynomials (Prop 6.1(i)/(ii) or the GM table); the length
+// box of the cofactor primes is cut into pieces of width PCD_W (the sum constraint is dropped: conservative).
+int PCD = 0; double PCD_W = 0.004; int PCD_MAXITEMS = 7;
+bool pcd_cert(const double* al, const double* be, int n, double lev_l) {
+    if (!PCD || lev_l <= EPS) return false;
+    double sal = 0.0, sbe = 0.0;
+    for (int i = 0; i < n; ++i) { sal += al[i]; sbe += be[i]; }
+    double cl = std::max(0.0, 1.0 - sbe), cu = 1.0 - sal;
+    if (cu < lev_l) return true;                      // cofactor < w: empty after the step-0 restriction
+    if (cu >= 3.0 * lev_l - EPS) return false;        // a cofactor with >= 3 prime factors is possible
+    if (n + 1 > PCD_MAXITEMS) return false;
+    double fl[16], fu[16];
+    for (int i = 0; i < n; ++i) { fl[i] = al[i]; fu[i] = be[i]; }
+    // prime cofactor q in [max(lev_l, cl), cu]
+    {
+        double lo = std::max(lev_l, cl), hi = cu;
+        int ns = std::max(1, (int)std::ceil((hi - lo) / PCD_W));
+        double st = (hi - lo) / ns;
+        for (int k = 0; k < ns; ++k) {
+            fl[n] = lo + k * st; fu[n] = lo + (k + 1) * st;
+            if (!any_abc_arr(fl, fu, n + 1)) return false;
+        }
+    }
+    // composite cofactor q1 q2, lev_l <= q1 <= q2, q1 + q2 in [cl, cu]
+    double q1lo = lev_l, q1hi = 0.5 * cu;
+    if (q1hi >= q1lo) {
+        if (n + 2 > PCD_MAXITEMS) return false;
+        int ns = std::max(1, (int)std::ceil((q1hi - q1lo) / PCD_W));
+        double st = (q1hi - q1lo) / ns;
+        for (int k = 0; k < ns; ++k) {
+            double a = q1lo + k * st, b = q1lo + (k + 1) * st;
+            double q2l = std::max(a, cl - b), q2u = cu - a;
+            if (q2u < q2l) continue;
+            fl[n] = a; fu[n] = b; fl[n + 1] = q2l; fu[n + 1] = q2u;
+            if (!any_abc_arr(fl, fu, n + 2)) return false;
+        }
+    }
+    return true;
+}
+
+// Composite part only: #{p1..pn q1 q2 in A}, lev_l <= q1 <= q2 (needs cofactor < 3*lev_l to be the whole
+// composite part).  Used where the prime part is handled separately (role reversal).
+bool pcd_comp_only(const double* al, const double* be, int n, double lev_l) {
+    if (!PCD || lev_l <= EPS) return false;
+    double sal = 0.0, sbe = 0.0;
+    for (int i = 0; i < n; ++i) { sal += al[i]; sbe += be[i]; }
+    double cl = std::max(0.0, 1.0 - sbe), cu = 1.0 - sal;
+    if (cu >= 3.0 * lev_l - EPS) return false;
+    double q1lo = lev_l, q1hi = 0.5 * cu;
+    if (q1hi < q1lo) return true;                     // no composite cofactor possible
+    if (n + 2 > PCD_MAXITEMS) return false;
+    double fl[16], fu[16];
+    for (int i = 0; i < n; ++i) { fl[i] = al[i]; fu[i] = be[i]; }
+    int ns = std::max(1, (int)std::ceil((q1hi - q1lo) / PCD_W));
+    double st = (q1hi - q1lo) / ns;
+    for (int k = 0; k < ns; ++k) {
+        double a = q1lo + k * st, b = q1lo + (k + 1) * st;
+        double q2l = std::max(a, cl - b), q2u = cu - a;
+        if (q2u < q2l) continue;
+        fl[n] = a; fu[n] = b; fl[n + 1] = q2l; fu[n + 1] = q2u;
+        if (!any_abc_arr(fl, fu, n + 2)) return false;
     }
     return true;
 }
@@ -717,6 +788,7 @@ struct P3Slice { double l, u, z; };
 // R_i <= p_n; check is monotone in z).  Returns -1 if even ZS_MIN fails.
 int ZSEARCH = 0; double ZS_MIN = 0.004; int ZS_ITERS = 8;
 int RRZS = 0;
+int RR3 = 1;   // env RR3=0 disables the 3D role reversal in collect_p3_slices_rr3 (diagnostic; default on)
 double zsearch(const double* al, const double* be, int n, bool ordered, double zmax) {
     auto cert = [&](double z) -> bool {
         return ordered ? direct_hb_with_rmax(al, be, n, z) : direct_hb_unordered(al, be, n, z);
@@ -732,7 +804,7 @@ double zsearch(const double* al, const double* be, int n, bool ordered, double z
 }
 
 struct RR3Slice { double l, u, loss; };
-bool role_reversal_3d(const double* al3, const double* be3, double& out_loss, double max_budget);
+bool role_reversal_3d(const double* al3, const double* be3, double& out_loss, double max_budget, bool prime_part_only);
 
 bool collect_p3_slices_rr3(const double* al, const double* be, int n,
                        double p3_l, double p3_u, int depth, int max_depth,
@@ -750,6 +822,7 @@ bool collect_p3_slices_rr3(const double* al, const double* be, int n,
     double rmax = (r1_max_override > 0.0) ? std::min(r1_max_override, p3_u) : p3_u;
     bool cert = ordered ? direct_hb_with_rmax(al3, be3, n + 1, rmax)
                         : direct_hb_unordered(al3, be3, n + 1, rmax);
+    if (!cert && PCD && rmax >= p3_u - 1e-15) cert = pcd_cert(al3, be3, n + 1, p3_l);
     if (cert) return true;
     double z3 = maxz_b(be3, n + 1);
     if (z3 > 0.0 && z3 < p3_u) {
@@ -764,16 +837,25 @@ bool collect_p3_slices_rr3(const double* al, const double* be, int n,
             return true;
         }
     }
-    if (depth >= 2 && n == 2) {
+    if (depth >= 2 && n == 2 && RR3) {
         double uu3 = (1.0 - al3[0] - al3[1] - al3[2]) / al3[2];
         if (uu3 < 2.0 - EPS) {
             double l3 = 0.0;
-            if (role_reversal_3d(al3, be3, l3, loss_disc - rr3_loss_acc)) {
+            if (role_reversal_3d(al3, be3, l3, loss_disc - rr3_loss_acc, false)) {
                 rr3_slices.push_back({p3_l, p3_u, l3});
                 rr3_loss_acc += l3;
                 return true;
             }
             if (depth >= max_depth) { tl_fkind = 2; tl_fp3l = p3_l; tl_fp3u = p3_u; tl_fu3 = uu3; return false; }
+        } else if (PCD && uu3 < 3.0 - EPS && pcd_comp_only(al3, be3, n + 1, p3_l)) {
+            // 2 <= u3 < 3: composite cofactor part certified directly (PCD); prime part by role reversal.
+            double l3 = 0.0;
+            if (role_reversal_3d(al3, be3, l3, loss_disc - rr3_loss_acc, true)) {
+                rr3_slices.push_back({p3_l, p3_u, l3});
+                rr3_loss_acc += l3;
+                return true;
+            }
+            if (depth >= max_depth) { tl_fkind = 4; tl_fp3l = p3_l; tl_fp3u = p3_u; tl_fu3 = uu3; return false; }
         } else if (depth >= max_depth) {
             tl_fkind = 1; tl_fp3l = p3_l; tl_fp3u = p3_u; tl_fu3 = uu3;
             return false;
@@ -798,6 +880,7 @@ bool collect_p3_slices(const double* al, const double* be, int n,
     double rmax = (r1_max_override > 0.0) ? std::min(r1_max_override, p3_u) : p3_u;
     bool cert = ordered ? direct_hb_with_rmax(al3, be3, n + 1, rmax)
                         : direct_hb_unordered(al3, be3, n + 1, rmax);
+    if (!cert && PCD && rmax >= p3_u - 1e-15) cert = pcd_cert(al3, be3, n + 1, p3_l);
     if (cert) return true;
     double z3 = maxz_b(be3, n + 1);
     if (z3 > 0.0 && z3 < p3_u) {
@@ -830,6 +913,7 @@ double rr3_p4_rec(const double* ral, const double* rbe, double p4_l, double p4_u
     double al4[4] = {ral[0], ral[1], ral[2], p4_l};
     double be4[4] = {rbe[0], rbe[1], rbe[2], p4_u};
     if (direct_hb_unordered(al4, be4, 4, p4_u)) return 0.0;
+    if (PCD && pcd_cert(al4, be4, 4, p4_l)) return 0.0;
 
     if (depth >= max_depth || (p4_u - p4_l) <= h_dec) {
         double ul4 = (alI - p4_u) / p4_u;
@@ -870,6 +954,7 @@ double rr3_p4_rec(const double* ral, const double* rbe, double p4_l, double p4_u
                         double al6[6] = {al4[0], al4[1], al4[2], al4[3], p5_l, p6_l};
                         double be6[6] = {be4[0], be4[1], be4[2], be4[3], p5_u, p6_u};
                         if (direct_hb_unordered(al6, be6, 6, p6_u)) continue;
+                        if (PCD && pcd_cert(al6, be6, 6, p6_l)) continue;
                         double ul6 = (alI - p4_u - p5_u - p6_u) / p6_u;
                         double uu6 = (beI - p4_l - p5_l - p6_l) / p6_l;
                         if (uu6 < 1.0) continue;
@@ -893,7 +978,7 @@ double rr3_p4_rec(const double* ral, const double* rbe, double p4_l, double p4_u
     return l1 + l2;
 }
 
-bool role_reversal_3d(const double* al3, const double* be3, double& out_loss, double max_budget) {
+bool role_reversal_3d(const double* al3, const double* be3, double& out_loss, double max_budget, bool prime_part_only = false) {
     double sum_al = al3[0] + al3[1] + al3[2];
     double sum_be = be3[0] + be3[1] + be3[2];
     double s3_l = std::max(0.0, 1.0 - sum_be);
@@ -901,7 +986,7 @@ bool role_reversal_3d(const double* al3, const double* be3, double& out_loss, do
     double ul3 = s3_l / be3[2];
     double uu3 = s3_u / al3[2];
     if (uu3 < 1.0) { out_loss = 0.0; return true; }
-    if (uu3 >= 2.0 - EPS || s3_l <= EPS) return false;
+    if ((!prime_part_only && uu3 >= 2.0 - EPS) || s3_l <= EPS) return false;
 
     double meas3 = exact_ordered_meas(al3, be3, 3);
     double meas_p3 = (be3[2] / s3_l) * meas3;
@@ -968,6 +1053,7 @@ double role_reversal_4d(const double* al, const double* be, double loss_disc, in
         }
     }
     double loss_comp = w_comp * meas4;
+    if (PCD && loss_comp > 0.0 && uu < 3.0 - EPS && pcd_comp_only(al, be, 4, al[3])) loss_comp = 0.0;
     if (loss_comp >= loss_disc) {
         loss_by_n_thread[tid][4] += loss_disc;
         return loss_disc;
@@ -1034,6 +1120,7 @@ double role_reversal_4d(const double* al, const double* be, double loss_disc, in
                 double al6[6] = {ral[0], ral[1], ral[2], ral[3], p5_l, p6_l};
                 double be6[6] = {rbe[0], rbe[1], rbe[2], rbe[3], p5_u, p6_u};
                 if (direct_hb_unordered(al6, be6, 6, p6_u)) continue;
+                if (PCD && pcd_cert(al6, be6, 6, p6_l)) continue;
 
                 double ul6 = (al[I] - p5_u - p6_u) / p6_u;
                 double uu6 = (be[I] - p5_l - p6_l) / p6_l;
@@ -1074,6 +1161,7 @@ double process(const double* al_in, const double* be_in, int n, int tid, int n4_
 
     if (n == 2 && boxB1B2(al[0], be[0], al[1], be[1])) return 0.0;
     if (direct_hb(al, be, n)) return 0.0;
+    if (PCD && pcd_cert(al, be, n, al[n - 1])) return 0.0;
 
     double loss_disc = discard_box(al, be, n);
     if (n + 2 > MAXN) {
@@ -1205,6 +1293,7 @@ double process_n2_adaptive(double al0, double be0, double al1, double be1, int d
     if (boxB1B2(al0, be0, al1, be1)) return 0.0;
     double al[2] = {al0, al1}, be[2] = {be0, be1};
     if (direct_hb(al, be, 2)) return 0.0;
+    if (PCD && pcd_cert(al, be, 2, al[1])) return 0.0;
     if (ADAPT_DEPTH > 0 && depth < ADAPT_DEPTH) {
         double m0 = 0.5 * (al0 + be0);
         double m1 = 0.5 * (al1 + be1);
@@ -1295,11 +1384,23 @@ int main(int argc, char** argv) {
     if (const char* e = std::getenv("ZSEARCH")) ZSEARCH = std::atoi(e);
     if (const char* e = std::getenv("R1NT")) R1NT = std::atoi(e);
     if (const char* e = std::getenv("RRZS")) RRZS = std::atoi(e);
+    if (const char* e = std::getenv("RR3")) RR3 = std::atoi(e);
+    if (const char* e = std::getenv("PCD")) PCD = std::atoi(e);
+    if (const char* e = std::getenv("PCD_W")) PCD_W = std::atof(e);
+    if (const char* e = std::getenv("PCD_MAXITEMS")) PCD_MAXITEMS = std::atoi(e);
     if (const char* e = std::getenv("HB_STEP")) G_HB_STEP = std::atof(e);
     if (const char* e = std::getenv("JSTEP")) G_JSTEP = std::atof(e);
     if (const char* e = std::getenv("ZS_MIN")) ZS_MIN = std::atof(e);
     if (const char* e = std::getenv("ZS_ITERS")) ZS_ITERS = std::atoi(e);
     if (const char* e = std::getenv("NTHREADS")) NTHREADS = std::max(1, std::min(64, std::atoi(e)));
+    // env TASKMOD=k:m: process only the level-2 boxes with task index % m == k.  The loss is a sum over boxes,
+    // so the m partial LOSS values (and n2/n4/... parts) add up to the full run; used for resumable runs.
+    int TASK_K = 0, TASK_M = 1;
+    if (const char* e = std::getenv("TASKMOD")) {
+        char* p = nullptr; long k = std::strtol(e, &p, 10); long m = (p && *p == ':') ? std::strtol(p + 1, nullptr, 10) : 0;
+        if (m < 1 || k < 0 || k >= m) { std::cerr << "bad TASKMOD (use k:m with 0 <= k < m)\n"; return 2; }
+        TASK_K = (int)k; TASK_M = (int)m;
+    }
     for (int t = 0; t < 64; ++t)
         for (int k = 0; k < 10; ++k) loss_by_n_thread[t][k] = 0.0;
 
@@ -1308,6 +1409,7 @@ int main(int argc, char** argv) {
         while (true) {
             size_t idx = next_idx.fetch_add(1);
             if (idx >= tasks.size()) break;
+            if ((int)(idx % (size_t)TASK_M) != TASK_K) continue;
             const auto& tk = tasks[idx];
             loc += process_n2_adaptive(tk.al0, tk.be0, tk.al1, tk.be1, 0, tid);
         }
@@ -1331,14 +1433,15 @@ int main(int argc, char** argv) {
     auto t1 = std::chrono::steady_clock::now();
     double secs = std::chrono::duration<double>(t1 - t0).count();
 
-    std::cout << std::fixed << std::setprecision(6)
+    std::cout << std::fixed << std::setprecision(TASK_M > 1 ? 10 : 6)   // partial runs: more digits for summing
               << "r=" << R_PARAM << " MODE=" << MODE << " HB=" << USE_HB
               << " HB2=" << USE_HB2 << " ORD=" << USE_EXACT_ORD << " ZC=" << USE_ZETA_CERT
               << " MAXN=" << MAXN << " 1/HC=" << (int)std::round(1.0/HC) << " KD=" << KD
               << " ADAPT=" << ADAPT_DEPTH << " P3A=" << P3_ADAPT_MAX
               << " N4A=" << N4_ADAPT_MAX << " RR=" << USE_ROLE_REV
               << " ZS=" << ZSEARCH << " R1NT=" << R1NT << " RRZS=" << RRZS
-              << " HBS=" << G_HB_STEP << " JS=" << G_JSTEP
+              << " HBS=" << G_HB_STEP << " JS=" << G_JSTEP << (RR3 ? "" : " RR3=0") << (PCD ? " PCD=1" : "")
+              << (TASK_M > 1 ? " TASKMOD=" + std::to_string(TASK_K) + ":" + std::to_string(TASK_M) : std::string())
               << " LOSS=" << total_loss << " [n2=" << nsum[2]
               << " n4=" << nsum[4]
               << " n6=" << nsum[6]
