@@ -45,19 +45,22 @@ inline bool tab_ok(double Al, double Au, double Bl, double Bu, double Cl, double
     if (Au < Al || Bu < Bl || Cu < Cl) return false;
     if (Al < 0 || Bl < 0 || Cl < 0) return false;
     if (Au > 1.0 || Bu > 1.0 || Cu > 1.0) return false;
-    int i0 = std::max(0, (int)std::floor(Al * TAB_N));
-    int i1 = std::min(TAB_N, (int)std::floor(Au * TAB_N));
-    int j_lo_b = std::max(0, (int)std::floor(Bl * TAB_N));
-    int j_hi_b = std::min(TAB_N, (int)std::floor(Bu * TAB_N));
+    // All arguments of floor below are >= 0 here, so a truncating cast gives the same integers.
+    const int N = TAB_N;
+    int i0 = (int)(Al * N);
+    int i1 = std::min(N, (int)(Au * N));
+    int j_lo_b = (int)(Bl * N);
+    int j_hi_b = std::min(N, (int)(Bu * N));
+    const int c_lo = (int)((1.0 - Cu) * N) - 2;
+    const int c_hi = (int)((1.0 - Cl) * N);
+    const int* ps = BADPS.data();
+    const size_t W = (size_t)N + 2;
     for (int i = i0; i <= i1; ++i) {
-        int j_lo_c = (int)std::floor((1.0 - Cu) * TAB_N) - i - 2;
-        int j_hi_c = (int)std::floor((1.0 - Cl) * TAB_N) - i;
-        int j0 = std::max(j_lo_b, j_lo_c);
-        int j1 = std::min(j_hi_b, j_hi_c);
+        int j0 = std::max(j_lo_b, c_lo - i);
+        int j1 = std::min(j_hi_b, c_hi - i);
         if (j0 <= j1) {
-            if (j0 < 0 || j1 > TAB_N) return false;
-            int bad = BADPS[(size_t)i * (TAB_N + 2) + (j1 + 1)] - BADPS[(size_t)i * (TAB_N + 2) + j0];
-            if (bad > 0) return false;
+            const int* row = ps + (size_t)i * W;
+            if (row[j1 + 1] - row[j0] > 0) return false;
         }
     }
     return true;
@@ -231,42 +234,81 @@ inline bool pred_nt(double Al, double Au, double Bl, double Bu, double Cl, doubl
     return false;
 }
 // ntidx: index of the item that is the sieve piece R_1 (>= z_1), or -1.
-bool any_abc_arr_nt(const double* fl, const double* fu, int k, int ntidx) {
-    int p3 = 1;
-    for (int i = 1; i < k; ++i) p3 *= 3;
-    for (int code = 0; code < p3; ++code) {
-        int tmp = code;
-        double Al = fl[0], Au = fu[0], Bl = 0, Bu = 0, Cl = 0, Cu = 0;
-        int cntB = 0, cntC = 0;
-        bool ntA = (ntidx == 0), ntB = false, ntC = false;
-        for (int i = 1; i < k; ++i) {
-            int g = tmp % 3; tmp /= 3;
-            if (g == 0) { Al += fl[i]; Au += fu[i]; if (i == ntidx) ntA = true; }
-            else if (g == 1) { Bl += fl[i]; Bu += fu[i]; cntB++; if (i == ntidx) ntB = true; }
-            else { Cl += fl[i]; Cu += fu[i]; cntC++; if (i == ntidx) ntC = true; }
-        }
-        if (cntB == 0 || cntC == 0) continue;
-        if (pred_nt(Al, Au, Bl, Bu, Cl, Cu, ntA, ntB, ntC)) return true;
+// TAB3 (env TAB3=1, default off): also consult the table with the group A in the third ('c') slot.  The table
+// is symmetric in a <-> b (checked at load time) and the certification is symmetric in the three factors, so
+// the three slot choices for c are the three distinct orientations; the default code uses only c = C and c = B.
+int TAB3 = 0;
+// pred(A,B,C) || pred(A,C,B), evaluated with one pass over the six p75 role orders (they coincide).
+inline bool pred2(double Al, double Au, double Bl, double Bu, double Cl, double Cu) {
+    double L[3] = {Al, Bl, Cl};
+    double U[3] = {Au, Bu, Cu};
+    static const int perm[6][3] = {{0,1,2},{0,2,1},{1,0,2},{1,2,0},{2,0,1},{2,1,0}};
+    for (int p = 0; p < 6; ++p) {
+        if (p75(L[perm[p][0]], U[perm[p][0]], L[perm[p][1]], U[perm[p][1]], L[perm[p][2]], U[perm[p][2]])) return true;
+    }
+    if (MODE >= 1 && TAB_N > 0) {
+        if (tab_ok(Al, Au, Bl, Bu, Cl, Cu)) return true;
+        if (tab_ok(Al, Au, Cl, Cu, Bl, Bu)) return true;
+        if (TAB3 && tab_ok(Bl, Bu, Cl, Cu, Al, Au)) return true;
     }
     return false;
 }
-bool any_abc_arr(const double* fl, const double* fu, int k) {
-    int p3 = 1;
-    for (int i = 1; i < k; ++i) p3 *= 3;
-    for (int code = 0; code < p3; ++code) {
-        int tmp = code;
-        double Al = fl[0], Au = fu[0], Bl = 0, Bu = 0, Cl = 0, Cu = 0;
-        int cntB = 0, cntC = 0;
-        for (int i = 1; i < k; ++i) {
-            int g = tmp % 3; tmp /= 3;
-            if (g == 0) { Al += fl[i]; Au += fu[i]; }
-            else if (g == 1) { Bl += fl[i]; Bu += fu[i]; cntB++; }
-            else { Cl += fl[i]; Cu += fu[i]; cntC++; }
-        }
-        if (cntB == 0 || cntC == 0) continue;
-        if (pred(Al, Au, Bl, Bu, Cl, Cu)) return true;
+inline bool pred_nt2(double Al, double Au, double Bl, double Bu, double Cl, double Cu,
+                     bool ntA, bool ntB, bool ntC) {
+    double L[3] = {Al, Bl, Cl};
+    double U[3] = {Au, Bu, Cu};
+    bool F[3] = {ntA, ntB, ntC};
+    static const int perm[6][3] = {{0,1,2},{0,2,1},{1,0,2},{1,2,0},{2,0,1},{2,1,0}};
+    for (int p = 0; p < 6; ++p) {
+        int a = perm[p][0], b = perm[p][1], c = perm[p][2];
+        if (p75_nt(L[a], U[a], L[b], U[b], L[c], U[c], F[a], F[b], F[c])) return true;
+    }
+    if (MODE >= 1 && TAB_N > 0) {
+        if (tab_ok(Al, Au, Bl, Bu, Cl, Cu)) return true;
+        if (tab_ok(Al, Au, Cl, Cu, Bl, Bu)) return true;
+        if (TAB3 && tab_ok(Bl, Bu, Cl, Cu, Al, Au)) return true;
     }
     return false;
+}
+// Depth-first enumeration of the same groupings (item 0 in A; items 1..k-1 to A, B or C).  Each group's
+// bounds are accumulated in increasing item order, exactly as in the base-3 loop, so every pred_nt call
+// sees bit-identical arguments; only the order of the (side-effect free) calls differs.
+static bool abc_nt_dfs(const double* fl, const double* fu, int k, int ntidx, int i,
+                       double Al, double Au, double Bl, double Bu, double Cl, double Cu,
+                       int cntB, int cntC, bool ntA, bool ntB, bool ntC) {
+    if (i == k) {
+        if (cntB == 0 || cntC == 0) return false;
+        // This leaf stands for the two groupings (A,B,C) and (A,C,B) of the base-3 loop: the six p75 role
+        // orders are the same for both, the table is consulted in both orientations.
+        return pred_nt2(Al, Au, Bl, Bu, Cl, Cu, ntA, ntB, ntC);
+    }
+    if ((cntB == 0) + (cntC == 0) > k - i) return false;
+    bool isnt = (i == ntidx);
+    if (abc_nt_dfs(fl, fu, k, ntidx, i + 1, Al + fl[i], Au + fu[i], Bl, Bu, Cl, Cu, cntB, cntC, ntA || isnt, ntB, ntC)) return true;
+    if (abc_nt_dfs(fl, fu, k, ntidx, i + 1, Al, Au, Bl + fl[i], Bu + fu[i], Cl, Cu, cntB + 1, cntC, ntA, ntB || isnt, ntC)) return true;
+    if (cntB == 0 && cntC == 0) return false;   // canonical: the first item outside A goes to B
+    return abc_nt_dfs(fl, fu, k, ntidx, i + 1, Al, Au, Bl, Bu, Cl + fl[i], Cu + fu[i], cntB, cntC + 1, ntA, ntB, ntC || isnt);
+}
+bool any_abc_arr_nt(const double* fl, const double* fu, int k, int ntidx) {
+    if (k < 3) return false;
+    // Bl, Bu, Cl, Cu start at 0.0 as in the loop (0.0 + x == x exactly).
+    return abc_nt_dfs(fl, fu, k, ntidx, 1, fl[0], fu[0], 0.0, 0.0, 0.0, 0.0, 0, 0, ntidx == 0, false, false);
+}
+static bool abc_dfs(const double* fl, const double* fu, int k, int i,
+                    double Al, double Au, double Bl, double Bu, double Cl, double Cu, int cntB, int cntC) {
+    if (i == k) {
+        if (cntB == 0 || cntC == 0) return false;
+        return pred2(Al, Au, Bl, Bu, Cl, Cu);
+    }
+    if ((cntB == 0) + (cntC == 0) > k - i) return false;
+    if (abc_dfs(fl, fu, k, i + 1, Al + fl[i], Au + fu[i], Bl, Bu, Cl, Cu, cntB, cntC)) return true;
+    if (abc_dfs(fl, fu, k, i + 1, Al, Au, Bl + fl[i], Bu + fu[i], Cl, Cu, cntB + 1, cntC)) return true;
+    if (cntB == 0 && cntC == 0) return false;   // canonical: the first item outside A goes to B
+    return abc_dfs(fl, fu, k, i + 1, Al, Au, Bl, Bu, Cl + fl[i], Cu + fu[i], cntB, cntC + 1);
+}
+bool any_abc_arr(const double* fl, const double* fu, int k) {
+    if (k < 3) return false;
+    return abc_dfs(fl, fu, k, 1, fl[0], fu[0], 0.0, 0.0, 0.0, 0.0, 0, 0);
 }
 
 bool careful_rec(const double* al, const double* be, int n,
@@ -1777,6 +1819,14 @@ int main(int argc, char** argv) {
     if (const char* e = std::getenv("RRMEAS")) RRMEAS = std::max(0, std::min(8, std::atoi(e)));
     if (const char* e = std::getenv("DISCK")) DISCK = std::max(0, std::min(16, std::atoi(e)));
     if (const char* e = std::getenv("PCD")) PCD = std::atoi(e);
+    if (const char* e = std::getenv("TAB3")) TAB3 = std::atoi(e);
+    if (TAB3 && TAB_N > 0) {
+        for (int i = 0; i <= TAB_N; ++i)
+            for (int j = 0; j < i; ++j)
+                if (TAB[(size_t)i * (TAB_N + 1) + j] != TAB[(size_t)j * (TAB_N + 1) + i]) {
+                    std::cerr << "TAB3 needs a table symmetric in a <-> b\n"; return 1;
+                }
+    }
     if (const char* e = std::getenv("PCD_W")) PCD_W = std::atof(e);
     if (const char* e = std::getenv("PCD_MAXITEMS")) PCD_MAXITEMS = std::atoi(e);
     if (const char* e = std::getenv("HB_STEP")) G_HB_STEP = std::atof(e);
@@ -1873,7 +1923,7 @@ int main(int argc, char** argv) {
               << " ADAPT=" << ADAPT_DEPTH << " P3A=" << P3_ADAPT_MAX
               << " N4A=" << N4_ADAPT_MAX << " RR=" << USE_ROLE_REV
               << " ZS=" << ZSEARCH << " R1NT=" << R1NT << " RRZS=" << RRZS
-              << " HBS=" << G_HB_STEP << " JS=" << G_JSTEP << (RR3 ? "" : " RR3=0") << (RR4CHK ? " RR4CHK=1" : "") << (RR3C ? " RR3C=1" : "") << (RR2 ? " RR2=1" : "") << (ZRAISE ? " ZRAISE=1" : "") << (PCD ? " PCD=1" : "") << (RRH != 0.02 ? " RRH=" + std::to_string(RRH) : std::string()) << (RRD != 2 ? " RRD=" + std::to_string(RRD) : std::string()) << (RRD5 != 1 ? " RRD5=" + std::to_string(RRD5) : std::string()) << (RR3C2 ? " RR3C2=1" : "") << (RRGEN ? " RRGEN=1" : "") << (RRMEAS ? " RRMEAS=" + std::to_string(RRMEAS) : std::string()) << (DISCK ? " DISCK=" + std::to_string(DISCK) : std::string())
+              << " HBS=" << G_HB_STEP << " JS=" << G_JSTEP << (RR3 ? "" : " RR3=0") << (RR4CHK ? " RR4CHK=1" : "") << (RR3C ? " RR3C=1" : "") << (RR2 ? " RR2=1" : "") << (ZRAISE ? " ZRAISE=1" : "") << (PCD ? " PCD=1" : "") << (RRH != 0.02 ? " RRH=" + std::to_string(RRH) : std::string()) << (RRD != 2 ? " RRD=" + std::to_string(RRD) : std::string()) << (RRD5 != 1 ? " RRD5=" + std::to_string(RRD5) : std::string()) << (RR3C2 ? " RR3C2=1" : "") << (RRGEN ? " RRGEN=1" : "") << (RRMEAS ? " RRMEAS=" + std::to_string(RRMEAS) : std::string()) << (DISCK ? " DISCK=" + std::to_string(DISCK) : std::string()) << (TAB3 ? " TAB3=1" : "")
               << (TASK_M > 1 ? " TASKMOD=" + std::to_string(TASK_K) + ":" + std::to_string(TASK_M) : std::string())
               << (task_on.empty() ? std::string() : std::string(" TASKLIST"))
               << " LOSS=" << total_loss << " [n2=" << nsum[2]
