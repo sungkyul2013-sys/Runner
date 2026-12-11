@@ -1713,14 +1713,44 @@ int main(int argc, char** argv) {
     for (int t = 0; t < 64; ++t)
         for (int k = 0; k < 10; ++k) loss_by_n_thread[t][k] = 0.0;
 
+    // env TASKLIST=file: process only the level-2 boxes whose task index is listed (first integer of each line).
+    // env TASKLOG=file: write one line per processed box: "idx al0 be0 al1 be1 loss n2 n4 n6 n8 seconds".
+    // The task indices depend only on r, 1/HC and KD.  Each box's loss is an upper bound computed independently,
+    // so boxes computed with different refinement settings may be combined (box by box) into a valid total.
+    std::vector<char> task_on;
+    if (const char* e = std::getenv("TASKLIST")) {
+        std::ifstream tf(e);
+        if (!tf) { std::cerr << "cannot read TASKLIST " << e << "\n"; return 2; }
+        task_on.assign(tasks.size(), 0);
+        std::string line; size_t cnt = 0;
+        while (std::getline(tf, line)) {
+            if (line.empty() || line[0] == '#') continue;
+            long v = std::strtol(line.c_str(), nullptr, 10);
+            if (v >= 0 && (size_t)v < tasks.size()) { if (!task_on[v]) cnt++; task_on[v] = 1; }
+        }
+        std::cerr << "TASKLIST: " << cnt << " of " << tasks.size() << " boxes\n";
+    }
+    const char* tasklog_path = std::getenv("TASKLOG");
+    std::vector<std::vector<std::array<double, 11>>> task_rec(NTHREADS);
+
     auto worker = [&](int tid) {
         double loc = 0.0;
         while (true) {
             size_t idx = next_idx.fetch_add(1);
             if (idx >= tasks.size()) break;
             if ((int)(idx % (size_t)TASK_M) != TASK_K) continue;
+            if (!task_on.empty() && !task_on[idx]) continue;
             const auto& tk = tasks[idx];
-            loc += process_n2_adaptive(tk.al0, tk.be0, tk.al1, tk.be1, 0, tid);
+            double before[10];
+            for (int k = 0; k < 10; ++k) before[k] = loss_by_n_thread[tid][k];
+            auto tt0 = std::chrono::steady_clock::now();
+            double l = process_n2_adaptive(tk.al0, tk.be0, tk.al1, tk.be1, 0, tid);
+            double tsec = std::chrono::duration<double>(std::chrono::steady_clock::now() - tt0).count();
+            loc += l;
+            if (tasklog_path)
+                task_rec[tid].push_back({(double)idx, tk.al0, tk.be0, tk.al1, tk.be1, l,
+                                         loss_by_n_thread[tid][2] - before[2], loss_by_n_thread[tid][4] - before[4],
+                                         loss_by_n_thread[tid][6] - before[6], loss_by_n_thread[tid][8] - before[8], tsec});
         }
         thread_loss[tid] = loc;
     };
@@ -1739,10 +1769,22 @@ int main(int argc, char** argv) {
             for (int k = 0; k < 10; ++k) df << a[k] << (k == 9 ? '\n' : ' ');
         }
     }
+    if (tasklog_path) {
+        std::vector<std::array<double, 11>> all;
+        for (int t = 0; t < NTHREADS; ++t) all.insert(all.end(), task_rec[t].begin(), task_rec[t].end());
+        std::sort(all.begin(), all.end(), [](const std::array<double, 11>& a, const std::array<double, 11>& b) { return a[0] < b[0]; });
+        std::ofstream lf(tasklog_path);
+        lf.precision(12);
+        for (auto& a : all) {
+            lf << (long)a[0];
+            for (int k = 1; k < 11; ++k) lf << ' ' << a[k];
+            lf << '\n';
+        }
+    }
     auto t1 = std::chrono::steady_clock::now();
     double secs = std::chrono::duration<double>(t1 - t0).count();
 
-    std::cout << std::fixed << std::setprecision(TASK_M > 1 ? 10 : 6)   // partial runs: more digits for summing
+    std::cout << std::fixed << std::setprecision((TASK_M > 1 || !task_on.empty()) ? 10 : 6)   // partial runs: more digits for summing
               << "r=" << R_PARAM << " MODE=" << MODE << " HB=" << USE_HB
               << " HB2=" << USE_HB2 << " ORD=" << USE_EXACT_ORD << " ZC=" << USE_ZETA_CERT
               << " MAXN=" << MAXN << " 1/HC=" << (int)std::round(1.0/HC) << " KD=" << KD
@@ -1751,6 +1793,7 @@ int main(int argc, char** argv) {
               << " ZS=" << ZSEARCH << " R1NT=" << R1NT << " RRZS=" << RRZS
               << " HBS=" << G_HB_STEP << " JS=" << G_JSTEP << (RR3 ? "" : " RR3=0") << (RR4CHK ? " RR4CHK=1" : "") << (RR3C ? " RR3C=1" : "") << (RR2 ? " RR2=1" : "") << (ZRAISE ? " ZRAISE=1" : "") << (PCD ? " PCD=1" : "") << (RRH != 0.02 ? " RRH=" + std::to_string(RRH) : std::string()) << (RRD != 2 ? " RRD=" + std::to_string(RRD) : std::string()) << (RRD5 != 1 ? " RRD5=" + std::to_string(RRD5) : std::string()) << (RR3C2 ? " RR3C2=1" : "") << (RRGEN ? " RRGEN=1" : "")
               << (TASK_M > 1 ? " TASKMOD=" + std::to_string(TASK_K) + ":" + std::to_string(TASK_M) : std::string())
+              << (task_on.empty() ? std::string() : std::string(" TASKLIST"))
               << " LOSS=" << total_loss << " [n2=" << nsum[2]
               << " n4=" << nsum[4]
               << " n6=" << nsum[6]
