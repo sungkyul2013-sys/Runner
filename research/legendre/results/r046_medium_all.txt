@@ -1,0 +1,22 @@
+r = 0.046, medium settings, every improvement, N = 2000 tables: LOSS = 1.0497186402 (> 1: not passing at these settings).
+
+Run: q/q4.sh in 4 resumable parts (TASKMOD=k:4), 4 threads each, started 06:51 UTC 2026-12-11 after a container restart.
+env NTHREADS=4 ZSEARCH=1 R1NT=1 RRZS=1 RR4CHK=1 RR3C=1 RR3C3=1 ZRAISE=1 PCD=1 TAB3=1 BREAKDOWN=1 RRH=0.005 RRD=6 RRMEAS=2 DISCK=3 TASKMOD=k:4 TASKLOG=m046_partk.log \
+  ./sieve 0.046 2 1 200 1 t046_2000.bin 6 1 1 1 z046_2000.bin -2 200 3 2
+
+sieve binary md5 513b6eda29dcc46f8dc1893da71adba0 (same binary as the r=0.048 run; built from commit 86e122a)
+t046_2000.bin md5 0d64804c786d81586bb56306eb6ea222 (tablegen_flags, TG_DEPTH=9 TG_SPLIT58=1, certified=111159 extra=1042)
+z046_2000.bin md5 93d615cf5422e570187bcf45c6182e62 (zeta_tablegen_v2_opt, certified=850595)
+
+Parts:
+  part 0: LOSS=0.2612252977 [n2=0.1029294394 n4=0.1544058860 n6=0.0038899723 n8=0.0000000000] {inside n4: rr3=0.0800986486 of which rr3c=0.0044711778; 4D-RR composite=0.0018321526} (743.44s)
+  part 1: LOSS=0.2634118410 [n2=0.1003912052 n4=0.1594596864 n6=0.0035609494 n8=0.0000000000] {inside n4: rr3=0.0828785173 of which rr3c=0.0048957296; 4D-RR composite=0.0020651631} (800.55s)
+  part 2: LOSS=0.2605344213 [n2=0.0972441046 n4=0.1587536141 n6=0.0045367026 n8=0.0000000000] {inside n4: rr3=0.0816674170 of which rr3c=0.0043319007; 4D-RR composite=0.0020980296} (800.98s)
+  part 3: LOSS=0.2645470802 [n2=0.1076233822 n4=0.1533351729 n6=0.0035885251 n8=0.0000000000] {inside n4: rr3=0.0795577328 of which rr3c=0.0039231846; 4D-RR composite=0.0021593948} (730.90s)
+
+Total: LOSS=1.0497186402 [n2=0.408188 n4=0.625954 n6=0.015576] (sum of the four parts; per-box log sum identical)
+
+Concentration: 607 of 3353 level-2 boxes carry all of n2 (0.408) and 80% of the CPU time.
+Top boxes by loss: 400 -> 0.351, 800 -> 0.628, 1200 -> 0.849, 1600 -> 0.995 (of 1.050).
+
+Per-box log (idx al0 be0 al1 be1 loss n2 n4 n6 n8 seconds): r046_medium_all_perbox.log.gz

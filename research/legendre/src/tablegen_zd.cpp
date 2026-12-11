@@ -111,10 +111,53 @@ void add_gm12_1(std::vector<Cand>& out, const double ws[3], double gamma_sub, in
     out.push_back(std::move(c));
 }
 
+// Mixed powers (env TG_MIX=W, default 0 = off): P = F_0^{w0} F_1^{w1} F_2^{w2} with 0 <= w_k <= W not all equal on
+// their support (equal powers are already in the main loop) and length sum w_k a_k <= 3.  Every bound used here
+// (MVT, Huxley, Heath-Brown 1979, Jutila, Guth-Maynard Thm 1.1) holds for any Dirichlet polynomial with
+// coefficients x^{o(1)} and any length, and |P(it)| = prod |F_k(it)|^{w_k}, so these are valid candidates.
+int TG_MIX = 0;
+void add_mixed_cands(std::vector<Cand>& cands, const double al[3], const double au[3], int kit) {
+    for (int w0 = 0; w0 <= TG_MIX; ++w0) for (int w1 = 0; w1 <= TG_MIX; ++w1) for (int w2 = 0; w2 <= TG_MIX; ++w2) {
+        int wv[3] = {w0, w1, w2};
+        int nz = 0, wmin = 1 << 30, wmx = 0;
+        for (int k = 0; k < 3; ++k) if (wv[k] > 0) { nz++; wmin = std::min(wmin, wv[k]); wmx = std::max(wmx, wv[k]); }
+        if (nz < 2 || wmin == wmx) continue;
+        double q = 0.0, qmax = 0.0;
+        for (int k = 0; k < 3; ++k) { q += wv[k] * al[k]; qmax += wv[k] * au[k]; }
+        if (q <= 0.0 || q > 3.0 + 1e-12) continue;
+        double ws[3] = {(double)w0, (double)w1, (double)w2};
+        { Cand c; c.terms.push_back({0.0, {2*ws[0], 2*ws[1], 2*ws[2]}, {-2*ws[0], -2*ws[1], -2*ws[2]}});
+          c.terms.push_back({TAU, {1*ws[0], 1*ws[1], 1*ws[2]}, {-2*ws[0], -2*ws[1], -2*ws[2]}}); cands.push_back(c); }
+        if (kit >= 1) {
+          Cand c; c.terms.push_back({0.0, {2*ws[0], 2*ws[1], 2*ws[2]}, {-2*ws[0], -2*ws[1], -2*ws[2]}});
+          c.terms.push_back({TAU, {4*ws[0], 4*ws[1], 4*ws[2]}, {-6*ws[0], -6*ws[1], -6*ws[2]}}); cands.push_back(c); }
+        if (kit >= 1) {
+          Cand c; c.terms.push_back({0.0, {2*ws[0], 2*ws[1], 2*ws[2]}, {-2*ws[0], -2*ws[1], -2*ws[2]}});
+          c.terms.push_back({TAU, {10*ws[0], 10*ws[1], 10*ws[2]}, {-13*ws[0], -13*ws[1], -13*ws[2]}}); cands.push_back(c); }
+        if (kit >= 1) {
+          static const int jks[] = {2, 3, 4, 5, 6, 8};
+          for (int jk : jks) {
+            double a1 = 4.0 - 2.0 / jk, b1 = 6.0 - 2.0 / jk, a2 = 6.0 * jk, b2 = 8.0 * jk;
+            Cand c;
+            c.terms.push_back({0.0, {2*ws[0], 2*ws[1], 2*ws[2]}, {-2*ws[0], -2*ws[1], -2*ws[2]}});
+            c.terms.push_back({TAU, {a1*ws[0], a1*ws[1], a1*ws[2]}, {-b1*ws[0], -b1*ws[1], -b1*ws[2]}});
+            c.terms.push_back({TAU, {a2*ws[0], a2*ws[1], a2*ws[2]}, {-b2*ws[0], -b2*ws[1], -b2*ws[2]}});
+            cands.push_back(c);
+          }
+        }
+        if (kit >= 2) {
+          Cand c; c.terms.push_back({0.0, {2*ws[0], 2*ws[1], 2*ws[2]}, {-2*ws[0], -2*ws[1], -2*ws[2]}});
+          c.terms.push_back({0.0, {3.6*ws[0], 3.6*ws[1], 3.6*ws[2]}, {-4*ws[0], -4*ws[1], -4*ws[2]}});
+          c.terms.push_back({TAU, {2.4*ws[0], 2.4*ws[1], 2.4*ws[2]}, {-4*ws[0], -4*ws[1], -4*ws[2]}}); cands.push_back(c); }
+        (void)qmax;
+    }
+}
+
 std::vector<Cand> build_cands_base(const double al[3], const double au[3], int kit) {
     std::vector<Cand> cands;
     { Cand c; c.terms.push_back({TAU, {0,0,0}, {0,0,0}}); cands.push_back(c); }
     add_zd_cands(cands, al);
+    if (TG_MIX > 0) add_mixed_cands(cands, al, au, kit);
     for (int mask = 1; mask < 8; ++mask) {
         double p = 0.0, p_max = 0.0;
         for (int k = 0; k < 3; ++k) {
@@ -431,6 +474,7 @@ int main(int argc, char** argv) {
     if (const char* e = std::getenv("ZD_MINLEN")) ZD_MINLEN = std::atof(e);
     if (const char* e = std::getenv("ZD_SCALE")) ZD_SCALE = std::atof(e);
     if (const char* e = std::getenv("ZD_TTY")) ZD_TTY = std::atoi(e);
+    if (const char* e = std::getenv("TG_MIX")) TG_MIX = std::atoi(e);
     if (const char* e = std::getenv("ZD_SING")) ZD_SING = std::atof(e);
     if (const char* e = std::getenv("ZD_SGM")) ZD_SGM = std::atof(e);
     const bool sym = ((ZD_MASK & 1) == ((ZD_MASK >> 1) & 1));   // factors 0 and 1 interchangeable?
@@ -507,6 +551,7 @@ int main(int argc, char** argv) {
               << " lp_pass=" << lp_pass_cnt.load()
               << (ZD_MASK ? " ZD_MASK=" + std::to_string(ZD_MASK) + " ZD_MINLEN=" + std::to_string(ZD_MINLEN) : std::string())
               << (ZD_TTY ? " ZD_TTY=1" : "")
+              << (TG_MIX ? " TG_MIX=" + std::to_string(TG_MIX) : std::string())
               << (ZD_SCALE != 1.0 ? " ZD_SCALE=" + std::to_string(ZD_SCALE) + " (TEST ONLY, NOT VALID)" : std::string())
               << ((ZD_SING != 1.0 || ZD_SGM != 1.0) ? " ZD_SING=" + std::to_string(ZD_SING) + " ZD_SGM=" + std::to_string(ZD_SGM) + " (TEST ONLY, NOT VALID)" : std::string())
               << " (" << secs << "s)" << std::endl;

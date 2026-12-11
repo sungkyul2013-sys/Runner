@@ -136,6 +136,10 @@ int USE_ROLE_REV = 1;
 // >= z_1 (R_1 runs over primes in [z_1, z)), which is all Prop 6.1(i)/(ii) ask of a factor
 // ('A, B, C >= z_1'); its length exponent may therefore be ~0.  Flags ntA/ntB/ntC mark such groups.
 int R1NT = 0;
+int ZLO = 1;  // zeta case (check_factors): scan the zeta length h over [1/4, 1 - sum al].  ZLO=0 restores the old
+              // range [max(1/4, 1 - sum be), 1 - sum al], which misses h < 1 - sum be when the R_i take length
+              // (found 2026-12-11; runs before that date used the old range).
+int SLICEMIN = 0;  // env SLICEMIN=1: per p3 slice (n = 2) use min(z3-decomposition loss, role-reversal loss)
 inline bool p75_nt(double Al, double Au, double Bl, double Bu, double Cl, double Cu,
                    bool ntA, bool ntB, bool ntC) {
     if ((!ntA && Al < EPS) || (!ntB && Bl < EPS) || (!ntC && Cl < EPS)) return false;
@@ -341,7 +345,7 @@ bool check_factors(const double* al, const double* be, int n, double r1_max) {
         vals[n] = std::max(0.0, 0.75 - sum_al);
         if (!two_parts_arr(vals, n + 1)) {
             if (!USE_ZETA_CERT) return false;
-            double z_min = std::max(0.25, 1.0 - sum_be);
+            double z_min = ZLO ? 0.25 : std::max(0.25, 1.0 - sum_be);   // ZLO=1: every zeta length h >= 1/4 (R_i may take length)
             double z_max = 1.0 - sum_al;
             const double ZSTEP = 0.005;
             int nsteps = std::max(1, (int)std::ceil((z_max - z_min) / ZSTEP));
@@ -1706,6 +1710,41 @@ double role_reversal_2d(const double* al, const double* be, double loss_disc) {
     return best_total;
 }
 
+// SLICEMIN helper: role-reversal cost of a level-3 slice (al3, be3) (n = 2), the same choices as in
+// collect_p3_slices_rr3 (u3 < 2: RR3; 2 <= u3 < 3: RR3C prime + composite; 3 <= u3 < 4: RR3C3; PCD variant).
+// Returns true with out (total) and out_c (composite part, bookkeeping) if a role reversal below budget exists.
+bool slice_rr_cost(const double* al3, const double* be3, double budget, double& out, double& out_c) {
+    out = 0.0; out_c = 0.0;
+    if (!RR3 || budget <= 0.0) return false;
+    double uu3 = (1.0 - al3[0] - al3[1] - al3[2]) / al3[2];
+    if (uu3 < 2.0 - EPS) {
+        double l3 = 0.0;
+        if (role_reversal_3d(al3, be3, l3, budget, false)) { out = l3; return true; }
+        return false;
+    }
+    if (RR3C && uu3 < 3.0 - EPS) {
+        double lp = 0.0, lc = 0.0;
+        if (role_reversal_3d(al3, be3, lp, budget, true) && role_reversal_3d_comp(al3, be3, lc, budget - lp)) {
+            out = lp + lc; out_c = lc; return true;
+        }
+        return false;
+    }
+    if (RR3C && RR3C3 && uu3 < 4.0 - EPS) {
+        double lp = 0.0, lc = 0.0, lc3 = 0.0;
+        if (role_reversal_3d(al3, be3, lp, budget, true) &&
+            role_reversal_3d_comp(al3, be3, lc, budget - lp, true) &&
+            role_reversal_3d_comp3(al3, be3, lc3, budget - lp - lc)) {
+            out = lp + lc + lc3; out_c = lc + lc3; return true;
+        }
+        return false;
+    }
+    if (PCD && uu3 < 3.0 - EPS && pcd_comp_only(al3, be3, 3, al3[2])) {
+        double l3 = 0.0;
+        if (role_reversal_3d(al3, be3, l3, budget, true)) { out = l3; return true; }
+    }
+    return false;
+}
+
 double process(const double* al_in, const double* be_in, int n, int tid, int n4_depth = 0) {
     double al[16], be[16];
     for (int i = 0; i < n; ++i) { al[i] = al_in[i]; be[i] = be_in[i]; }
@@ -1775,6 +1814,7 @@ double process(const double* al_in, const double* be_in, int n, int tid, int n4_
             loss_by_n_thread[tid][3] += rr3_loss_acc;                 // bookkeeping: all RR3 losses (inside n4)
             loss_by_n_thread[tid][5] += tl_rr3c_acc - rr3c_c0;        // bookkeeping: composite part (inside n4)
             tl_rr3c_acc = rr3c_c0;
+            if (!(SLICEMIN && n == 2)) {
             if (!aborted) for (const auto& sl : slices) {
                 double p3_l = sl.l, p3_u = sl.u, z3 = sl.z;
                 int steps4 = std::max(1, (int)std::ceil((p3_u - z3) / h_dec));
@@ -1794,6 +1834,50 @@ double process(const double* al_in, const double* be_in, int n, int tid, int n4_
                     }
                 }
                 if (aborted) break;
+            }
+            } else {
+            if (!aborted) for (const auto& sl : slices) {
+                double p3_l = sl.l, p3_u = sl.u, z3 = sl.z;
+                // SLICEMIN: role-reversal alternative for this slice (same term, another valid treatment).
+                double rr_alt = 0.0, rr_alt_c = 0.0;
+                bool have_rr = false;
+                if (SLICEMIN && n == 2) {
+                    double al3s[3] = {al[0], al[1], p3_l}, be3s[3] = {be[0], be[1], p3_u};
+                    have_rr = slice_rr_cost(al3s, be3s, loss_disc - loss_dec, rr_alt, rr_alt_c);
+                }
+                double saved_sl[10];
+                for (int k = 0; k < 10; ++k) saved_sl[k] = loss_by_n_thread[tid][k];
+                double slice_loss = 0.0;
+                bool use_rr = false;
+                int steps4 = std::max(1, (int)std::ceil((p3_u - z3) / h_dec));
+                double step4 = (p3_u - z3) / steps4;
+                for (int s4 = 0; s4 < steps4; ++s4) {
+                    double p4_l = z3 + s4 * step4;
+                    double p4_u = std::min(p3_u, z3 + (s4 + 1) * step4);
+                    if (p4_l >= p3_u) continue;
+                    double nal[16], nbe[16];
+                    for (int i = 0; i < n; ++i) { nal[i] = al[i]; nbe[i] = be[i]; }
+                    nal[n] = p3_l; nbe[n] = p3_u;
+                    nal[n + 1] = p4_l; nbe[n + 1] = p4_u;
+                    slice_loss += process(nal, nbe, n + 2, tid, 0);
+                    if (have_rr && slice_loss >= rr_alt) { use_rr = true; break; }
+                    if (loss_dec + slice_loss >= loss_disc) {
+                        aborted = true;
+                        break;
+                    }
+                }
+                if (use_rr) {
+                    for (int k = 0; k < 10; ++k) loss_by_n_thread[tid][k] = saved_sl[k];
+                    loss_by_n_thread[tid][4] += rr_alt;
+                    loss_by_n_thread[tid][3] += rr_alt;
+                    loss_by_n_thread[tid][5] += rr_alt_c;
+                    loss_dec += rr_alt;
+                    if (loss_dec >= loss_disc) aborted = true;
+                } else {
+                    loss_dec += slice_loss;
+                }
+                if (aborted) break;
+            }
             }
             diag_loss_dec = loss_dec;
             if (!aborted) {
@@ -1986,6 +2070,8 @@ int main(int argc, char** argv) {
     if (const char* e = std::getenv("PCD")) PCD = std::atoi(e);
     if (const char* e = std::getenv("TAB3")) TAB3 = std::atoi(e);
     if (const char* e = std::getenv("ADMIN")) ADMIN = std::atoi(e);
+    if (const char* e = std::getenv("ZLO")) ZLO = std::atoi(e);
+    if (const char* e = std::getenv("SLICEMIN")) SLICEMIN = std::atoi(e);
     if (TAB3 && TAB_N > 0) {
         for (int i = 0; i <= TAB_N; ++i)
             for (int j = 0; j < i; ++j)
@@ -2089,7 +2175,7 @@ int main(int argc, char** argv) {
               << " ADAPT=" << ADAPT_DEPTH << " P3A=" << P3_ADAPT_MAX
               << " N4A=" << N4_ADAPT_MAX << " RR=" << USE_ROLE_REV
               << " ZS=" << ZSEARCH << " R1NT=" << R1NT << " RRZS=" << RRZS
-              << " HBS=" << G_HB_STEP << " JS=" << G_JSTEP << (RR3 ? "" : " RR3=0") << (RR4CHK ? " RR4CHK=1" : "") << (RR3C ? " RR3C=1" : "") << (RR3C3 ? " RR3C3=1" : "") << (RR2 ? " RR2=1" : "") << (ZRAISE ? " ZRAISE=1" : "") << (PCD ? " PCD=1" : "") << (RRH != 0.02 ? " RRH=" + std::to_string(RRH) : std::string()) << (RRD != 2 ? " RRD=" + std::to_string(RRD) : std::string()) << (RRD5 != 1 ? " RRD5=" + std::to_string(RRD5) : std::string()) << (RR3C2 ? " RR3C2=1" : "") << (RRGEN ? " RRGEN=1" : "") << (RRMEAS ? " RRMEAS=" + std::to_string(RRMEAS) : std::string()) << (DISCK ? " DISCK=" + std::to_string(DISCK) : std::string()) << (TAB3 ? " TAB3=1" : "") << (ADMIN ? " ADMIN=1" : "")
+              << " HBS=" << G_HB_STEP << " JS=" << G_JSTEP << (RR3 ? "" : " RR3=0") << (RR4CHK ? " RR4CHK=1" : "") << (RR3C ? " RR3C=1" : "") << (RR3C3 ? " RR3C3=1" : "") << (RR2 ? " RR2=1" : "") << (ZRAISE ? " ZRAISE=1" : "") << (PCD ? " PCD=1" : "") << (RRH != 0.02 ? " RRH=" + std::to_string(RRH) : std::string()) << (RRD != 2 ? " RRD=" + std::to_string(RRD) : std::string()) << (RRD5 != 1 ? " RRD5=" + std::to_string(RRD5) : std::string()) << (RR3C2 ? " RR3C2=1" : "") << (RRGEN ? " RRGEN=1" : "") << (RRMEAS ? " RRMEAS=" + std::to_string(RRMEAS) : std::string()) << (DISCK ? " DISCK=" + std::to_string(DISCK) : std::string()) << (TAB3 ? " TAB3=1" : "") << (ADMIN ? " ADMIN=1" : "") << (ZLO ? " ZLO=1" : " ZLO=0(old-range)") << (SLICEMIN ? " SLICEMIN=1" : "")
               << (TASK_M > 1 ? " TASKMOD=" + std::to_string(TASK_K) + ":" + std::to_string(TASK_M) : std::string())
               << (task_on.empty() ? std::string() : std::string(" TASKLIST"))
               << " LOSS=" << total_loss << " [n2=" << nsum[2]

@@ -142,3 +142,66 @@
   When the whole-box value is kept, its loss counters and diagnostic records are restored too.
   Default (ADMIN=0) identity: 120 random r=0.048 boxes, medium settings, all switches: LOSS 0.0296937422
   with the previous binary and with the new one (per-box columns identical).
+
+## UPDATE (session 5, 2026-12-11): zeta-case h range (ZLO), SLICEMIN, ZSPLIT
+- FINDING (while writing R048_PROOF_KO.md 6.3): check_factors' zeta branch, when two_parts fails and the zeta
+  table is used, scanned the zeta length h only over [max(1/4, 1 - sum be), 1 - sum al].  [J] Lemma 4.7 /
+  Information 4.15: the sum is mu(r) xi(h) Delta(p1..pn r q1..qn0 h, m); the R_i (from r) are each shorter than
+  min(x^{1/4}, z) but their number and total length are unrestricted, so h = 1 - sum p - sum R can be anywhere in
+  [1/4, 1 - sum al].  The part [1/4, 1 - sum be) was never checked (when sum be < 3/4).  Present in the original
+  paper code (original/rig7_combined_audited.cpp:243, original/exp_rr3d_n6.cpp:243).  [J]'s own test
+  (two_parts with the R bundle 3/4 - sum al) covers all h, so only the table branch had the gap.
+- FIX: z_min = 1/4 (env ZLO, now default 1; ZLO=0 restores the old range for reproducing older runs).
+  B (M-side p's + all R's) keeps its range [1 - h_u - N_u, 1 - h_l - N_l], so small h means long B.
+- Other zeta-table users checked: hb_zeta_case_single / hb_joint_factor scan the zeta piece length from 1/4 to
+  be[i] and lump everything else into one factor with range [1 - z_u - N_u, 1 - z_l - N_l]: no gap.  PCD has no
+  zeta factor (prime polynomials only).
+- RESULT (full rerun, r=0.048 medium, same tables/switches + ZLO=1): LOSS=0.949152 [n2 0.278826 n4 0.655136
+  (rr3 0.411193, rr3c 0.018285, 4D composite 0.010411) n6 0.015189], +0.022266 (+2.4%) over 0.926886; passes.
+  Per box: 1289 up (+0.025700), 144 down (-0.003433), 1903 equal; 190 boxes 0 -> positive; 61 boxes newly n2.
+  Largest: boxes 3295-3298 (p1 in [0.498,0.5], p2 in [0.048,0.068]) 0 -> ~1e-3 each: h in [0.25,0.32) fails
+  (independent Python replica of the zeta branch reading the table file: 14 of 41 h-steps fail, none in the old
+  range).  Box 2827: +7.42e-5, all of it the 4D-RR composite part under 12 p3 slices that lost direct
+  certification.  Decreases come from adaptivity (failed slice processing -> ADAPT split -> tighter RR bounds,
+  e.g. box 3285 8.089e-4 -> 6.953e-4), not from the shifted h grid (scratch ZLO=2: old grid kept + separate lower
+  grid gives identical values on 7 decreased boxes).  Old-range per-box values are invalid; no mixing.
+  results/r048_medium_zlo.txt (+ per-box log).  Every earlier value of this code family (r=0.050 0.988899, the
+  BELOW050 numbers, the received documents) used the old range.
+- 15 top boxes, r=0.048 medium: 0.0211607252 -> 0.0212701020 (+0.5%; 5 boxes up, largest 2827 +5.9%).
+  HEAD (ZLO default 1) and the ZLO test build agree box by box on these 15 boxes.
+- SLICEMIN (env, default 0): per p3 slice (n = 2) with a z3, also compute the role-reversal loss of the slice
+  (same choices as collect_p3_slices_rr3 by u3: RR3 / RR3C / RR3C3 / PCD variant, slice_rr_cost()) and switch to it as
+  soon as the z3-decomposition's level-4 losses exceed it.  Two valid treatments of the same negative-sign term,
+  minimum taken; counters of the abandoned decomposition are restored.  Off: identical code path.
+  15 top boxes (ZLO=0): 0.0211607252 -> 0.0075177258 (n2 -> 0), 66 s -> 15 s.  Ported build reproduces it.
+- ZSPLIT (scratch only, not committed): [J] Lemma 7.1's greedy split of the short R_i between B and C in the zeta
+  case (valid when the R/q lengths g < h - 1/4 + r - 3 eps; cf. [J] Lemma 8.3 for c = 0.45).  15 boxes:
+  0.0212701020 -> 0.0212730203 (no gain; the tiny change is the non-monotone z search/slicing).  Not used.
+- Zeta factors and large-value bounds (checked while looking for more certification in the zeta case):
+  [J] Definition 4.16 zeta sums have coefficients xi0 (or xi0 log, xi0 g) with |xi0(h)| <= tau(h) = x^{o(1)}
+  (Lemma 5.3(i)), but not S^{o(1)} as in the zeta-free case (Lemma 5.3(ii)); [J] Prop 6.1(i)/(ii) assume no zeta
+  factor because (5.8)'s first term has only an S^{-eps} margin.  The zeta table generator applies MVT/Huxley/HB/
+  Jutila/GM bounds to subsets that contain the zeta factor A (bc_bounds, mask & 1): sound, since normalising by
+  max|coef| = x^{o(1)} costs x^{o(1)}, absorbed by its strict power margins (x^{-1e-9}); it pairs only B or C
+  with M (conservative).  Using the zeta-free GM table for triples with a zeta factor would need that argument
+  written out (pairing included); not used.
+- Negative-sigma domination (R048 Sec. 5.2/5.3), extended to the full candidate list (the bundle's VERIFY 4.5 only
+  covered MVT/Huxley/GM1.1).  For sigma with negative set N and sigma' = max(sigma,0): targets t57,t1,t2 are
+  non-increasing in each sigma_k, so it suffices to replace the candidate U passing at sigma' by a valid bound U'
+  that uses only factors outside N with U' <= U(sigma').
+  * MVT, Huxley, HB79, Jutila, GM1.1, (12.1)-split: same kind on s\N; each term's a_k-coefficient at sigma_k=0 is
+    positive (split: a_N + (c_T-1)gamma > 0 for gamma <= 4/3), so dropping k lowers every term; empty s\N -> tau,
+    and every candidate has a term >= tau there.  Split condition gamma*q <= tau survives q decreasing.
+  * (12.1) full (q in [3tau/4, tau]): if q' >= 3tau/4 same kind; else split with T1 = N'^{4/3} (valid for all k):
+    split - full = (1-c_T)(tau - 4q'/3) - a_N (q - q') <= [(4/3)(1-c_T) - a_N](q-q') <= 0 for all 8 terms.
+  * Prop 12.1 never passes with sigma_k = 0 in its mask (code guard sigma_k >= 0.7 for every k in prop12_mask).
+  * Convex combos: replace components; theta U1' + (1-theta) U2' >= min(U1', U2').  Split (5.8): replace each.
+  * Zeta table: moments -> tau; Watt, BCR at sigma_A=0 dominate MVT on M = B^w1 C^w2 (BCR needs q_M <= 17tau/33);
+    sigma_B or sigma_C < 0: drop from M (conditions M <= T, T^{17/33} survive; empty M -> 4th moment / 2nd moment).
+    DI not needed (NO_DI table byte-identical).
+
+## UPDATE (2026-12-11, late): committed-source full rerun + rounding test
+- HEAD (ZLO default 1) full rerun r=0.048 medium: LOSS 0.949152, all 3336 boxes identical to the ZLO run (results/r048_medium_head.txt).
+- FROUND near/up/down on the 300 largest-loss boxes (sum 0.2689106385): near identical; up +9.2e-5 (8 up/3 down);
+  down -3.5e-5 (55 up/66 down); per-box changes up to 1.4e-4 = discrete decision/partition changes, cause not traced (#27).
+- (D.2) per-leaf check scripts/d2check.py: 6 slices, 176 p4 leaves, code bound >= exact integral everywhere (min ratio 1.0063).

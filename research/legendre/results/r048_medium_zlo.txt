@@ -1,0 +1,40 @@
+r = 0.048, medium settings, every improvement, N = 2000 tables, zeta-case h range [1/4, 1 - sum al] (ZLO=1), 2026-12-11
+
+Binary: sieve_zlo = src/rr3d_ext.cpp of commit 233c861 + env switch ZLO (z_min = 1/4 when ZLO=1), source md5 d68e9f4393bfdb408c23fecc1b897818,
+        g++ -O2 -march=native -ffp-contract=off -std=c++17 -pthread.  The committed src/rr3d_ext.cpp (ZLO default 1) gives the same
+        per-box values (checked on 15 boxes; SLICEMIN off is the same code path).
+Tables: the same as results/r048_medium_all.txt (GM t048_2000.bin md5 b6b493bd..., zeta z048_2000.bin md5 71342959...).
+Command:
+  NTHREADS=3 ZLO=1 ZSEARCH=1 R1NT=1 RRZS=1 RR4CHK=1 RR3C=1 RR3C3=1 ZRAISE=1 PCD=1 TAB3=1 BREAKDOWN=1 RRH=0.005 RRD=6 \
+  RRMEAS=2 DISCK=3 TASKLOG=zlo048.log ./sieve_zlo 0.048 2 1 200 1 t048_2000.bin 6 1 1 1 z048_2000.bin -2 200 3 2
+Output:
+  r=0.048000 MODE=2 HB=1 HB2=1 ORD=1 ZC=1 MAXN=6 1/HC=200 KD=1 ADAPT=-2 P3A=3 N4A=2 RR=1 ZS=1 R1NT=1 RRZS=1 HBS=0.005000 JS=0.010000 RR4CHK=1 RR3C=1 RR3C3=1 ZRAISE=1 PCD=1 RRH=0.005000 RRD=6 RRMEAS=2 DISCK=3 TAB3=1 ZLO=1 LOSS=0.949152 [n2=0.278826 n4=0.655136 n6=0.015189 n8=0.000000] {inside n4: rr3=0.411193 of which rr3c=0.018285; 4D-RR composite=0.010411} (2860.20s)
+
+Per-box comparison with the old range (results/r048_medium_all_perbox.log.gz):
+  boxes: base 3336, new 3336, common 3336
+    loss base 0.9268855754  new 0.9491520591  diff +0.0222664837
+    n2   base 0.2480966480  new 0.2788262857  diff +0.0307296377
+    n4   base 0.6637753081  new 0.6551364130  diff -0.0086388952
+    n6   base 0.0150136193  new 0.0151893605  diff +0.0001757412
+    cpu  base 7888s  new 8576s
+    boxes changed: up 1289 (sum +0.0256999563), down 144 (sum -0.0034334726), equal 1903
+    largest increases:
+      box  3295 p=[0.498,0.500] q=[0.048,0.053]  0.000000e+00 -> 1.111012e-03 (+1.111e-03)
+      box  3296 p=[0.498,0.500] q=[0.053,0.058]  0.000000e+00 -> 9.194579e-04 (+9.195e-04)
+      box  3297 p=[0.498,0.500] q=[0.058,0.063]  0.000000e+00 -> 7.735122e-04 (+7.735e-04)
+      box  1845 p=[0.348,0.353] q=[0.148,0.153]  1.414352e-04 -> 8.723182e-04 (+7.309e-04)
+      box  1789 p=[0.343,0.348] q=[0.153,0.158]  1.636977e-04 -> 8.352517e-04 (+6.716e-04)
+      box  3298 p=[0.498,0.500] q=[0.063,0.068]  0.000000e+00 -> 6.597604e-04 (+6.598e-04)
+      box  1676 p=[0.333,0.338] q=[0.163,0.168]  2.253162e-04 -> 8.738889e-04 (+6.486e-04)
+      box  1733 p=[0.338,0.343] q=[0.158,0.163]  1.879940e-04 -> 8.078755e-04 (+6.199e-04)
+    largest decreases:
+      box  3310 p=[0.498,0.500] q=[0.123,0.128]  4.854405e-04 -> 2.087277e-04 (-2.767e-04)
+      box  3309 p=[0.498,0.500] q=[0.118,0.123]  4.743090e-04 -> 2.076933e-04 (-2.666e-04)
+      box  3311 p=[0.498,0.500] q=[0.128,0.133]  4.922020e-04 -> 2.337504e-04 (-2.585e-04)
+      box  3308 p=[0.498,0.500] q=[0.113,0.118]  4.610377e-04 -> 2.205590e-04 (-2.405e-04)
+      box  3312 p=[0.498,0.500] q=[0.133,0.138]  4.936910e-04 -> 2.670134e-04 (-2.267e-04)
+      box  3313 p=[0.498,0.500] q=[0.138,0.143]  4.862296e-04 -> 3.115373e-04 (-1.747e-04)
+      box  3307 p=[0.498,0.500] q=[0.108,0.113]  4.136486e-04 -> 2.400971e-04 (-1.736e-04)
+      box  3314 p=[0.498,0.500] q=[0.143,0.148]  4.854515e-04 -> 3.520227e-04 (-1.334e-04)
+
+Per-box log (idx al0 be0 al1 be1 loss n2 n4 n6 n8 seconds): r048_medium_zlo_perbox.log.gz
