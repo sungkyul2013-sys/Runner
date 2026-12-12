@@ -57,7 +57,7 @@ std::vector<Cand> build_zeta_cands_base(const double al[3], const double au[3]) 
     //        T_1 >= A/z_2 = x^{al[0]-o(1)} ([J] Lemma 5.4/5.5), so require M < x^{(17/33) min(al[0], 1/2)}.
     // ZT1=2: in addition require Watt's M <= T_1 at that lowest height.  Default (unset): original thresholds.
     static const int zt1 = std::getenv("ZT1") ? std::atoi(std::getenv("ZT1")) : 0;
-    const double hW = (zt1 >= 2) ? std::min(al[0], TAU) : TAU, tW = (zt1 >= 2) ? -1e-9 : 1e-12;
+    const double hW = (zt1 >= 2) ? std::min(al[0], TAU) : TAU, tW = (zt1 >= 2) ? -1e-9 : 0.0;
     const double hB = (zt1 >= 1) ? std::min(al[0], TAU) : TAU, tB = (zt1 >= 1) ? -1e-9 : 1e-12;
     if (!flag_off("NO_WATT_BCR"))
     for (int w1 = 0; w1 <= 6; ++w1) {
@@ -83,7 +83,7 @@ std::vector<Cand> build_zeta_cands_base(const double al[3], const double au[3]) 
     // int |zeta(1/2+it)|^2 |N(1/2+it)|^2 |K(1/2+it)|^2 dt << T^eps (T + T^{1/2} N^{3/4} K + T^{1/2} N K^{1/2} + N^{7/4} K^{3/2}) for N >= K
     for (int w1 = 1; w1 <= 4; ++w1) {
         for (int w2 = 1; w2 <= 4; ++w2) {
-            if (w1 * al[1] >= w2 * au[2] - 1e-12) {
+            if (w1 * al[1] >= w2 * au[2]) {
                 // N = B^w1 >= K = C^w2
                 Cand c;
                 c.terms.push_back({TAU,       {1.0, 1.0*w1,  1.0*w2}, {-2.0, -2.0*w1, -2.0*w2}});
@@ -92,7 +92,7 @@ std::vector<Cand> build_zeta_cands_base(const double al[3], const double au[3]) 
                 c.terms.push_back({0.0,       {1.0, 2.75*w1, 2.5*w2}, {-2.0, -2.0*w1, -2.0*w2}});
                 a_bounds.push_back(std::move(c));
             }
-            if (w2 * al[2] >= w1 * au[1] - 1e-12) {
+            if (w2 * al[2] >= w1 * au[1]) {
                 // N = C^w2 >= K = B^w1
                 Cand c;
                 c.terms.push_back({TAU,       {1.0, 1.0*w1,  1.0*w2}, {-2.0, -2.0*w1, -2.0*w2}});
@@ -330,7 +330,7 @@ bool cand_passes_box(const Cand& c, double r,
                      const double sl[3], const double su[3]) {
     if (c.prop12_mask != 0) {
         for (int k = 0; k < 3; ++k) {
-            if ((c.prop12_mask & (1 << k)) && sl[k] < 0.7 - 1e-15) return false;
+            if ((c.prop12_mask & (1 << k)) && sl[k] < 0.7) return false;
         }
     }
     bool ok57 = true;
@@ -353,7 +353,7 @@ int TG_DEPTH = 7; int TG_SPLIT58 = 0;
 bool cand_meets(const Cand& c, int tt, int X, double r, const double al[3], const double au[3],
                 const double sl[3], const double su[3]) {
     if (c.prop12_mask != 0) {
-        for (int k = 0; k < 3; ++k) if ((c.prop12_mask & (1 << k)) && sl[k] < 0.7 - 1e-15) return false;
+        for (int k = 0; k < 3; ++k) if ((c.prop12_mask & (1 << k)) && sl[k] < 0.7) return false;
     }
     double tol = (tt == 1) ? T1TOL : T2TOL;
     for (const auto& f : c.terms) if (maxdiff(f, tt, X, r, al, au, sl, su) > tol) return false;

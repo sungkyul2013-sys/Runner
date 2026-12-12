@@ -1,0 +1,124 @@
+checker: chk2 (CERT_SPEC 26cd99e + b9f5f1e 7장)  HB=1 DROP=0 threads=3 time=242.0s
+header: H CERT1 r=0.048000000000000001 EPS=1.0000000000000001e-09 MODE=2 HB=1 HB2=1 ORD=1 ZC=1 MAXN=6 HC=0.0050000000000000001 KD=1 ADAPT=-2 HC_DEC=0.0050000000000000001 P3A=3 N4A=2 RR=1 ZS=1 ZS_MIN=0.0040000000000000001 ZS_ITERS=8 R1NT=1 RRZS=1 RR3=1 RR3C=1 RR3C3=1 RR4CHK=1 ZRAISE=1 PCD=1 PCD_W=0.0040000000000000001 PCD_MAXITEMS=7 RRH=0.0050000000000000001 RRD=6 RRD5=1 RRMEAS=2 DISCK=3 TAB3=1 ZLO=1 HBS=0.0050000000000000001 JS=0.01 HR1=0.001 table=t048_2000.bin ztable=z048_2000.bin
+lines read: 16051848
+boxes: 3336 (file order ascending: no)
+T-box grid: 3336 boxes; corners off the grid 0; min a2 96/2000, max a1 1000/2000; uncovered cells of the region 0; cells covered more than once 0; boxes not meeting the region 0
+content digest: 514c97e8020137cc55a2c2520974ca35
+total checker loss bound: 0.9346492959
+sum of TE (program): 0.9491520591
+failures: 10
+fallback loss (failed claims discarded): 0.0000005539
+coordinates parsed: 53666265, snapped to k/2000: 12386653 (of which not exactly k/2000 as doubles: 12386325), within (1e-15, 1e-12) of the grid: 0
+gaps after snapping: 24021 (largest width 5.55e-17)
+tiny pieces: 0
+rho shorter than the true range: 17766 (largest 1.71e-16)
+GM table asymmetric cells: 0
+
+gaps by place | touching piece | result:
+  GB-child | B dc | widened                          11
+  GB-child | B dec | widened                         3
+  GB-child | B disc | widened                        35
+  GB-child | B empty | widened                       36
+  GB-child | B split | widened                       66
+  P-root | P bisect | widened                        19534
+  R-full | R c2 full | widened                       2
+  R-full | R p full | widened                        110
+  R-full | R p4 full | widened                       4041
+  X | X dc | widened                                 8
+  dec-Q | Q bisect | widened                         2
+  dec-Q | Q dc | widened                             32
+  dec-Q | Q dec | widened                            8
+  dec-Q | Q empty | widened                          16
+  six-Q | Q bisect | widened                         5
+  six-Q | Q dc | widened                             10
+  six-Q | Q pcd | widened                            102
+
+record counts:
+  B2 dc                    220
+  B2 dec                   4523
+  B2 dec D                 1282
+  B2 dec L                 3241
+  B2 disc                  5489
+  B2 empty                 192
+  B2 pcd                   1
+  B2 split                 2363
+  B4 dc                    344958
+  B4 dec                   72048
+  B4 dec D                 20750
+  B4 dec L                 51298
+  B4 disc                  1785573
+  B4 empty                 106103
+  B4 pcd                   12770
+  B4 rr4                   45564
+  B4 split                 664600
+  B6 dc                    139477
+  B6 disc                  88961
+  B6 empty                 280
+  B6 pcd                   800
+  C pcd                    475
+  C val                    45089
+  P bisect                 4604254
+  P dc                     575251
+  P disc                   3893562
+  P pcd                    34321
+  P six                    241034
+  P six D                  88581
+  P six L                  152453
+  Q bisect                 111574
+  Q dc                     1076221
+  Q dec                    218408
+  Q dec D                  146132
+  Q dec L                  72276
+  Q empty                  24529
+  Q pcd                    94100
+  Q rr3                    97256
+  Q rr3c                   20359
+  Q rr3c3                  1958
+  Q@M3 bisect              93614
+  Q@M3 dc                  20615
+  Q@M3 dec                 39228
+  Q@M3 empty               24509
+  Q@M3 pcd                 1271
+  Q@M3 rr3                 97256
+  Q@M3 rr3c                20359
+  Q@M3 rr3c3               1958
+  Q@M5 bisect              8876
+  Q@M5 dc                  257535
+  Q@M5 dec                 70642
+  Q@M5 pcd                 14590
+  Q@R5 bisect              26
+  Q@R5 dc                  205
+  Q@R5 pcd                 21
+  Q@S5 bisect              9058
+  Q@S5 dc                  797866
+  Q@S5 dec                 108538
+  Q@S5 empty               20
+  Q@S5 pcd                 78218
+  R c2 full                39
+  R c2 pcd                 1062
+  R c2 rev                 21213
+  R c2 zero2               3
+  R c3 pcd                 1958
+  R p full                 872
+  R p rev                  118701
+  R p4 full                45539
+  R p4 rev                 25
+  X dc                     19058
+  X disc                   145980
+  X pcd                    1285
+
+loss by kind:
+  B2 disc                                      0.2777015188
+  B4 disc                                      0.2329073994
+  B6 disc                                      0.0151894390
+  C val                                        0.0103303258
+  P disc                                       0.4203322820
+  X disc S5                                    0.0000226664
+  widened pieces: first reading removed        -0.0218343355
+  widened pieces: second reading               0.0218343355
+
+fallback loss by kind:
+  B2 pcd                   0.0000005539
+
+check_factors calls: 4436447, DC passed by HB single: 99342, by HB joint: 1067
+table queries on a segment or point (closed-cell coverage): covered 0, not covered 229122

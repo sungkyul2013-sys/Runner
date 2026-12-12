@@ -6,7 +6,7 @@
 
 | 폴더 | 과제 | 판정 |
 |---|---|---|
-| `V1/` | 인증서 독립 검사기 | 실패 0 (표 칸 경계 10⁻¹⁵ 허용과 EPS/2). 검사기의 손실 상한 합 0.9346492908 |
+| `V1/` | 인증서 독립 검사기 | 첫 실행판 `chk.cpp`: 실패 0 (표 칸 경계 10⁻¹⁵ 허용과 EPS/2), 손실 상한 합 0.9346492908. 명세 7장대로 고친 `chk2.cpp`: 확인하지 못한 판정 10건 (상자 7개), 손실 상한 합 0.9346492959 (1.5절) |
 | `V5/` | 표 생성기의 구간 산술 | GM 표, 제타 표 (`ZT1=1`) 모두 원래 표와 바이트 단위로 같음 |
 | `V6/` | 부록 D 독립 검토 | 치명적 오류 0, 고칠 빈틈 2, 작은 지적 13 |
 
@@ -34,7 +34,7 @@ V1 과 V5 는 N = 2000 표를 씁니다. V1 은 인증서도 씁니다. 크기 �
 
 이 절의 소스와 기록은 V1 의 첫 실행판 (2026-12-12) 입니다. 이 실행은 `CERT_SPEC_KO.md` 7장의 좌표 규칙 (격자점 맞춤, EPS/2) 을 정하기 전에
 했고, 검사기의 표 칸 경계 허용 (기본 10⁻¹⁵) 과 EPS/2 완화가 그 규칙과 같은 판정이라는 것은 `V1/RESULT.md` 4절에 있습니다.
-정한 규칙대로 고친 검사기와 그 결과는 다음 판에서 이 절에 더합니다.
+정한 규칙대로 고친 검사기와 그 결과는 1.5절에 있습니다.
 
 ### 1.1 빌드
 
@@ -75,6 +75,24 @@ python3 -I verify/V1/fp.py results/cert048_perbox.txt.gz cert048.txt.gz         
 
 `V1/sieve_run.out`: V1 이 인증서를 다시 만든 체 프로그램의 출력 (`LOSS=0.949152 [n2=0.278826 n4=0.655136 n6=0.015189 n8=0.000000]`, 1856초).
 
+### 1.5 명세 7장대로 고친 검사기 (`V1/chk2.cpp`, 2026-12-12, 과제 A)
+
+`CERT_SPEC_KO.md` 7장 (b9f5f1e 판) 의 규칙 (격자점 맞춤, EPS/2, 닫힌 칸, 틈 넓히기), 5.2절의 HB 절차, 4.3절, 8장의 지문대로 다시 짠 검사기입니다.
+첫 실행판처럼 체 소스와 `cert_read.py` 는 보지 않았습니다. 결과와 해석은 보고서 부록 G.7 의 과제 A 항목에 있습니다.
+
+```
+g++ -O2 -march=native -ffp-contract=off -std=c++17 -pthread -o build/chk2 verify/V1/chk2.cpp -lz -lcrypto -lquadmath
+mkdir -p build/out_chk2
+./build/chk2 cert048.txt.gz t048_2000.bin z048_2000.bin build/out_chk2 3
+```
+
+- zlib, OpenSSL (md5), libquadmath 이 필요합니다. 인자는 1.2절과 같습니다. 출력 폴더는 미리 만들어야 합니다.
+- 출력: `summary.txt`, `fails.tsv`, `gaps.tsv` (틈마다 상자, 위치, 닿은 조각, 끝점, 폭, 처리), `perbox.tsv`, `boxmd5.txt` (상자 지문). 진행 상황은 표준 오류로 나옵니다.
+- 기대값 (표준 오류의 마지막 줄): `TOTAL 0.9346492959 TE 0.9491520591 fails 10 fallback 0.0000005539 gaps 24021 digest 514c97e8020137cc55a2c2520974ca35`
+  (기록: `V1/out_chk2/`. `gaps.tsv`, `perbox.tsv` 는 gzip 으로 넣음).
+- 환경 변수 (모두 비교용이고 기본은 꺼짐): `DROP=1` 은 상한이 EPS 이하인 HB 조각을 뺍니다 (프로그램의 동작. 결과는 같음). `NOHB=1` 은 HB 판정을 끕니다.
+  `CELLTOL=t` 는 표 질의를 1/2000 단위로 t 만큼 줄이는 진단이며 명세의 규칙이 아닙니다 (`summary.txt` 에 그것으로만 통과한 질의 수를 적음).
+
 ## 2. V5 표 생성기의 구간 산술
 
 ### 2.1 빌드
@@ -83,7 +101,8 @@ python3 -I verify/V1/fp.py results/cert048_perbox.txt.gz cert048.txt.gz         
 
 ```
 mkdir -p build
-sh verify/V5/make_orig_tg_h.sh src/tablegen_flags.cpp && mv orig_tg.h build/   # src/tablegen_flags.cpp 의 md5 는 dd9658a55d3752976ca7ff2b649816b9
+git show 26cd99e:research/legendre/src/tablegen_flags.cpp > build/tablegen_flags_v5.cpp   # V5 가 쓴 판, md5 dd9658a55d3752976ca7ff2b649816b9
+sh verify/V5/make_orig_tg_h.sh build/tablegen_flags_v5.cpp && mv orig_tg.h build/
 g++ -O2 -march=native -frounding-math -ffp-contract=off -std=c++17 -pthread -Ibuild -o build/ivtg verify/V5/ivtg.cpp
 g++ -O2 -march=native -frounding-math -ffp-contract=off -std=c++17 -pthread -o build/ivzeta verify/V5/ivzeta.cpp
 g++ -O2 -frounding-math -ffp-contract=off -std=c++17 -o build/ivtest verify/V5/ivtest.cpp && ./build/ivtest   # 마지막 줄 ok=1

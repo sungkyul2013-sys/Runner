@@ -233,7 +233,7 @@ bool cand_passes_box(const Cand& c, double r,
                      const double sl[3], const double su[3]) {
     if (c.prop12_mask != 0) {
         for (int k = 0; k < 3; ++k) {
-            if ((c.prop12_mask & (1 << k)) && sl[k] < 0.7 - 1e-15) return false;
+            if ((c.prop12_mask & (1 << k)) && sl[k] < 0.7) return false;
         }
     }
     bool ok57 = true;
@@ -259,7 +259,7 @@ bool lp_feasible_point(const std::vector<Cand>& cands, double r, const double am
         for (int m = 0; m < M; ++m) {
             if (cands[m].prop12_mask != 0) {
                 bool okp = true;
-                for (int k = 0; k < 3; ++k) if ((cands[m].prop12_mask & (1 << k)) && pt[k] < 0.7 - 1e-15) { okp = false; break; }
+                for (int k = 0; k < 3; ++k) if ((cands[m].prop12_mask & (1 << k)) && pt[k] < 0.7) { okp = false; break; }
                 if (!okp) continue;
             }
             double v1 = -1e9, v2 = -1e9;
@@ -283,7 +283,7 @@ int TG_DEPTH = 7; int TG_SPLIT58 = 0;
 bool cand_meets(const Cand& c, int tt, int X, double r, const double al[3], const double au[3],
                 const double sl[3], const double su[3]) {
     if (c.prop12_mask != 0) {
-        for (int k = 0; k < 3; ++k) if ((c.prop12_mask & (1 << k)) && sl[k] < 0.7 - 1e-15) return false;
+        for (int k = 0; k < 3; ++k) if ((c.prop12_mask & (1 << k)) && sl[k] < 0.7) return false;
     }
     double tol = (tt == 0) ? T57TOL : (tt == 1 ? T1TOL : T2TOL);
     for (const auto& f : c.terms) if (maxdiff(f, tt, X, r, al, au, sl, su) > tol) return false;
