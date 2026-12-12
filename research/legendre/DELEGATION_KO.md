@@ -18,6 +18,9 @@
 
 ### V2. 입력 정리 대조
 
+- **상태 (2026-12-12).** 외부 감사가 BCR 의 높이 조건 문제를 찾았고, 확인해 보니 결과에 영향이 없습니다 (`R048_PROOF_KO.md` 5.3절 "높이 조건",
+  부록 E #14, `results/r048_bcr_check.txt`). Watt 의 원 진술 (∫_0^T 꼴인지, M 의 범위) 은 아직 원문으로 확인하지 않았지만, Watt·BCR 을
+  모두 빼고 계산해도 LOSS 가 상자별로 같으므로 결과는 두 정리에 기대지 않습니다.
 - **대상.** GM 정리 1.1, GM (12.1), GM 명제 12.1 (Guth–Maynard, arXiv:2405.20552), Huxley 큰 값 정리, Heath-Brown 1979, Jutila (k = 2–6, 8),
   [TTY] (14), (15), Lemma 28 (arXiv:2207.08209 등 보고서가 인용한 판), Watt (∫|ζ|⁴|M|²), Bettin–Chandee–Radziwiłł (∫|ζ|²|M|², M ≤ T^{17/33}),
   Bourgain μ(1/2) ≤ 13/84, Heath-Brown 12차 모멘트, 4차 모멘트, [J] Lemma 5.3, 5.8, 5.9, 5.10, Prop 2.2.

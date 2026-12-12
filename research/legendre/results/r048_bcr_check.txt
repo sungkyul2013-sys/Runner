@@ -1,0 +1,21 @@
+# r = 0.048, N = 2000: zeta-table height check for Watt/BCR (external audit V2), 2026-12-12
+# generator: src/zeta_tablegen_flags.cpp (commit 04000c5), g++ -O2 -march=native -ffp-contract=off -pthread
+## original thresholds (= original/zeta_tablegen_v2_opt.cpp): 854798 cells, md5 71342959de242fcc0f6218cc72439d92
+## ZT1=1 ./zgen 0.048 2000 2 z048_zt1.bin
+Generated z048_zt1.bin N=2000 r=0.048 certified=854798 extra=0 (453.677s)
+## ZT1=2 ./zgen 0.048 2000 1 z048_zt2.bin
+Generated z048_zt2.bin N=2000 r=0.048 certified=854798 extra=0 (930.309s)
+71342959de242fcc0f6218cc72439d92  z048_zt2.bin
+## NO_WATT_BCR=1 ./zgen 0.048 2000 2 z048_nowb.bin
+Generated z048_nowb.bin N=2000 r=0.048 certified=850251 extra=101 (506.588s)
+## cell comparison against the original table
+z048_zt1.bin 4004017 71342959de242fcc0f6218cc72439d92
+ header 16 cells lost 0 gained 0
+ sample lost (i,j): []
+z048_nowb.bin 4004017 86ce34c0e193f3d40532fb7e89b5992b
+ header 16 cells lost 4547 gained 0
+ sample lost (i,j): [(703, 254), (703, 263), (703, 272), (703, 273), (703, 1022), (703, 1023), (703, 1024), (703, 1033), (703, 1042), (704, 253), (704, 254), (704, 255)]
+ i range 703 951  j range 3 1046
+## sieve with the NO_WATT_BCR table (main configuration, R048_PROOF_KO.md 9.1, 3 threads)
+r=0.048000 MODE=2 HB=1 HB2=1 ORD=1 ZC=1 MAXN=6 1/HC=200 KD=1 ADAPT=-2 P3A=3 N4A=2 RR=1 ZS=1 R1NT=1 RRZS=1 HBS=0.005000 JS=0.010000 RR4CHK=1 RR3C=1 RR3C3=1 ZRAISE=1 PCD=1 RRH=0.005000 RRD=6 RRMEAS=2 DISCK=3 TAB3=1 ZLO=1 LOSS=0.949152 [n2=0.278826 n4=0.655136 n6=0.015189 n8=0.000000] {inside n4: rr3=0.411193 of which rr3c=0.018285; 4D-RR composite=0.010411} (2371.86s)
+## per-box comparison with results/r048_medium_zlo_perbox.log.gz (column 6 = box loss): 3336 boxes, 0 differ (|diff| <= 1e-12), sums 0.9491521 / 0.9491521
