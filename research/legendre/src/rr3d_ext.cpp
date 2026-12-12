@@ -10,8 +10,33 @@
 #include <atomic>
 #include <chrono>
 #include <string>
+#include <cstdio>
+#include <cstdarg>
+#include <mutex>
 
 static const double EPS = 1e-9;
+
+// ---- certificate output (env CERT=file; default off; format: CERT_SPEC_KO.md) -----------------------------
+// Every level-2 box writes the tree of treatments the sieve finally used, one record per line, numbers as %.17g
+// (exact doubles).  Records of abandoned attempts are cut off again (ctrunc), so only the accepted tree remains.
+// The output never feeds back into the computation: with CERT unset every helper returns at once.
+int CERT_ON = 0;
+thread_local std::string tl_cert;
+static inline size_t cmark() { return tl_cert.size(); }
+static inline void ctrunc(size_t m) { if (CERT_ON && tl_cert.size() > m) tl_cert.resize(m); }
+static void cput(const char* fmt, ...) {
+    if (!CERT_ON) return;
+    char buf[512];
+    va_list ap; va_start(ap, fmt);
+    int k = vsnprintf(buf, sizeof buf, fmt, ap);
+    va_end(ap);
+    if (k >= (int)sizeof buf) { std::fprintf(stderr, "CERT record too long\n"); std::exit(3); }
+    if (k > 0) tl_cert.append(buf, k);
+}
+static void cnums(const double* a, const double* b, int n) {   // appends " a0 b0 a1 b1 ..."
+    if (!CERT_ON) return;
+    for (int i = 0; i < n; ++i) cput(" %.17g %.17g", a[i], b[i]);
+}
 
 int TAB_N = 0;
 double TAB_R = 0.0;
@@ -1048,22 +1073,25 @@ bool collect_p3_slices_rr3(const double* al, const double* be, int n,
                        std::vector<P3Slice>& slices,
                        std::vector<RR3Slice>& rr3_slices,
                        double& rr3_loss_acc, double loss_disc) {
-    if (p3_u <= p3_l + 1e-15) return true;
+    if (p3_u <= p3_l + 1e-15) { cput("Q %.17g %.17g tiny\n", p3_l, p3_u); return true; }
     double sum_al = 0.0;
     for (int i = 0; i < n; ++i) sum_al += al[i];
-    if (sum_al + 2.0 * p3_l > 1.0 + EPS) return true;
+    if (sum_al + 2.0 * p3_l > 1.0 + EPS) { cput("Q %.17g %.17g empty\n", p3_l, p3_u); return true; }
     double al3[16], be3[16];
     for (int i = 0; i < n; ++i) { al3[i] = al[i]; be3[i] = be[i]; }
     al3[n] = p3_l; be3[n] = p3_u;
     double rmax = (r1_max_override > 0.0) ? std::min(r1_max_override, p3_u) : p3_u;
     bool cert = ordered ? direct_hb_with_rmax(al3, be3, n + 1, rmax)
                         : direct_hb_unordered(al3, be3, n + 1, rmax);
-    if (!cert && PCD && rmax >= p3_u - 1e-15) cert = pcd_cert(al3, be3, n + 1, p3_l);
-    if (cert) return true;
+    bool cpcd = false;
+    if (!cert && PCD && rmax >= p3_u - 1e-15) cpcd = cert = pcd_cert(al3, be3, n + 1, p3_l);
+    if (cert) { cput("Q %.17g %.17g %s %.17g\n", p3_l, p3_u, cpcd ? "pcd" : "dc", cpcd ? p3_l : rmax); return true; }
     double z3 = maxz_b(be3, n + 1);
     if (z3 > 0.0 && z3 < p3_u) {
-        if (z3 < p3_l) z3 = zraise(al3, be3, n + 1, ordered, z3, p3_l);
+        char zk = 'L';
+        if (z3 < p3_l) { double z0 = z3; z3 = zraise(al3, be3, n + 1, ordered, z3, p3_l); if (z3 != z0) zk = 'D'; }
         slices.push_back({p3_l, p3_u, z3});
+        cput("Q %.17g %.17g dec %.17g %c\n", p3_l, p3_u, z3, zk);
         return true;
     }
     if (ZSEARCH) {
@@ -1071,6 +1099,7 @@ bool collect_p3_slices_rr3(const double* al, const double* be, int n,
         double zz = zsearch(al3, be3, n + 1, ordered, p3_l);
         if (zz > 0.0 && zz < p3_u) {
             slices.push_back({p3_l, p3_u, zz});
+            cput("Q %.17g %.17g dec %.17g D\n", p3_l, p3_u, zz);
             return true;
         }
     }
@@ -1078,46 +1107,62 @@ bool collect_p3_slices_rr3(const double* al, const double* be, int n,
         double uu3 = (1.0 - al3[0] - al3[1] - al3[2]) / al3[2];
         if (uu3 < 2.0 - EPS) {
             double l3 = 0.0;
+            size_t cm = cmark();
+            cput("Q %.17g %.17g rr3\n", p3_l, p3_u);
             if (role_reversal_3d(al3, be3, l3, loss_disc - rr3_loss_acc, false)) {
                 rr3_slices.push_back({p3_l, p3_u, l3});
                 rr3_loss_acc += l3;
+                cput("QR %.17g\n", l3);
                 return true;
             }
+            ctrunc(cm);
             if (depth >= max_depth) { tl_fkind = 2; tl_fp3l = p3_l; tl_fp3u = p3_u; tl_fu3 = uu3; return false; }
         } else if (RR3C && uu3 < 3.0 - EPS) {
             // 2 <= u3 < 3: the cofactor is a prime q or a product q1 q2 (p3 <= q1 <= q2).  Both parts carry the
             // negative sign of the level-3 term; each gets its own role reversal (asymptotic main part, the
             // positive remainder discarded).  Nothing of negative sign is dropped.
             double lp = 0.0, lc = 0.0, budget = loss_disc - rr3_loss_acc;
+            size_t cm = cmark();
+            cput("Q %.17g %.17g rr3c\n", p3_l, p3_u);
             if (role_reversal_3d(al3, be3, lp, budget, true) &&
                 role_reversal_3d_comp(al3, be3, lc, budget - lp)) {
                 rr3_slices.push_back({p3_l, p3_u, lp + lc});
                 rr3_loss_acc += lp + lc;
                 tl_rr3c_acc += lc;
+                cput("QR %.17g\n", lp + lc);
                 return true;
             }
+            ctrunc(cm);
             if (depth >= max_depth) { tl_fkind = 5; tl_fp3l = p3_l; tl_fp3u = p3_u; tl_fu3 = uu3; return false; }
         } else if (RR3C && RR3C3 && uu3 < 4.0 - EPS) {
             // 3 <= u3 < 4: the cofactor is q, q1 q2 or q1 q2 q3 (all >= p3), all of negative sign; each part
             // gets its own role reversal (or direct certification).  Nothing of negative sign is dropped.
             double lp = 0.0, lc = 0.0, lc3 = 0.0, budget = loss_disc - rr3_loss_acc;
+            size_t cm = cmark();
+            cput("Q %.17g %.17g rr3c3\n", p3_l, p3_u);
             if (role_reversal_3d(al3, be3, lp, budget, true) &&
                 role_reversal_3d_comp(al3, be3, lc, budget - lp, true) &&
                 role_reversal_3d_comp3(al3, be3, lc3, budget - lp - lc)) {
                 rr3_slices.push_back({p3_l, p3_u, lp + lc + lc3});
                 rr3_loss_acc += lp + lc + lc3;
                 tl_rr3c_acc += lc + lc3;
+                cput("QR %.17g\n", lp + lc + lc3);
                 return true;
             }
+            ctrunc(cm);
             if (depth >= max_depth) { tl_fkind = 6; tl_fp3l = p3_l; tl_fp3u = p3_u; tl_fu3 = uu3; return false; }
         } else if (PCD && uu3 < 3.0 - EPS && pcd_comp_only(al3, be3, n + 1, p3_l)) {
             // 2 <= u3 < 3: composite cofactor part certified directly (PCD); prime part by role reversal.
             double l3 = 0.0;
+            size_t cm = cmark();
+            cput("Q %.17g %.17g pcdrr3 %.17g\n", p3_l, p3_u, p3_l);
             if (role_reversal_3d(al3, be3, l3, loss_disc - rr3_loss_acc, true)) {
                 rr3_slices.push_back({p3_l, p3_u, l3});
                 rr3_loss_acc += l3;
+                cput("QR %.17g\n", l3);
                 return true;
             }
+            ctrunc(cm);
             if (depth >= max_depth) { tl_fkind = 4; tl_fp3l = p3_l; tl_fp3u = p3_u; tl_fu3 = uu3; return false; }
         } else if (depth >= max_depth) {
             tl_fkind = 1; tl_fp3l = p3_l; tl_fp3u = p3_u; tl_fu3 = uu3;
@@ -1128,6 +1173,7 @@ bool collect_p3_slices_rr3(const double* al, const double* be, int n,
         return false;
     }
     double p3_m = 0.5 * (p3_l + p3_u);
+    cput("Q %.17g %.17g bisect\n", p3_l, p3_u);
     return collect_p3_slices_rr3(al, be, n, p3_l, p3_m, depth + 1, max_depth, ordered, r1_max_override, slices, rr3_slices, rr3_loss_acc, loss_disc) &&
            collect_p3_slices_rr3(al, be, n, p3_m, p3_u, depth + 1, max_depth, ordered, r1_max_override, slices, rr3_slices, rr3_loss_acc, loss_disc);
 }
@@ -1136,19 +1182,22 @@ bool collect_p3_slices(const double* al, const double* be, int n,
                        double p3_l, double p3_u, int depth, int max_depth,
                        bool ordered, double r1_max_override,
                        std::vector<P3Slice>& slices) {
-    if (p3_u <= p3_l + 1e-15) return true;
+    if (p3_u <= p3_l + 1e-15) { cput("Q %.17g %.17g tiny\n", p3_l, p3_u); return true; }
     double al3[16], be3[16];
     for (int i = 0; i < n; ++i) { al3[i] = al[i]; be3[i] = be[i]; }
     al3[n] = p3_l; be3[n] = p3_u;
     double rmax = (r1_max_override > 0.0) ? std::min(r1_max_override, p3_u) : p3_u;
     bool cert = ordered ? direct_hb_with_rmax(al3, be3, n + 1, rmax)
                         : direct_hb_unordered(al3, be3, n + 1, rmax);
-    if (!cert && PCD && rmax >= p3_u - 1e-15) cert = pcd_cert(al3, be3, n + 1, p3_l);
-    if (cert) return true;
+    bool cpcd = false;
+    if (!cert && PCD && rmax >= p3_u - 1e-15) cpcd = cert = pcd_cert(al3, be3, n + 1, p3_l);
+    if (cert) { cput("Q %.17g %.17g %s %.17g\n", p3_l, p3_u, cpcd ? "pcd" : "dc", cpcd ? p3_l : rmax); return true; }
     double z3 = maxz_b(be3, n + 1);
     if (z3 > 0.0 && z3 < p3_u) {
-        if (z3 < p3_l) z3 = zraise(al3, be3, n + 1, ordered, z3, p3_l);
+        char zk = 'L';
+        if (z3 < p3_l) { double z0 = z3; z3 = zraise(al3, be3, n + 1, ordered, z3, p3_l); if (z3 != z0) zk = 'D'; }
         slices.push_back({p3_l, p3_u, z3});
+        cput("Q %.17g %.17g dec %.17g %c\n", p3_l, p3_u, z3, zk);
         return true;
     }
     if (ZSEARCH) {
@@ -1156,11 +1205,13 @@ bool collect_p3_slices(const double* al, const double* be, int n,
         double zz = zsearch(al3, be3, n + 1, ordered, p3_l);
         if (zz > 0.0 && zz < p3_u) {
             slices.push_back({p3_l, p3_u, zz});
+            cput("Q %.17g %.17g dec %.17g D\n", p3_l, p3_u, zz);
             return true;
         }
     }
     if (depth >= max_depth) return false;
     double p3_m = 0.5 * (p3_l + p3_u);
+    cput("Q %.17g %.17g bisect\n", p3_l, p3_u);
     return collect_p3_slices(al, be, n, p3_l, p3_m, depth + 1, max_depth, ordered, r1_max_override, slices) &&
            collect_p3_slices(al, be, n, p3_m, p3_u, depth + 1, max_depth, ordered, r1_max_override, slices);
 }
@@ -1172,25 +1223,27 @@ bool collect_p3_slices(const double* al, const double* be, int n,
 double rr3_p4_rec(const double* ral, const double* rbe, double p4_l, double p4_u,
                   int depth, int max_depth, double alI, double beI,
                   double meas_p3, double max_budget, double h_dec) {
-    if (p4_u <= p4_l + 1e-15) return 0.0;
-    if (2.0 * p4_l > beI + EPS) return 0.0;
+    if (p4_u <= p4_l + 1e-15) { cput("P %.17g %.17g tiny\n", p4_l, p4_u); return 0.0; }
+    if (2.0 * p4_l > beI + EPS) { cput("P %.17g %.17g empty\n", p4_l, p4_u); return 0.0; }
     double al4[4] = {ral[0], ral[1], ral[2], p4_l};
     double be4[4] = {rbe[0], rbe[1], rbe[2], p4_u};
-    if (direct_hb_unordered(al4, be4, 4, p4_u)) return 0.0;
-    if (PCD && pcd_cert(al4, be4, 4, p4_l)) return 0.0;
+    if (direct_hb_unordered(al4, be4, 4, p4_u)) { cput("P %.17g %.17g dc %.17g\n", p4_l, p4_u, p4_u); return 0.0; }
+    if (PCD && pcd_cert(al4, be4, 4, p4_l)) { cput("P %.17g %.17g pcd %.17g\n", p4_l, p4_u, p4_l); return 0.0; }
 
     if (depth >= max_depth || (p4_u - p4_l) <= h_dec) {
         double ul4 = (alI - p4_u) / p4_u;
         double uu4 = (beI - p4_l) / p4_l;
-        if (uu4 < 1.0) return 0.0;
+        if (uu4 < 1.0) { cput("P %.17g %.17g empty\n", p4_l, p4_u); return 0.0; }
         double meas4 = (1.0 / p4_l - 1.0 / p4_u);
         double loss4 = meas_p3 * beI * meas4 * om_sup(ul4, uu4);
+        size_t cm6 = cmark();
 
         // Try 2-step Buchstab (p5, p6) on B_{p4}
-        double z4 = maxz_b(be4, 4);
-        if (!(z4 > 0.0 && z4 < p4_u) && RRZS) z4 = zsearch(al4, be4, 4, false, p4_l);  // z4 <= p4_l
-        if (z4 > 0.0 && z4 < p4_l) z4 = zraise(al4, be4, 4, false, z4, p4_l);
+        double z4 = maxz_b(be4, 4); char zk4 = 'L';
+        if (!(z4 > 0.0 && z4 < p4_u) && RRZS) { z4 = zsearch(al4, be4, 4, false, p4_l); zk4 = 'D'; }  // z4 <= p4_l
+        if (z4 > 0.0 && z4 < p4_l) { double z0 = z4; z4 = zraise(al4, be4, 4, false, z4, p4_l); if (z4 != z0) zk4 = 'D'; }
         if (z4 > 0.0 && z4 < p4_u) {
+            cput("P %.17g %.17g six %.17g %c\n", p4_l, p4_u, z4, zk4);
             int steps5 = std::max(1, (int)std::ceil((p4_u - z4) / h_dec));
             double step5 = (p4_u - z4) / steps5;
             std::vector<P3Slice> p5_slices;
@@ -1198,45 +1251,53 @@ double rr3_p4_rec(const double* ral, const double* rbe, double p4_l, double p4_u
             for (int s5 = steps5 - 1; s5 >= 0; --s5) {
                 double p5_l = z4 + s5 * step5;
                 double p5_u = z4 + (s5 + 1) * step5;
-                if (p4_l + 2.0 * p5_l > beI + EPS) continue;
+                if (p4_l + 2.0 * p5_l > beI + EPS) { cput("Q %.17g %.17g empty\n", p5_l, p5_u); continue; }
                 if (!collect_p3_slices(al4, be4, 4, p5_l, p5_u, 0, RRD5, false, p5_u, p5_slices)) {
                     ok5 = false;
                     break;
                 }
             }
             if (ok5) {
+                cput("QE\n");
                 double loss6 = 0.0;
                 bool ab = false;
                 for (const auto& sl5 : p5_slices) {
                     double p5_l = sl5.l, p5_u = sl5.u, z5 = sl5.z;
+                    cput("G %.17g %.17g %.17g\n", p5_l, p5_u, z5);
                     int steps6 = std::max(1, (int)std::ceil((p5_u - z5) / h_dec));
                     double step6 = (p5_u - z5) / steps6;
                     for (int s6 = 0; s6 < steps6; ++s6) {
                         double p6_l = z5 + s6 * step6;
                         double p6_u = std::min(p5_u, z5 + (s6 + 1) * step6);
-                        if (p6_l >= p5_u) continue;
-                        if (p4_l + p5_l + 2.0 * p6_l > beI + EPS) continue;
+                        if (p6_l >= p5_u) { cput("X %.17g %.17g empty\n", p6_l, p6_u); continue; }
+                        if (p4_l + p5_l + 2.0 * p6_l > beI + EPS) { cput("X %.17g %.17g empty\n", p6_l, p6_u); continue; }
                         double al6[6] = {al4[0], al4[1], al4[2], al4[3], p5_l, p6_l};
                         double be6[6] = {be4[0], be4[1], be4[2], be4[3], p5_u, p6_u};
-                        if (direct_hb_unordered(al6, be6, 6, p6_u)) continue;
-                        if (PCD && pcd_cert(al6, be6, 6, p6_l)) continue;
+                        if (direct_hb_unordered(al6, be6, 6, p6_u)) { cput("X %.17g %.17g dc %.17g\n", p6_l, p6_u, p6_u); continue; }
+                        if (PCD && pcd_cert(al6, be6, 6, p6_l)) { cput("X %.17g %.17g pcd %.17g\n", p6_l, p6_u, p6_l); continue; }
                         double ul6 = (alI - p4_u - p5_u - p6_u) / p6_u;
                         double uu6 = (beI - p4_l - p5_l - p6_l) / p6_l;
-                        if (uu6 < 1.0) continue;
+                        if (uu6 < 1.0) { cput("X %.17g %.17g empty\n", p6_l, p6_u); continue; }
                         double ord_al[3] = {p4_l, p5_l, p6_l};
                         double ord_be[3] = {p4_u, p5_u, p6_u};
                         double meas456 = exact_ordered_meas(ord_al, ord_be, 3);
-                        loss6 += meas_p3 * beI * meas456 * om_sup(ul6, uu6);
+                        double l6 = meas_p3 * beI * meas456 * om_sup(ul6, uu6);
+                        loss6 += l6;
+                        cput("X %.17g %.17g disc %.17g\n", p6_l, p6_u, l6);
                         if (loss6 >= loss4) { ab = true; break; }
                     }
+                    cput("GE\n");
                     if (ab) break;
                 }
-                if (!ab && loss6 < loss4) return loss6;
+                if (!ab && loss6 < loss4) { cput("PE %.17g\n", loss6); return loss6; }
             }
         }
+        ctrunc(cm6);
+        cput("P %.17g %.17g disc %.17g\n", p4_l, p4_u, loss4);
         return loss4;
     }
     double p4_m = 0.5 * (p4_l + p4_u);
+    cput("P %.17g %.17g bisect\n", p4_l, p4_u);
     double l1 = rr3_p4_rec(ral, rbe, p4_l, p4_m, depth + 1, max_depth, alI, beI, meas_p3, max_budget, h_dec);
     if (l1 >= max_budget) return l1;
     double l2 = rr3_p4_rec(ral, rbe, p4_m, p4_u, depth + 1, max_depth, alI, beI, meas_p3, max_budget - l1, h_dec);
@@ -1250,7 +1311,7 @@ bool role_reversal_3d(const double* al3, const double* be3, double& out_loss, do
     double s3_u = 1.0 - sum_al;
     double ul3 = s3_l / be3[2];
     double uu3 = s3_u / al3[2];
-    if (uu3 < 1.0) { out_loss = 0.0; return true; }
+    if (uu3 < 1.0) { out_loss = 0.0; cput("R p empty\n"); return true; }
     if ((!prime_part_only && uu3 >= 2.0 - EPS) || s3_l <= EPS) return false;
 
     double meas3 = exact_ordered_meas(al3, be3, 3);
@@ -1258,6 +1319,7 @@ bool role_reversal_3d(const double* al3, const double* be3, double& out_loss, do
     double h_dec = std::max(RRH, (HC_DEC > 0.0) ? HC_DEC : HC);
     double best_loss = max_budget;
     bool found = false;
+    std::string best_rec;   // CERT: record of the best attempt so far
 
     for (int I = 0; I < 3; ++I) {
         if (2.0 * al3[I] <= be3[I]) continue;
@@ -1269,29 +1331,35 @@ bool role_reversal_3d(const double* al3, const double* be3, double& out_loss, do
         }
         ral[2] = s3_l; rbe[2] = s3_u;
 
-        double z_rev = maxz_b(rbe, 3);
+        double z_rev = maxz_b(rbe, 3); char zk = 'L';
         // RRZS: direct certification of S(A_rest, z') (any z' <= x^{be_I/2} is valid here, since the
         // upper sieve level of the reversed variable is fixed at x^{be_I/2}).
-        if (z_rev <= 0.0 && RRZS) z_rev = zsearch(ral, rbe, 3, false, 0.5 * be3[I]);
+        if (z_rev <= 0.0 && RRZS) { z_rev = zsearch(ral, rbe, 3, false, 0.5 * be3[I]); zk = 'D'; }
         if (z_rev <= 0.0) continue;
-        z_rev = zraise(ral, rbe, 3, false, z_rev, 0.5 * be3[I]);
+        { double z0 = z_rev; z_rev = zraise(ral, rbe, 3, false, z_rev, 0.5 * be3[I]); if (z_rev != z0) zk = 'D'; }
 
         double p4_hi = 0.5 * be3[I];
         if (z_rev >= p4_hi) {
             out_loss = 0.0;
+            if (CERT_ON) { cput("R p full %d %.17g %c", I, z_rev, zk); cnums(ral, rbe, 3); cput("\n"); }
             return true;
         }
 
         double mI = RRMEAS ? std::min(meas_p3, rr_meas(al3, be3, 3, I, 0, RRMEAS) / be3[I]) : meas_p3;
+        size_t cm = cmark();
+        if (CERT_ON) { cput("R p rev %d %.17g %c %.17g", I, z_rev, zk, mI); cnums(ral, rbe, 3); cput("\n"); }
         double loss_rev = RRGEN ? rr_gen2_rec(ral, rbe, 3, z_rev, p4_hi, 0, RRD, al3[I], be3[I], mI, best_loss, h_dec)
                                 : rr3_p4_rec(ral, rbe, z_rev, p4_hi, 0, RRD, al3[I], be3[I], mI, best_loss, h_dec);
         if (loss_rev < best_loss) {
             best_loss = loss_rev;
             found = true;
+            cput("RE %.17g\n", loss_rev);
             if (best_loss == 0.0) { out_loss = 0.0; return true; }
+            if (CERT_ON) best_rec.assign(tl_cert, cm, std::string::npos);
         }
+        ctrunc(cm);
     }
-    if (found) { out_loss = best_loss; return true; }
+    if (found) { out_loss = best_loss; if (CERT_ON) tl_cert += best_rec; return true; }
     return false;
 }
 
@@ -1383,20 +1451,23 @@ double rr_gen2_rec(const double* ral, const double* rbe, int m, double p4_l, dou
 double rr_gen_p_rec(const double* ral, const double* rbe, int m, double p_l, double p_u,
                     int depth, int max_depth, double alI, double beI,
                     double meas, double max_budget, double h_dec) {
-    if (p_u <= p_l + 1e-15) return 0.0;
-    if (2.0 * p_l > beI + EPS) return 0.0;
+    if (p_u <= p_l + 1e-15) { cput("P %.17g %.17g tiny\n", p_l, p_u); return 0.0; }
+    if (2.0 * p_l > beI + EPS) { cput("P %.17g %.17g empty\n", p_l, p_u); return 0.0; }
     double alx[16], bex[16];
     for (int i = 0; i < m; ++i) { alx[i] = ral[i]; bex[i] = rbe[i]; }
     alx[m] = p_l; bex[m] = p_u;
-    if (direct_hb_unordered(alx, bex, m + 1, p_u)) return 0.0;
-    if (PCD && pcd_cert(alx, bex, m + 1, p_l)) return 0.0;
+    if (direct_hb_unordered(alx, bex, m + 1, p_u)) { cput("P %.17g %.17g dc %.17g\n", p_l, p_u, p_u); return 0.0; }
+    if (PCD && pcd_cert(alx, bex, m + 1, p_l)) { cput("P %.17g %.17g pcd %.17g\n", p_l, p_u, p_l); return 0.0; }
     if (depth >= max_depth || (p_u - p_l) <= h_dec) {
         double ul = (alI - p_u) / p_u;
         double uu = (beI - p_l) / p_l;
-        if (uu < 1.0) return 0.0;
-        return meas * beI * (1.0 / p_l - 1.0 / p_u) * om_sup(ul, uu);
+        if (uu < 1.0) { cput("P %.17g %.17g empty\n", p_l, p_u); return 0.0; }
+        double lp = meas * beI * (1.0 / p_l - 1.0 / p_u) * om_sup(ul, uu);
+        cput("P %.17g %.17g disc %.17g\n", p_l, p_u, lp);
+        return lp;
     }
     double p_m = 0.5 * (p_l + p_u);
+    cput("P %.17g %.17g bisect\n", p_l, p_u);
     double l1 = rr_gen_p_rec(ral, rbe, m, p_l, p_m, depth + 1, max_depth, alI, beI, meas, max_budget, h_dec);
     if (l1 >= max_budget) return l1;
     return l1 + rr_gen_p_rec(ral, rbe, m, p_m, p_u, depth + 1, max_depth, alI, beI, meas, max_budget - l1, h_dec);
@@ -1414,20 +1485,21 @@ bool role_reversal_3d_comp(const double* al3, const double* be3, double& out_los
     double sum_be = be3[0] + be3[1] + be3[2];
     double s3_l = std::max(0.0, 1.0 - sum_be);
     double s3_u = 1.0 - sum_al;
-    if (s3_u < 2.0 * al3[2] - 1e-15) { out_loss = 0.0; return true; }   // cofactor < p3^2: no composite part
+    if (s3_u < 2.0 * al3[2] - 1e-15) { out_loss = 0.0; cput("R c2 none\n"); return true; }   // cofactor < p3^2: no composite part
     double uu3 = s3_u / al3[2];
     // two_part_u4 (RR3C3, 3 <= u3 < 4): only the two-prime part q1 q2; the three-prime part is handled by
     // role_reversal_3d_comp3.  log(u-1)/u still bounds its weight (increasing on [2, 4.6]).
     if (uu3 >= (two_part_u4 ? 4.0 : 3.0) - EPS) return false;           // more prime factors possible
-    if (PCD && (two_part_u4 ? pcd_comp2_part(al3, be3, 3, al3[2]) : pcd_comp_only(al3, be3, 3, al3[2]))) { out_loss = 0.0; return true; }
+    if (PCD && (two_part_u4 ? pcd_comp2_part(al3, be3, 3, al3[2]) : pcd_comp_only(al3, be3, 3, al3[2]))) { out_loss = 0.0; cput("R c2 pcd %.17g\n", al3[2]); return true; }
     double meas3 = exact_ordered_meas(al3, be3, 3);
     double meas_c = meas3 * std::max(0.0, std::log(uu3 - 1.0)) / uu3 * (1.0 + 1e-12);
-    if (meas_c <= 0.0) { out_loss = 0.0; return true; }
+    if (meas_c <= 0.0) { out_loss = 0.0; cput("R c2 zero\n"); return true; }
     double q1l = al3[2], q1u = 0.5 * s3_u;
     double q2l = std::max(al3[2], 0.5 * s3_l), q2u = s3_u - al3[2];
     double h_dec = std::max(RRH, (HC_DEC > 0.0) ? HC_DEC : HC);
     double best_loss = max_budget;
     bool found = false;
+    std::string best_rec;   // CERT
     for (int I = 0; I < 3; ++I) {
         if (2.0 * al3[I] <= be3[I]) continue;
         double ral[4], rbe[4];
@@ -1438,23 +1510,28 @@ bool role_reversal_3d_comp(const double* al3, const double* be3, double& out_los
         }
         ral[2] = q1l; rbe[2] = q1u;
         ral[3] = q2l; rbe[3] = q2u;
-        double z_rev = maxz_b(rbe, 4);
-        if (z_rev <= 0.0 && RRZS) z_rev = zsearch(ral, rbe, 4, false, 0.5 * be3[I]);
+        double z_rev = maxz_b(rbe, 4); char zk = 'L';
+        if (z_rev <= 0.0 && RRZS) { z_rev = zsearch(ral, rbe, 4, false, 0.5 * be3[I]); zk = 'D'; }
         if (z_rev <= 0.0) continue;
-        z_rev = zraise(ral, rbe, 4, false, z_rev, 0.5 * be3[I]);
+        { double z0 = z_rev; z_rev = zraise(ral, rbe, 4, false, z_rev, 0.5 * be3[I]); if (z_rev != z0) zk = 'D'; }
         double p_hi = 0.5 * be3[I];
-        if (z_rev >= p_hi) { out_loss = 0.0; return true; }
+        if (z_rev >= p_hi) { out_loss = 0.0; if (CERT_ON) { cput("R c2 full %d %.17g %c", I, z_rev, zk); cnums(ral, rbe, 4); cput("\n"); } return true; }
         double mc = RRMEAS ? std::min(meas_c, rr_meas(al3, be3, 3, I, two_part_u4 ? 3 : 1, RRMEAS) / be3[I]) : meas_c;
-        if (mc <= 0.0) { out_loss = 0.0; return true; }
+        if (mc <= 0.0) { out_loss = 0.0; cput("R c2 zero2 %d\n", I); return true; }
+        size_t cm = cmark();
+        if (CERT_ON) { cput("R c2 rev %d %.17g %c %.17g", I, z_rev, zk, mc); cnums(ral, rbe, 4); cput("\n"); }
         double loss_rev = RR3C2 ? rr_gen2_rec(ral, rbe, 4, z_rev, p_hi, 0, RRD, al3[I], be3[I], mc, best_loss, h_dec)
                                 : rr_gen_p_rec(ral, rbe, 4, z_rev, p_hi, 0, RRD, al3[I], be3[I], mc, best_loss, h_dec);
         if (loss_rev < best_loss) {
             best_loss = loss_rev;
             found = true;
+            cput("RE %.17g\n", loss_rev);
             if (best_loss == 0.0) { out_loss = 0.0; return true; }
+            if (CERT_ON) best_rec.assign(tl_cert, cm, std::string::npos);
         }
+        ctrunc(cm);
     }
-    if (found) { out_loss = best_loss; return true; }
+    if (found) { out_loss = best_loss; if (CERT_ON) tl_cert += best_rec; return true; }
     return false;
 }
 
@@ -1467,13 +1544,13 @@ bool role_reversal_3d_comp3(const double* al3, const double* be3, double& out_lo
     double sum_be = be3[0] + be3[1] + be3[2];
     double s3_l = std::max(0.0, 1.0 - sum_be);
     double s3_u = 1.0 - sum_al;
-    if (s3_u < 3.0 * al3[2] - 1e-15) { out_loss = 0.0; return true; }   // cofactor < p3^3: no three-prime part
+    if (s3_u < 3.0 * al3[2] - 1e-15) { out_loss = 0.0; cput("R c3 none\n"); return true; }   // cofactor < p3^3: no three-prime part
     double uu3 = s3_u / al3[2];
     if (uu3 >= 4.0 - EPS) return false;                                 // four prime factors possible
-    if (PCD && pcd_comp3_part(al3, be3, 3, al3[2])) { out_loss = 0.0; return true; }
+    if (PCD && pcd_comp3_part(al3, be3, 3, al3[2])) { out_loss = 0.0; cput("R c3 pcd %.17g\n", al3[2]); return true; }
     double meas3 = exact_ordered_meas(al3, be3, 3);
     double mc3 = meas3 * omega3_sup(uu3) * (1.0 + 1e-12);
-    if (mc3 <= 0.0) { out_loss = 0.0; return true; }
+    if (mc3 <= 0.0) { out_loss = 0.0; cput("R c3 zero\n"); return true; }
     double p3 = al3[2];
     double q1l = p3, q1u = s3_u / 3.0;
     double q2l = p3, q2u = 0.5 * (s3_u - p3);
@@ -1481,6 +1558,7 @@ bool role_reversal_3d_comp3(const double* al3, const double* be3, double& out_lo
     double h_dec = std::max(RRH, (HC_DEC > 0.0) ? HC_DEC : HC);
     double best_loss = max_budget;
     bool found = false;
+    std::string best_rec;   // CERT
     for (int I = 0; I < 3; ++I) {
         if (2.0 * al3[I] <= be3[I]) continue;
         double ral[5], rbe[5];
@@ -1492,28 +1570,34 @@ bool role_reversal_3d_comp3(const double* al3, const double* be3, double& out_lo
         ral[2] = q1l; rbe[2] = q1u;
         ral[3] = q2l; rbe[3] = q2u;
         ral[4] = q3l; rbe[4] = q3u;
-        double z_rev = maxz_b(rbe, 5);
-        if (z_rev <= 0.0 && RRZS) z_rev = zsearch(ral, rbe, 5, false, 0.5 * be3[I]);
+        double z_rev = maxz_b(rbe, 5); char zk = 'L';
+        if (z_rev <= 0.0 && RRZS) { z_rev = zsearch(ral, rbe, 5, false, 0.5 * be3[I]); zk = 'D'; }
         if (z_rev <= 0.0) continue;
-        z_rev = zraise(ral, rbe, 5, false, z_rev, 0.5 * be3[I]);
+        { double z0 = z_rev; z_rev = zraise(ral, rbe, 5, false, z_rev, 0.5 * be3[I]); if (z_rev != z0) zk = 'D'; }
         double p_hi = 0.5 * be3[I];
-        if (z_rev >= p_hi) { out_loss = 0.0; return true; }
+        if (z_rev >= p_hi) { out_loss = 0.0; if (CERT_ON) { cput("R c3 full %d %.17g %c", I, z_rev, zk); cnums(ral, rbe, 5); cput("\n"); } return true; }
         double mc = RRMEAS ? std::min(mc3, rr_meas(al3, be3, 3, I, 4, RRMEAS) / be3[I]) : mc3;
-        if (mc <= 0.0) { out_loss = 0.0; return true; }
+        if (mc <= 0.0) { out_loss = 0.0; cput("R c3 zero2 %d\n", I); return true; }
+        size_t cm = cmark();
+        if (CERT_ON) { cput("R c3 rev %d %.17g %c %.17g", I, z_rev, zk, mc); cnums(ral, rbe, 5); cput("\n"); }
         double loss_rev = rr_gen_p_rec(ral, rbe, 5, z_rev, p_hi, 0, RRD, al3[I], be3[I], mc, best_loss, h_dec);
         if (loss_rev < best_loss) {
             best_loss = loss_rev;
             found = true;
+            cput("RE %.17g\n", loss_rev);
             if (best_loss == 0.0) { out_loss = 0.0; return true; }
+            if (CERT_ON) best_rec.assign(tl_cert, cm, std::string::npos);
         }
+        ctrunc(cm);
     }
-    if (found) { out_loss = best_loss; return true; }
+    if (found) { out_loss = best_loss; if (CERT_ON) tl_cert += best_rec; return true; }
     return false;
 }
 
 double role_reversal_4d(const double* al, const double* be, double loss_disc, int tid) {
     if (!USE_ROLE_REV) {
         loss_by_n_thread[tid][4] += loss_disc;
+        cput(" disc %.17g\n", loss_disc);
         return loss_disc;
     }
     double sum_al = al[0] + al[1] + al[2] + al[3];
@@ -1522,6 +1606,7 @@ double role_reversal_4d(const double* al, const double* be, double loss_disc, in
     double s4_u = 1.0 - sum_al;
     if (s4_l <= EPS || s4_u < al[3]) {
         loss_by_n_thread[tid][4] += loss_disc;
+        cput(" disc %.17g\n", loss_disc);
         return loss_disc;
     }
 
@@ -1538,9 +1623,11 @@ double role_reversal_4d(const double* al, const double* be, double loss_disc, in
     }
     double loss_comp = w_comp * meas4;
     if (RRMEAS && loss_comp > 0.0) loss_comp = std::min(loss_comp, rr_meas(al, be, 4, -1, 2, RRMEAS));
-    if (PCD && loss_comp > 0.0 && uu < 3.0 - EPS && pcd_comp_only(al, be, 4, al[3])) loss_comp = 0.0;
+    bool comp_pcd = false;
+    if (PCD && loss_comp > 0.0 && uu < 3.0 - EPS && pcd_comp_only(al, be, 4, al[3])) { loss_comp = 0.0; comp_pcd = true; }
     if (loss_comp >= loss_disc) {
         loss_by_n_thread[tid][4] += loss_disc;
+        cput(" disc %.17g\n", loss_disc);
         return loss_disc;
     }
 
@@ -1548,6 +1635,7 @@ double role_reversal_4d(const double* al, const double* be, double loss_disc, in
     double best_total = loss_disc;
     double best_n4 = loss_disc;
     double best_n6 = 0.0;
+    std::string best_rec;   // CERT: record of the best prime-part treatment so far
 
     double h_dec = (HC_DEC > 0.0) ? HC_DEC : HC;
 
@@ -1565,20 +1653,26 @@ double role_reversal_4d(const double* al, const double* be, double loss_disc, in
         ral[3] = s4_l;
         rbe[3] = s4_u;
 
-        double z4 = maxz_b(rbe, 4);
-        if (z4 <= 0.0 && ZRAISE && RRZS) z4 = zsearch(ral, rbe, 4, false, 0.5 * be[I]);
+        double z4 = maxz_b(rbe, 4); char zk = 'L';
+        if (z4 <= 0.0 && ZRAISE && RRZS) { z4 = zsearch(ral, rbe, 4, false, 0.5 * be[I]); zk = 'D'; }
         if (z4 <= 0.0) continue;
-        z4 = zraise(ral, rbe, 4, false, z4, 0.5 * be[I]);
+        { double z0 = z4; z4 = zraise(ral, rbe, 4, false, z4, 0.5 * be[I]); if (z4 != z0) zk = 'D'; }
 
         double p5_hi = 0.5 * be[I];
         double mp4 = RRMEAS ? std::min(meas_p4, rr_meas(al, be, 4, I, 0, RRMEAS) / be[I]) : meas_p4;
+        size_t cm = cmark();
         if (z4 >= p5_hi) {
             // Prime cofactor part is 100% certified!
             best_total = loss_comp;
             best_n4 = loss_comp;
             best_n6 = 0.0;
+            if (CERT_ON) {
+                cput("R p4 full %d %.17g %c", I, z4, zk); cnums(ral, rbe, 4); cput("\n");
+                best_rec.assign(tl_cert, cm, std::string::npos); ctrunc(cm);
+            }
             break;
         }
+        if (CERT_ON) { cput("R p4 rev %d %.17g %c %.17g", I, z4, zk, mp4); cnums(ral, rbe, 4); cput("\n"); }
 
         int steps = std::max(1, (int)std::ceil((p5_hi - z4) / h_dec));
         double step = (p5_hi - z4) / steps;
@@ -1592,49 +1686,66 @@ double role_reversal_4d(const double* al, const double* be, double loss_disc, in
                 break;
             }
         }
-        if (!ok_p5) continue;
+        if (!ok_p5) { ctrunc(cm); continue; }
+        cput("QE\n");
 
         double loss_rev6 = 0.0;
         bool aborted = false;
         for (const auto& sl5 : p5_slices) {
             double p5_l = sl5.l, p5_u = sl5.u, z5 = sl5.z;
+            cput("G %.17g %.17g %.17g\n", p5_l, p5_u, z5);
             int steps6 = std::max(1, (int)std::ceil((p5_u - z5) / h_dec));
             double step6 = (p5_u - z5) / steps6;
             for (int s6 = 0; s6 < steps6; ++s6) {
                 double p6_l = z5 + s6 * step6;
                 double p6_u = std::min(p5_u, z5 + (s6 + 1) * step6);
-                if (p6_l >= p5_u) continue;
-                if (p5_l + 2.0 * p6_l > be[I] + EPS) continue;
+                if (p6_l >= p5_u) { cput("X %.17g %.17g empty\n", p6_l, p6_u); continue; }
+                if (p5_l + 2.0 * p6_l > be[I] + EPS) { cput("X %.17g %.17g empty\n", p6_l, p6_u); continue; }
 
                 double al6[6] = {ral[0], ral[1], ral[2], ral[3], p5_l, p6_l};
                 double be6[6] = {rbe[0], rbe[1], rbe[2], rbe[3], p5_u, p6_u};
-                if (direct_hb_unordered(al6, be6, 6, p6_u)) continue;
-                if (PCD && pcd_cert(al6, be6, 6, p6_l)) continue;
+                if (direct_hb_unordered(al6, be6, 6, p6_u)) { cput("X %.17g %.17g dc %.17g\n", p6_l, p6_u, p6_u); continue; }
+                if (PCD && pcd_cert(al6, be6, 6, p6_l)) { cput("X %.17g %.17g pcd %.17g\n", p6_l, p6_u, p6_l); continue; }
 
                 double ul6 = (al[I] - p5_u - p6_u) / p6_u;
                 double uu6 = (be[I] - p5_l - p6_l) / p6_l;
-                if (uu6 < 1.0) continue;
+                if (uu6 < 1.0) { cput("X %.17g %.17g empty\n", p6_l, p6_u); continue; }
                 double ord_in[2] = {p5_l, p6_l};
                 double ord_be[2] = {p5_u, p6_u};
                 double meas56 = exact_ordered_meas(ord_in, ord_be, 2);
-                loss_rev6 += mp4 * be[I] * meas56 * om_sup(ul6, uu6);
+                double l6 = mp4 * be[I] * meas56 * om_sup(ul6, uu6);
+                loss_rev6 += l6;
+                cput("X %.17g %.17g disc %.17g\n", p6_l, p6_u, l6);
                 if (loss_comp + loss_rev6 >= best_total) {
                     aborted = true;
                     break;
                 }
             }
+            cput("GE\n");
             if (aborted) break;
         }
         if (!aborted && loss_comp + loss_rev6 < best_total) {
             best_total = loss_comp + loss_rev6;
             best_n4 = loss_comp;
             best_n6 = loss_rev6;
+            if (CERT_ON) { cput("RE %.17g\n", loss_rev6); best_rec.assign(tl_cert, cm, std::string::npos); }
         }
+        ctrunc(cm);
     }
 
     loss_by_n_thread[tid][4] += best_n4;
     loss_by_n_thread[tid][6] += best_n6;
     if (best_total < loss_disc) loss_by_n_thread[tid][7] += best_n4;   // bookkeeping: composite part kept after a successful 4D RR
+    if (CERT_ON) {
+        if (best_total < loss_disc) {
+            cput(" rr4\n");
+            if (comp_pcd) cput("C pcd %.17g\n", al[3]); else cput("C val %.17g\n", loss_comp);
+            tl_cert += best_rec;
+            cput("BE %.17g\n", best_total);
+        } else {
+            cput(" disc %.17g\n", best_total);
+        }
+    }
     return best_total;
 }
 
@@ -1746,38 +1857,43 @@ bool slice_rr_cost(const double* al3, const double* be3, double budget, double& 
 }
 
 double process(const double* al_in, const double* be_in, int n, int tid, int n4_depth = 0) {
+    size_t cm0 = cmark();
+    if (CERT_ON) { cput("B %d", n); cnums(al_in, be_in, n); }
     double al[16], be[16];
     for (int i = 0; i < n; ++i) { al[i] = al_in[i]; be[i] = be_in[i]; }
     for (int i = n - 2; i >= 0; --i) al[i] = std::max(al[i], al[i + 1]);
     for (int i = 0; i < n - 1; ++i) be[i + 1] = std::min(be[i + 1], be[i]);
-    for (int i = 0; i < n; ++i) if (al[i] >= be[i]) return 0.0;
+    for (int i = 0; i < n; ++i) if (al[i] >= be[i]) { cput(" empty\n"); return 0.0; }
 
     double sum_al_no_last = 0.0;
     for (int i = 0; i < n - 1; ++i) sum_al_no_last += al[i];
-    if (sum_al_no_last + 2.0 * al[n - 1] > 1.0 + EPS) return 0.0;
+    if (sum_al_no_last + 2.0 * al[n - 1] > 1.0 + EPS) { cput(" empty\n"); return 0.0; }
 
-    if (n == 2 && boxB1B2(al[0], be[0], al[1], be[1])) return 0.0;
-    if (direct_hb(al, be, n)) return 0.0;
-    if (PCD && pcd_cert(al, be, n, al[n - 1])) return 0.0;
+    if (n == 2 && boxB1B2(al[0], be[0], al[1], be[1])) { cput(" b1b2\n"); return 0.0; }
+    if (direct_hb(al, be, n)) { cput(" dc %.17g\n", be[n - 1]); return 0.0; }
+    if (PCD && pcd_cert(al, be, n, al[n - 1])) { cput(" pcd %.17g\n", al[n - 1]); return 0.0; }
 
     double loss_disc = discard_box(al, be, n);
     if (n + 2 > MAXN) {
         loss_by_n_thread[tid][n] += loss_disc;
+        cput(" disc %.17g\n", loss_disc);
         return loss_disc;
     }
 
     double saved[10];
     for (int k = 0; k < 10; ++k) saved[k] = loss_by_n_thread[tid][k];
 
-    double z = maxz_b(be, n);
+    double z = maxz_b(be, n); char zk = 'L';
     // cap at al[n-1]: S(A_d, p_n) = S(A_d, z) - sum_{z<=p<p_n} needs z <= p_n for every p_n in the box.
-    if (ZSEARCH && !(z > 0.0 && z < be[n - 1])) z = zsearch(al, be, n, true, al[n - 1]);
-    if (z > 0.0 && z < al[n - 1]) z = zraise(al, be, n, true, z, al[n - 1]);
+    if (ZSEARCH && !(z > 0.0 && z < be[n - 1])) { z = zsearch(al, be, n, true, al[n - 1]); zk = 'D'; }
+    if (z > 0.0 && z < al[n - 1]) { double z0 = z; z = zraise(al, be, n, true, z, al[n - 1]); if (z != z0) zk = 'D'; }
     double loss_res = loss_disc;
     bool did_dec = false;
     bool diag_ok_all = false; double diag_loss_dec = -1.0;
+    size_t cmd = cmark();
 
     if (z > 0.0 && z < be[n - 1]) {
+        cput(" dec %.17g %c\n", z, zk);
         double p_lo = z;
         double p_hi = be[n - 1];
         double h_dec = (HC_DEC > 0.0) ? HC_DEC : HC;
@@ -1808,6 +1924,7 @@ double process(const double* al_in, const double* be_in, int n, int tid, int n4_
 
         diag_ok_all = ok_all;
         if (ok_all) {
+            cput("QE\n");
             double loss_dec = rr3_loss_acc;
             bool aborted = (loss_dec >= loss_disc);
             loss_by_n_thread[tid][4] += rr3_loss_acc;
@@ -1817,22 +1934,24 @@ double process(const double* al_in, const double* be_in, int n, int tid, int n4_
             if (!(SLICEMIN && n == 2)) {
             if (!aborted) for (const auto& sl : slices) {
                 double p3_l = sl.l, p3_u = sl.u, z3 = sl.z;
+                cput("G %.17g %.17g %.17g\n", p3_l, p3_u, z3);
                 int steps4 = std::max(1, (int)std::ceil((p3_u - z3) / h_dec));
                 double step4 = (p3_u - z3) / steps4;
                 for (int s4 = 0; s4 < steps4; ++s4) {
                     double p4_l = z3 + s4 * step4;
                     double p4_u = std::min(p3_u, z3 + (s4 + 1) * step4);
-                    if (p4_l >= p3_u) continue;
                     double nal[16], nbe[16];
                     for (int i = 0; i < n; ++i) { nal[i] = al[i]; nbe[i] = be[i]; }
                     nal[n] = p3_l; nbe[n] = p3_u;
                     nal[n + 1] = p4_l; nbe[n + 1] = p4_u;
+                    if (p4_l >= p3_u) { if (CERT_ON) { cput("B %d", n + 2); cnums(nal, nbe, n + 2); cput(" empty\n"); } continue; }
                     loss_dec += process(nal, nbe, n + 2, tid, 0);
                     if (loss_dec >= loss_disc) {
                         aborted = true;
                         break;
                     }
                 }
+                cput("GE\n");
                 if (aborted) break;
             }
             } else {
@@ -1881,6 +2000,7 @@ double process(const double* al_in, const double* be_in, int n, int tid, int n4_
             }
             diag_loss_dec = loss_dec;
             if (!aborted) {
+                cput("BE %.17g\n", loss_dec);
                 loss_res = loss_dec;
                 did_dec = true;
             } else {
@@ -1888,6 +2008,7 @@ double process(const double* al_in, const double* be_in, int n, int tid, int n4_
             }
         }
     }
+    if (!did_dec) ctrunc(cmd);
 
     if (RR2 && n == 2) {
         double l2 = role_reversal_2d(al, be, loss_res);
@@ -1905,16 +2026,19 @@ double process(const double* al_in, const double* be_in, int n, int tid, int n4_
     }
     if (!did_dec) {
         if (n == 4) {
-            loss_res = role_reversal_4d(al, be, loss_disc, tid);
+            loss_res = role_reversal_4d(al, be, loss_disc, tid);   // writes " disc L" or " rr4 ..." (CERT)
         } else {
             loss_by_n_thread[tid][n] += loss_disc;
             loss_res = loss_disc;
+            cput(" disc %.17g\n", loss_disc);
         }
     }
 
     // Adaptive subdivision on n4 if any n4 loss occurred!
     if (n == 4 && n4_depth < N4_ADAPT_MAX && loss_by_n_thread[tid][4] > saved[4]) {
         for (int k = 0; k < 10; ++k) loss_by_n_thread[tid][k] = saved[k];
+        ctrunc(cm0);
+        if (CERT_ON) { cput("B 4"); cnums(al_in, be_in, 4); cput(" split 4\n"); }   // the box as received
         // Pick 2 widest dimensions among 0..3
         int d1 = 0, d2 = 1;
         double w1 = -1.0, w2 = -1.0;
@@ -1945,14 +2069,18 @@ double process(const double* al_in, const double* be_in, int n, int tid, int n4_
 // keep the whole-box value (each is a valid upper bound for the same box).  Default: always the sub-box sum.
 int ADMIN = 0;
 double process_n2_adaptive(double al0, double be0, double al1, double be1, int depth, int tid) {
+    size_t cm0 = cmark();
+    const double in_al0 = al0, in_be1 = be1;   // CERT: records show the box as received
+    cput("B 2 %.17g %.17g %.17g %.17g", al0, be0, al1, be1);
     al0 = std::max(al0, al1);
     be1 = std::min(be1, be0);
-    if (al0 >= be0 || al1 >= be1) return 0.0;
-    if (al0 + 2.0 * al1 > 1.0 + EPS) return 0.0;
-    if (boxB1B2(al0, be0, al1, be1)) return 0.0;
+    if (al0 >= be0 || al1 >= be1) { cput(" empty\n"); return 0.0; }
+    if (al0 + 2.0 * al1 > 1.0 + EPS) { cput(" empty\n"); return 0.0; }
+    if (boxB1B2(al0, be0, al1, be1)) { cput(" b1b2\n"); return 0.0; }
     double al[2] = {al0, al1}, be[2] = {be0, be1};
-    if (direct_hb(al, be, 2)) return 0.0;
-    if (PCD && pcd_cert(al, be, 2, al[1])) return 0.0;
+    if (direct_hb(al, be, 2)) { cput(" dc %.17g\n", be1); return 0.0; }
+    if (PCD && pcd_cert(al, be, 2, al[1])) { cput(" pcd %.17g\n", al1); return 0.0; }
+    ctrunc(cm0);   // CERT: process() writes its own record for the (clipped) box
     if (ADAPT_DEPTH > 0 && depth < ADAPT_DEPTH) {
         double m0 = 0.5 * (al0 + be0);
         double m1 = 0.5 * (al1 + be1);
@@ -1974,6 +2102,8 @@ double process_n2_adaptive(double al0, double be0, double al1, double be1, int d
         if (ADMIN) whole_diag.assign(diag_rec[tid].begin() + dmark, diag_rec[tid].end());
         for (int k = 0; k < 10; ++k) loss_by_n_thread[tid][k] = saved[k];
         diag_rec[tid].resize(dmark);
+        ctrunc(cm0);
+        if (CERT_ON) cput("B 2 %.17g %.17g %.17g %.17g split 4\n", in_al0, be0, al1, in_be1);
         double m0 = 0.5 * (al0 + be0);
         double m1 = 0.5 * (al1 + be1);
         double sub_res = 0.0;
@@ -2097,6 +2227,35 @@ int main(int argc, char** argv) {
     for (int t = 0; t < 64; ++t)
         for (int k = 0; k < 10; ++k) loss_by_n_thread[t][k] = 0.0;
 
+    // env CERT=file: write the certificate (format: CERT_SPEC_KO.md).  Settings whose choices the format does not
+    // describe are refused.
+    // A name ending in ".gz" is written through gzip.
+    FILE* cert_out = nullptr; bool cert_pipe = false; std::mutex cert_mx;
+    if (const char* cp = std::getenv("CERT")) {
+        if (SLICEMIN || RR2 || RRGEN || RR3C2 || ADMIN || ADAPT_DEPTH > 0) {
+            std::cerr << "CERT: SLICEMIN, RR2, RRGEN, RR3C2, ADMIN and ADAPT > 0 are not supported\n"; return 2;
+        }
+        std::string cps(cp);
+        if (cps.size() > 3 && cps.compare(cps.size() - 3, 3, ".gz") == 0) {
+            cert_out = popen(("gzip -c > '" + cps + "'").c_str(), "w"); cert_pipe = true;
+        } else {
+            cert_out = std::fopen(cp, "wb");
+        }
+        if (!cert_out) { std::cerr << "cannot write CERT " << cp << "\n"; return 2; }
+        CERT_ON = 1;
+        char hb[2048];
+        std::snprintf(hb, sizeof hb,
+            "H CERT1 r=%.17g EPS=%.17g MODE=%d HB=%d HB2=%d ORD=%d ZC=%d MAXN=%d HC=%.17g KD=%d ADAPT=%d HC_DEC=%.17g "
+            "P3A=%d N4A=%d RR=%d ZS=%d ZS_MIN=%.17g ZS_ITERS=%d R1NT=%d RRZS=%d RR3=%d RR3C=%d RR3C3=%d RR4CHK=%d "
+            "ZRAISE=%d PCD=%d PCD_W=%.17g PCD_MAXITEMS=%d RRH=%.17g RRD=%d RRD5=%d RRMEAS=%d DISCK=%d TAB3=%d ZLO=%d "
+            "HBS=%.17g JS=%.17g HR1=%.17g table=%s ztable=%s\n",
+            R_PARAM, EPS, MODE, USE_HB, USE_HB2, USE_EXACT_ORD, USE_ZETA_CERT, MAXN, HC, KD, ADAPT_DEPTH, HC_DEC,
+            P3_ADAPT_MAX, N4_ADAPT_MAX, USE_ROLE_REV, ZSEARCH, ZS_MIN, ZS_ITERS, R1NT, RRZS, RR3, RR3C, RR3C3, RR4CHK,
+            ZRAISE, PCD, PCD_W, PCD_MAXITEMS, RRH, RRD, RRD5, RRMEAS, DISCK, TAB3, ZLO,
+            G_HB_STEP, G_JSTEP, HR1, argc > 6 ? argv[6] : "-", argc > 11 ? argv[11] : "-");
+        std::fputs(hb, cert_out);
+    }
+
     // env TASKLIST=file: process only the level-2 boxes whose task index is listed (first integer of each line).
     // env TASKLOG=file: write one line per processed box: "idx al0 be0 al1 be1 loss n2 n4 n6 n8 seconds".
     // The task indices depend only on r, 1/HC and KD.  Each box's loss is an upper bound computed independently,
@@ -2128,7 +2287,14 @@ int main(int argc, char** argv) {
             double before[10];
             for (int k = 0; k < 10; ++k) before[k] = loss_by_n_thread[tid][k];
             auto tt0 = std::chrono::steady_clock::now();
+            if (CERT_ON) { tl_cert.clear(); cput("T %zu %.17g %.17g %.17g %.17g\n", idx, tk.al0, tk.be0, tk.al1, tk.be1); }
             double l = process_n2_adaptive(tk.al0, tk.be0, tk.al1, tk.be1, 0, tid);
+            if (CERT_ON) {
+                cput("TE %zu %.17g\n", idx, l);
+                std::lock_guard<std::mutex> lk(cert_mx);
+                std::fwrite(tl_cert.data(), 1, tl_cert.size(), cert_out);
+                tl_cert.clear();
+            }
             double tsec = std::chrono::duration<double>(std::chrono::steady_clock::now() - tt0).count();
             loc += l;
             if (tasklog_path)
@@ -2146,6 +2312,10 @@ int main(int argc, char** argv) {
     double total_loss = 0.0;
     double nsum[10] = {0};
     for (int t = 0; t < NTHREADS; ++t) { total_loss += thread_loss[t]; for (int k = 0; k < 10; ++k) nsum[k] += loss_by_n_thread[t][k]; }
+    if (cert_out) {
+        int rc = cert_pipe ? pclose(cert_out) : std::fclose(cert_out);
+        if (rc != 0) { std::cerr << "CERT: error while closing the output\n"; return 3; }
+    }
     if (const char* dp = std::getenv("DIAG")) {
         std::ofstream df(dp);
         df.precision(10);
