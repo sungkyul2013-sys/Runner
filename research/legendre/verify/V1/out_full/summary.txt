@@ -1,0 +1,123 @@
+header: H CERT1 r=0.048000000000000001 EPS=1.0000000000000001e-09 MODE=2 HB=1 HB2=1 ORD=1 ZC=1 MAXN=6 HC=0.0050000000000000001 KD=1 ADAPT=-2 HC_DEC=0.0050000000000000001 P3A=3 N4A=2 RR=1 ZS=1 ZS_MIN=0.0040000000000000001 ZS_ITERS=8 R1NT=1 RRZS=1 RR3=1 RR3C=1 RR3C3=1 RR4CHK=1 ZRAISE=1 PCD=1 PCD_W=0.0040000000000000001 PCD_MAXITEMS=7 RRH=0.0050000000000000001 RRD=6 RRD5=1 RRMEAS=2 DISCK=3 TAB3=1 ZLO=1 HBS=0.0050000000000000001 JS=0.01 HR1=0.001 table=t048_2000.bin ztable=z048_2000.bin
+lines read: 16051848
+boxes: 3336
+T-box grid: expected 3336 boxes, matched 2438, missing 898, certificate has 3336
+total checker loss bound: 0.9346492908
+sum of TE (program): 0.9491520591
+failures: 0
+passed only with half EPS margin: 337384
+fallback loss (failed + claims discarded): 0.0000000000
+checker loss + fallback: 0.9346492908
+gaps: 338
+GM table asymmetric cells: 0
+
+record counts:
+  B2 dc                    220
+  B2 dec                   4523
+  B2 dec D                 1282
+  B2 dec L                 3241
+  B2 disc                  5489
+  B2 empty                 192
+  B2 pcd                   1
+  B2 split                 2363
+  B4 dc                    344958
+  B4 dec                   72048
+  B4 dec D                 20750
+  B4 dec L                 51298
+  B4 disc                  1785573
+  B4 empty                 106103
+  B4 pcd                   12770
+  B4 rr4                   45564
+  B4 split                 664600
+  B6 dc                    139477
+  B6 disc                  88961
+  B6 empty                 280
+  B6 pcd                   800
+  C pcd                    475
+  C val                    45089
+  P bisect                 4604254
+  P dc                     575251
+  P disc                   3893562
+  P pcd                    34321
+  P six                    241034
+  P six D                  88581
+  P six L                  152453
+  Q bisect                 111574
+  Q dc                     1076221
+  Q dec                    218408
+  Q dec D                  146132
+  Q dec L                  72276
+  Q empty                  24529
+  Q pcd                    94100
+  Q rr3                    97256
+  Q rr3c                   20359
+  Q rr3c3                  1958
+  Q@M3 bisect              93614
+  Q@M3 dc                  20615
+  Q@M3 dec                 39228
+  Q@M3 empty               24509
+  Q@M3 pcd                 1271
+  Q@M3 rr3                 97256
+  Q@M3 rr3c                20359
+  Q@M3 rr3c3               1958
+  Q@M5 bisect              8876
+  Q@M5 dc                  257535
+  Q@M5 dec                 70642
+  Q@M5 pcd                 14590
+  Q@R5 bisect              26
+  Q@R5 dc                  205
+  Q@R5 pcd                 21
+  Q@S5 bisect              9058
+  Q@S5 dc                  797866
+  Q@S5 dec                 108538
+  Q@S5 empty               20
+  Q@S5 pcd                 78218
+  R c2 full                39
+  R c2 pcd                 1062
+  R c2 rev                 21213
+  R c2 zero2               3
+  R c3 pcd                 1958
+  R p full                 872
+  R p rev                  118701
+  R p4 full                45539
+  R p4 rev                 25
+  X dc                     19058
+  X disc                   145980
+  X pcd                    1285
+
+loss by kind:
+  B2 disc                  0.2777015137
+  B4 disc                  0.2328269149
+  B6 disc                  0.0151893593
+  C val                    0.0103303258
+  P disc                   0.3985805860
+  X disc S5                0.0000205911
+  gap GB disc              0.0000000000
+  gap X disc               0.0000000000
+
+passed with half EPS (kind | reason):
+  [EPS/2+cell-tol] B2 dec | dec D: DC(F,z) not verified        5
+  [EPS/2+cell-tol] B2 pcd | PCD not verified                   1
+  [EPS/2+cell-tol] B4 dc | DC not verified                     1759
+  [EPS/2+cell-tol] B4 dec | dec D: DC(F,z) not verified        18
+  [EPS/2+cell-tol] B4 pcd | PCD not verified                   94
+  [EPS/2+cell-tol] P dc | DC not verified [P]                  20
+  [EPS/2+cell-tol] Q dc | DC not verified [M3]                 144
+  [EPS/2+cell-tol] Q dc | DC not verified [M5]                 27
+  [EPS/2+cell-tol] Q dec | dec D: DC not verified              39
+  [EPS/2+cell-tol] Q pcd | PCD not verified                    39
+  [EPS/2+cell-tol] R c2 full | R D: DC(rho,z) not verified     4
+  [EPS/2+cell-tol] R p full | R D: DC(rho,z) not verified      1
+  [EPS/2+cell-tol] R p rev | R D: DC(rho,z) not verified       9
+  [EPS/2+cell-tol] R p4 full | R D: DC(rho,z) not verified     849
+  [EPS/2] B2 dec | dec L: z > Z71                              2635
+  [EPS/2] B4 dec | dec L: z > Z71                              44613
+  [EPS/2] P six | six L: z > Z71                               152079
+  [EPS/2] Q dec | dec L: z > Z71                               62096
+  [EPS/2] R c2 rev | R L: z > Z71(rho)                         8702
+  [EPS/2] R p rev | R L: z > Z71(rho)                          64246
+  [EPS/2] R p4 rev | R L: z > Z71(rho)                         4
+
+fallback loss by kind:
+
+check_factors calls: 5609650

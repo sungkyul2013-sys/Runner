@@ -1,0 +1,6 @@
+lines 16051848 bytes 1301952729 boxes 3336
+perbox md5 equal 3336 of 3336  TE string equal 3336
+md5 differ (first 20): []
+TE sum 0.9491520591
+digest(concat md5 sorted) d6c412fcafc06e86fbc510d89d60950e
+digest(concat md5+nl) 68fdfd77e4efd14d383f4cd0b52e66b6

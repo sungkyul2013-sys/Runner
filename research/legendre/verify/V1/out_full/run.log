@@ -1,0 +1,35 @@
+r=0.048000000000000001 EPS=1.0000000000000001e-09 GM N=2000 r=0.048000000000000001 kit=2 asym=0 ZT N=2000 r=0.048000000000000001 kit=2
+boxes done 100
+boxes done 200
+boxes done 300
+boxes done 400
+boxes done 500
+boxes done 600
+boxes done 700
+boxes done 800
+boxes done 900
+boxes done 1000
+boxes done 1100
+boxes done 1200
+boxes done 1300
+boxes done 1400
+boxes done 1500
+boxes done 1600
+boxes done 1700
+boxes done 1800
+boxes done 1900
+boxes done 2000
+boxes done 2100
+boxes done 2200
+boxes done 2300
+boxes done 2400
+boxes done 2500
+boxes done 2600
+boxes done 2700
+boxes done 2800
+boxes done 2900
+boxes done 3000
+boxes done 3100
+boxes done 3200
+boxes done 3300
+TOTAL 0.9346492908 TE 0.9491520591 fails 0 relax 337384 fallback 0.0000000000 gaps 338

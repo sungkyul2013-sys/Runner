@@ -1,0 +1,14 @@
+# 2026-12-12, 이 저장소의 소스로 다시 빌드해 작은 N 에서 구간판과 원래 생성기를 대조한 기록 (Linux x86-64, g++).
+# 명령은 README_KO.md 2.3절. 네 표마다 cmp 결과가 같음.
+Generated t40.bin N=40 r=0.048 kit=2 certified=0 extra=0 lp_pass=61 (0.272959s)
+IV Generated it40.bin N=40 r=6/125 kit=2 depth=9 split58=1 certified=0 extra=0 lp_pass=61 wmax_ceil_diffs=0 (1.50885s)
+Generated z40.bin N=40 r=0.048 certified=311 extra=0 (0.201102s)
+IV Generated iz40.bin N=40 r=6/125 ZT1=1 depth=7 split58=0 certified=311 extra=0 fastpass=297 (1.21625s)
+Generated t100.bin N=100 r=0.048 kit=2 certified=122 extra=6 lp_pass=376 (1.54595s)
+IV Generated it100.bin N=100 r=6/125 kit=2 depth=9 split58=1 certified=122 extra=6 lp_pass=376 wmax_ceil_diffs=0 (9.40657s)
+Generated z100.bin N=100 r=0.048 certified=2078 extra=0 (1.0377s)
+IV Generated iz100.bin N=100 r=6/125 ZT1=1 depth=7 split58=0 certified=2078 extra=0 fastpass=1995 (7.14541s)
+cmp t40.bin it40.bin: 같음    md5 519cf0e2951cb799c86357ac7764ce28
+cmp z40.bin iz40.bin: 같음    md5 07562f26b24f050095bd4d7d7f2bb29e
+cmp t100.bin it100.bin: 같음  md5 f47c9673f2262cd8f31a3b7dc3fa918b
+cmp z100.bin iz100.bin: 같음  md5 ab616437f2d3117a6a97a1a7751b8bcb
