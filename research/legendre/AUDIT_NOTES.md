@@ -44,7 +44,9 @@
   (p1..pn*p_n <= x, a cross condition removable as in [J] Lemma 4.14 / short-interval decomposition) BEFORE the next
   Buchstab step. With that restriction the next-next-level singular (cofactor=1) terms cannot occur, and the code's
   continuous loss over the unrestricted box is an upper bound of the restricted loss. Same argument covers 3D RR's
-  6-fold (p5 loop skips p4+2p5>alpha_I) and 4D RR (p5+p6<alpha_I automatically). The unrestricted identity test
+  6-fold (p5 loop skips p4+2p5>beta_I+EPS; corrected 2026-12-12: the code tests the upper end beta_I, which is conservative)
+  and 4D RR (p6 loop skips p5+2p6>beta_I+EPS; corrected 2026-12-12: this is NOT automatic, it follows from the cofactor restriction
+  k''>=p5 applied before the p6 Buchstab step, see R048_PROOF_KO.md D.4). The unrestricted identity test
   (work/singular_check.py) needed singular terms only because it decomposed over the empty region.
 - 3D role reversal (exp_rr3d_n6): mathematically valid in my analysis (u3<2 => cofactor prime since s3_l>EPS excludes 1;
   reversed sum = sum_rest S(A_rest, sqrt(x/rest)); -S(A_rest,z_rev) asymptotic by Lemma 7.1 (maxz_b on rest upper bounds);
