@@ -32,6 +32,7 @@ class Reader:
         self.stats = {}
         self.max_gap = 0.0
         self.max_overlap = 0.0
+        self.gaps = {}          # what -> [count of gaps, count at the upper end]
         self.next()
 
     def next(self):
@@ -64,11 +65,15 @@ class Reader:
         for l, u in ps:
             if l > cur:
                 self.max_gap = max(self.max_gap, l - cur)
+                self.gaps.setdefault(what, [0, 0])[0] += 1
             elif l < cur:
                 self.max_overlap = max(self.max_overlap, cur - l)
             cur = max(cur, u)
         if cur < hi:
             self.max_gap = max(self.max_gap, hi - cur)
+            g = self.gaps.setdefault(what, [0, 0])
+            g[0] += 1
+            g[1] += 1
 
     # ---- B nodes (box terms); returns the loss of the subtree
     def bnode(self, n):
@@ -102,12 +107,16 @@ class Reader:
         if how == "dec":
             z = float(rest[0])
             a, b = clip(box, n)
-            tot, pieces = self.qsection(level=n + 1, ctx="main")
+            tot, pieces, leaves = self.qsection(level=n + 1, ctx="main", pb=b)
             self.cover(pieces, z, b[n - 1], "dec slices")
             self.take("QE")
+            k = 0
             while self.line is not None and self.line[0] == "G":
                 g = self.take("G")
                 l, u, z3 = float(g[1]), float(g[2]), float(g[3])
+                if k >= len(leaves) or (l, u, z3) != leaves[k]:
+                    raise Bad("line %d: group does not match the dec leaf %d" % (self.lineno - 1, k))
+                k += 1
                 p4 = []
                 while self.line[0] == "B":
                     kb = [float(v) for v in self.line[2:2 + 2 * (n + 2)]]
@@ -115,6 +124,8 @@ class Reader:
                     tot += self.bnode(n + 2)
                 self.take("GE")
                 self.cover(p4, z3, u, "G children")
+            if k != len(leaves):
+                raise Bad("line %d: %d dec leaves but %d groups" % (self.lineno, len(leaves), k))
             e = self.take("BE")
             self.close_enough(float(e[1]), tot, "BE (dec)")
             return tot
@@ -125,7 +136,7 @@ class Reader:
             tot = float(c[2]) if c[1] == "val" else 0.0
             if c[1] not in ("val", "pcd"):
                 raise Bad("line %d: bad C record" % (self.lineno - 1))
-            tot += self.rrec()
+            tot += self.rrec(clip(box, n)[1])
             e = self.take("BE")
             self.close_enough(float(e[1]), tot, "BE (rr4)")
             return tot
@@ -153,29 +164,35 @@ class Reader:
         raise Bad("line %d: split children are not the halves of two coordinates" % self.lineno)
 
     # ---- Q slice sections; returns (loss, top-level pieces)
-    def qsection(self, level, ctx):
+    def qsection(self, level, ctx, pb=None):
+        """pb: upper ends of the parent's list (clipped), needed for role reversals inside the slices.
+        Returns (loss, top-level pieces, dec leaves (l, u, z) in order)."""
         tot = 0.0
         pieces = []
+        leaves = []
         while self.line is not None and self.line[0] == "Q":
             l, u = float(self.line[1]), float(self.line[2])
             pieces.append((l, u))
-            tot += self.qnode(level, ctx)
-        return tot, pieces
+            tot += self.qnode(level, ctx, pb, leaves)
+        return tot, pieces, leaves
 
-    def qnode(self, level, ctx):
+    def qnode(self, level, ctx, pb, leaves):
         t = self.take("Q")
         l, u, how = float(t[1]), float(t[2]), t[3]
         self.count("Q %s" % how)
-        if how in ("tiny", "empty", "dc", "pcd", "dec"):
+        if how == "dec":
+            leaves.append((l, u, float(t[4])))
+            return 0.0
+        if how in ("tiny", "empty", "dc", "pcd"):
             return 0.0
         if how == "bisect":
             m = 0.5 * (l + u)
             if float(self.line[1]) != l or float(self.line[2]) != m:
                 raise Bad("line %d: bisect child 1 is not [l, m]" % self.lineno)
-            tot = self.qnode(level, ctx)
+            tot = self.qnode(level, ctx, pb, leaves)
             if float(self.line[1]) != m or float(self.line[2]) != u:
                 raise Bad("line %d: bisect child 2 is not [m, u]" % self.lineno)
-            return tot + self.qnode(level, ctx)
+            return tot + self.qnode(level, ctx, pb, leaves)
         if how in ("rr3", "rr3c", "rr3c3", "pcdrr3"):
             if ctx != "main" or level != 3:
                 raise Bad("line %d: role reversal outside a level-3 slice" % (self.lineno - 1))
@@ -184,14 +201,15 @@ class Reader:
             for part in parts:
                 if self.line[0] != "R" or self.line[1] != part:
                     raise Bad("line %d: expected R %s" % (self.lineno, part))
-                tot += self.rrec()
+                tot += self.rrec(list(pb) + [u])
             e = self.take("QR")
             self.close_enough(float(e[1]), tot, "QR")
             return tot
         raise Bad("line %d: unknown Q treatment %s" % (self.lineno - 1, how))
 
     # ---- R records (role reversal of one part)
-    def rrec(self):
+    def rrec(self, fb):
+        """fb: upper ends of the list whose variable I is reversed."""
         t = self.take("R")
         part, how = t[1], t[2]
         self.count("R %s %s" % (part, how))
@@ -203,14 +221,16 @@ class Reader:
         if len(t) != 7 + 2 * nrho:
             raise Bad("line %d: R %s rev has %d fields" % (self.lineno - 1, part, len(t)))
         I, z = int(t[3]), float(t[4])
+        top = 0.5 * fb[I]
         if part == "p4":
-            tot, pieces = self.qsection(level=5, ctx="rr")
+            tot, pieces, leaves = self.qsection(level=5, ctx="rr")
+            self.cover(pieces, z, top, "rr4 p5 slices")
             self.take("QE")
-            tot += self.xgroups()
+            tot += self.xgroups(leaves)
         else:
             pl, pu = float(self.line[1]), float(self.line[2])
-            if pl != z:
-                raise Bad("line %d: P tree does not start at z'" % self.lineno)
+            if pl != z or pu != top:
+                raise Bad("line %d: P tree is not [z', beta_I/2]" % self.lineno)
             tot = self.pnode()
         e = self.take("RE")
         self.close_enough(float(e[1]), tot, "RE")
@@ -225,22 +245,32 @@ class Reader:
         if how == "disc":
             return float(t[4])
         if how == "bisect":
-            return self.pnode() + self.pnode()
+            m = 0.5 * (l + u)
+            if float(self.line[1]) != l or float(self.line[2]) != m:
+                raise Bad("line %d: P bisect child 1 is not [l, m]" % self.lineno)
+            tot = self.pnode()
+            if float(self.line[1]) != m or float(self.line[2]) != u:
+                raise Bad("line %d: P bisect child 2 is not [m, u]" % self.lineno)
+            return tot + self.pnode()
         if how == "six":
-            tot, pieces = self.qsection(level=5, ctx="rr")
+            tot, pieces, leaves = self.qsection(level=5, ctx="rr")
             self.cover(pieces, float(t[4]), u, "six p5 slices")
             self.take("QE")
-            tot += self.xgroups()
+            tot += self.xgroups(leaves)
             e = self.take("PE")
             self.close_enough(float(e[1]), tot, "PE")
             return tot
         raise Bad("line %d: unknown P treatment %s" % (self.lineno - 1, how))
 
-    def xgroups(self):
+    def xgroups(self, leaves):
         tot = 0.0
+        k = 0
         while self.line is not None and self.line[0] == "G":
             g = self.take("G")
             z = float(g[3])
+            if k >= len(leaves) or (float(g[1]), float(g[2]), z) != leaves[k]:
+                raise Bad("line %d: group does not match the dec leaf %d" % (self.lineno - 1, k))
+            k += 1
             pieces = []
             while self.line[0] == "X":
                 x = self.take("X")
@@ -252,6 +282,8 @@ class Reader:
                     raise Bad("line %d: unknown X treatment" % (self.lineno - 1))
             self.take("GE")
             self.cover(pieces, z, float(g[2]), "X boxes")
+        if k != len(leaves):
+            raise Bad("line %d: %d dec leaves but %d groups" % (self.lineno, len(leaves), k))
         return tot
 
 
@@ -309,6 +341,8 @@ def main():
             break
     print("boxes %d  total loss (sum of TE) %.10f  max |TE - leaf sum| %.3g" % (nbox, total, worst))
     print("largest gap %.3g  largest overlap %.3g (partition pieces)" % (r.max_gap, r.max_overlap))
+    for w in sorted(r.gaps):
+        print("  gaps in %-28s %d (of which at the upper end %d)" % (w, r.gaps[w][0], r.gaps[w][1]))
     digests.sort()
     if len(set(d[0] for d in digests)) != len(digests):
         raise Bad("a box index occurs twice")
