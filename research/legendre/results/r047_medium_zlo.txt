@@ -1,0 +1,22 @@
+r = 0.047, medium settings, every improvement, N = 2000 tables, zeta-case h range [1/4, 1 - sum al] (ZLO=1), 2026-12-12
+Same command as R048_PROOF_KO.md 9.1 with r changed to 0.047 (task F of the 0.062 session's work order).
+
+Sources: src/rr3d_ext.cpp md5 6f695a1f839334b46a37203355f80187, src/tablegen_flags.cpp md5 dd9658a55d3752976ca7ff2b649816b9,
+         original/zeta_tablegen_v2_opt.cpp md5 a64acdab6ddc7461ee2c1b1580d13536; g++ -O2 -march=native -ffp-contract=off -std=c++17 -pthread.
+
+Tables:
+  TG_DEPTH=9 TG_SPLIT58=1 ./tablegen_flags 0.047 2 2000 4 t047_2000.bin
+    Generated t047_2000.bin N=2000 r=0.047 kit=2 certified=117048 extra=1140 lp_pass=125873 (423.585s)   md5 fa16baaad4873399c9ae8bab7cace97a
+  ./zeta_tablegen_v2_opt 0.047 2000 4 z047_2000.bin
+    Generated z047_2000.bin N=2000 r=0.047 certified=852514 extra=0 (264.377s)                           md5 efad591ba04e08ea35eb379cbe30046a
+
+Sieve:
+NTHREADS=4 ZLO=1 ZSEARCH=1 R1NT=1 RRZS=1 RR4CHK=1 RR3C=1 RR3C3=1 ZRAISE=1 PCD=1 TAB3=1 BREAKDOWN=1 \
+RRH=0.005 RRD=6 RRMEAS=2 DISCK=3 TASKLOG=m047.log \
+  ./sieve 0.047 2 1 200 1 t047_2000.bin 6 1 1 1 z047_2000.bin -2 200 3 2
+
+r=0.047000 MODE=2 HB=1 HB2=1 ORD=1 ZC=1 MAXN=6 1/HC=200 KD=1 ADAPT=-2 P3A=3 N4A=2 RR=1 ZS=1 R1NT=1 RRZS=1 HBS=0.005000 JS=0.010000 RR4CHK=1 RR3C=1 RR3C3=1 ZRAISE=1 PCD=1 RRH=0.005000 RRD=6 RRMEAS=2 DISCK=3 TAB3=1 ZLO=1 LOSS=1.016022 [n2=0.376658 n4=0.625322 n6=0.014042 n8=0.000000] {inside n4: rr3=0.353510 of which rr3c=0.016001; 4D-RR composite=0.013035} (2796.26s)
+
+real	46m36.299s
+user	157m37.117s
+sys	0m0.684s
