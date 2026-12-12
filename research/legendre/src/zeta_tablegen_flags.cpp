@@ -53,18 +53,24 @@ std::vector<Cand> build_zeta_cands_base(const double al[3], const double au[3]) 
 
     // Watt (1995): int |zeta(1/2+it)|^4 |M(1/2+it)|^2 dt << T^eps (T + T^{1/2} M^2) for M <= T
     // Bettin-Chandee-Radziwill (2015): int |zeta(1/2+it)|^2 |M(1/2+it)|^2 dt << T^{1+eps} for M <= T^{17/33}
+    // ZT1=1: BCR is a dyadic estimate (M < T_1^{17/33} on [T_1, 2T_1]); the zeta conversion is used at heights
+    //        T_1 >= A/z_2 = x^{al[0]-o(1)} ([J] Lemma 5.4/5.5), so require M < x^{(17/33) min(al[0], 1/2)}.
+    // ZT1=2: in addition require Watt's M <= T_1 at that lowest height.  Default (unset): original thresholds.
+    static const int zt1 = std::getenv("ZT1") ? std::atoi(std::getenv("ZT1")) : 0;
+    const double hW = (zt1 >= 2) ? std::min(al[0], TAU) : TAU, tW = (zt1 >= 2) ? -1e-9 : 1e-12;
+    const double hB = (zt1 >= 1) ? std::min(al[0], TAU) : TAU, tB = (zt1 >= 1) ? -1e-9 : 1e-12;
     if (!flag_off("NO_WATT_BCR"))
     for (int w1 = 0; w1 <= 6; ++w1) {
         for (int w2 = 0; w2 <= 6; ++w2) {
             if (w1 == 0 && w2 == 0) continue;
             double m_max = w1 * au[1] + w2 * au[2];
-            if (m_max <= TAU + 1e-12) {
+            if (m_max <= hW + tW) {
                 Cand c;
                 c.terms.push_back({TAU, {2.0, (double)w1, (double)w2}, {-4.0, -2.0*w1, -2.0*w2}});
                 c.terms.push_back({0.5 * TAU, {2.0, 3.0*w1, 3.0*w2}, {-4.0, -2.0*w1, -2.0*w2}});
                 a_bounds.push_back(std::move(c));
             }
-            if (m_max <= (17.0 / 33.0) * TAU + 1e-12) {
+            if (m_max <= (17.0 / 33.0) * hB + tB) {
                 Cand c;
                 c.terms.push_back({TAU, {1.0, (double)w1, (double)w2}, {-2.0, -2.0*w1, -2.0*w2}});
                 a_bounds.push_back(std::move(c));
