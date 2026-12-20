@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { terrainHeight } from '../world/WorldDef';
+import { ATMO_UNIFORMS, ATMO_GLSL } from '../world/Atmosphere';
 
 /** GPU billboard particle system — one draw call per blend mode. */
 class ParticleLayer {
@@ -32,29 +33,29 @@ class ParticleLayer {
     const mat = new THREE.ShaderMaterial({
       transparent: true, depthWrite: false,
       blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
-      uniforms: { uTex: { value: tex }, uFogCol: { value: new THREE.Color() }, uFogD: { value: 0 } },
+      uniforms: { uTex: { value: tex }, ...ATMO_UNIFORMS },
       vertexShader: `
         #include <common>
         #include <logdepthbuf_pars_vertex>
         attribute vec3 aPos; attribute vec4 aCol; attribute vec2 aExtra;
-        varying vec2 vUv; varying vec4 vCol; varying float vDist;
+        varying vec2 vUv; varying vec4 vCol; varying vec3 vRel;
         void main(){
-          vUv=uv; vCol=aCol;
+          vUv=uv; vCol=aCol; vRel=aPos-cameraPosition;
           vec4 mv = viewMatrix*vec4(aPos,1.0);
           float r=aExtra.y; vec2 p=vec2(position.x*cos(r)-position.y*sin(r), position.x*sin(r)+position.y*cos(r));
-          mv.xy += p*aExtra.x; vDist=-mv.z;
+          mv.xy += p*aExtra.x;
           gl_Position=projectionMatrix*mv;
           #include <logdepthbuf_vertex>
         }`,
       fragmentShader: `
         #include <logdepthbuf_pars_fragment>
-        uniform sampler2D uTex; uniform vec3 uFogCol; uniform float uFogD;
-        varying vec2 vUv; varying vec4 vCol; varying float vDist;
+        uniform sampler2D uTex;
+        ${ATMO_GLSL}
+        varying vec2 vUv; varying vec4 vCol; varying vec3 vRel;
         void main(){
           #include <logdepthbuf_fragment>
           vec4 t=texture2D(uTex,vUv);
-          float f = 1.0-exp(-uFogD*uFogD*vDist*vDist);
-          vec3 c = ${additive ? 'vCol.rgb*(1.0-f)' : 'mix(vCol.rgb, uFogCol, f)'};
+          vec3 c = ${additive ? 'vCol.rgb*2.4*atmoFade(vRel)' : 'atmoApply(vCol.rgb, vRel)'};
           gl_FragColor=vec4(c, t.a*vCol.a);
         }`,
     });
@@ -76,10 +77,7 @@ class ParticleLayer {
     this.rot[i] = Math.random() * 6.28;
   }
 
-  update(dt: number, fog: THREE.FogExp2) {
-    const m = this.mesh.material as THREE.ShaderMaterial;
-    m.uniforms.uFogCol.value.copy(fog.color);
-    m.uniforms.uFogD.value = fog.density;
+  update(dt: number) {
     const P = this.aPos.array as Float32Array, C = this.aCol.array as Float32Array, E = this.aExtra.array as Float32Array;
     let n = 0;
     for (let i = 0; i < this.count; i++) {
@@ -278,7 +276,7 @@ export class Effects {
     this.fire.emit(pos, this._v, 0.35, 1.8 * size, 0.6 * size, 1, 0.5, 0.15, 0.9, 2);
   }
 
-  update(dt: number, fog: THREE.FogExp2) {
+  update(dt: number, _fog?: THREE.FogExp2) {
     for (let i = this.debris.length - 1; i >= 0; i--) {
       const d = this.debris[i];
       d.life -= dt;
@@ -314,8 +312,8 @@ export class Effects {
       if (Math.random() < 0.5) { this._v.set(2, 8 + Math.random() * 6, 1); this.smoke.emit(p, this._v, 8, 4 * f.size, 30 * f.size, 0.08, 0.08, 0.08, 0.6, 0.15, 0.5); }
       if (f.t <= 0) this.fires.splice(i, 1);
     }
-    this.smoke.update(dt, fog);
-    this.fire.update(dt, fog);
+    this.smoke.update(dt);
+    this.fire.update(dt);
   }
 
   clear() {

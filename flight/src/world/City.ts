@@ -400,7 +400,7 @@ export class City {
     const blink = Math.sin(this.t * 3) > 0.3;
     const bset = new Set(this.beacons);
     this.lights.apply(0.05 + night * 1.25, (i) => (bset.has(i) ? (blink ? 2.5 / Math.max(0.05 + night * 1.25, 0.3) : 0) : 1));
-    (this.lights.points.material as THREE.PointsMaterial).size = 3 + night * 3;
+    this.lights.size = 1.2 + night * 1.4;
   }
 
   reset() {

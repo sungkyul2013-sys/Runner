@@ -159,7 +159,7 @@ export class Aircraft {
     const beacon = this.lightsOn && Math.sin(this.t * 7) > 0.7;
     navCol.setXYZ(5, beacon ? 2 : 0, 0, 0);
     navCol.needsUpdate = true;
-    if (v.landingLight) v.landingLight.intensity = this.lightsOn && fm.gear > 0.9 ? 400 * (0.15 + night) : 0;
+    if (v.landingLight) v.landingLight.intensity = this.lightsOn && fm.gear > 0.9 ? 420 * Math.min(1, Math.max(0, (night - 0.08) / 0.5)) : 0;
 
     // part loss visuals
     if (fm.hp.wingL <= 0 && !this.lostL) { this.lostL = true; v.wingL.visible = false; fx?.explosion(this.worldPoint(v.tipL.clone().multiplyScalar(0.5)), 0.7, fm.vel); }

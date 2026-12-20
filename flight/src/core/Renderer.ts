@@ -6,6 +6,7 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { SMAAPass } from 'three/examples/jsm/postprocessing/SMAAPass.js';
 import { settings, Quality } from './Save';
+import { installAtmosphere } from '../world/Atmosphere';
 
 export interface QualityProfile {
   dpr: number; shadow: number; smaa: boolean; terrainSplit: number; clouds: number; trees: number; far: number; bloomRes: number;
@@ -83,6 +84,7 @@ export class Renderer {
   private adaptT = 0;
 
   constructor(canvas: HTMLCanvasElement) {
+    installAtmosphere();
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', preserveDrawingBuffer: false, logarithmicDepthBuffer: true });
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 0.55;
@@ -101,7 +103,9 @@ export class Renderer {
       vertexShader: 'varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}',
       fragmentShader: 'uniform sampler2D tDiffuse; varying vec2 vUv; void main(){ vec4 c=texture2D(tDiffuse,vUv); if(any(isnan(c))||any(isinf(c))) c=vec4(0.0,0.0,0.0,1.0); gl_FragColor=vec4(min(c.rgb,vec3(60.0)),c.a); }',
     }));
-    this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.4, 0.5, 1.0);
+    // Only genuinely hot pixels bloom (sun, lights, flames, specular glints); the sky and lit surfaces stay crisp.
+    this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.38, 0.42, 1.55);
+    (this.bloom as unknown as { highPassUniforms: Record<string, THREE.IUniform> }).highPassUniforms.smoothWidth.value = 0.45;
     this.composer.addPass(this.bloom);
     this.composer.addPass(new OutputPass());
     this.grade = new ShaderPass(GradeShader);

@@ -732,10 +732,9 @@ export class Game implements UIHost {
     st.lookX = 0; st.lookY = 0; st.zoom = 0;
     // cloud whiteout + turbulence inside clouds
     const inCloud = settings.clouds ? this.world.clouds.densityAt(this.r.camera.position) : 0;
-    this.world.sky.fog.density += inCloud * 0.004;
+    this.world.sky.cloudFog = inCloud * 0.006;
     this.env.turbulence = this.world.sky.weather.turbulence + this.world.clouds.densityAt(fm.pos) * 0.6;
     this.world.update(dt, this.r.camera, fm.pos, fm.vel, this.fx);
-    if (inCloud > 0) this.world.sky.fog.density = Math.max(this.world.sky.fog.density, inCloud * 0.005);
     this.fx.update(dt, this.world.sky.fog);
     this.prevPos.copy(fm.pos);
     // G effects on screen

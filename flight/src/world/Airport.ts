@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { ATMO_UNIFORMS, ATMO_GLSL } from './Atmosphere';
 import { RUNWAYS, RunwayDef, CARRIER, terrainHeight } from './WorldDef';
 import { mulberry32 } from '../core/math';
 
@@ -13,7 +14,7 @@ function canvasTex(w: number, h: number, draw: (g: CanvasRenderingContext2D) => 
   return t;
 }
 
-export function asphaltTexture(base = 58) {
+export function asphaltTexture(base = 72) {
   return canvasTex(256, 256, (g) => {
     const img = g.createImageData(256, 256);
     const r = mulberry32(3);
@@ -54,14 +55,55 @@ class QuadBatch {
   }
 }
 
+const _v2 = new THREE.Vector2();
 export class LightField {
   readonly points: THREE.Points;
   private col: Float32Array;
   private base: Float32Array;
   private pos: number[] = [];
   private cols: number[] = [];
+  /** glow diameter in metres (lamps read as points far away, as soft halos up close) */
+  size = 2;
   constructor() {
-    this.points = new THREE.Points(new THREE.BufferGeometry(), new THREE.PointsMaterial({ size: 7, sizeAttenuation: false, map: GLOW, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false, fog: false }));
+    const mat = new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+      uniforms: { uTex: { value: GLOW }, uPx: { value: 600 }, uSize: { value: 2 }, ...ATMO_UNIFORMS },
+      vertexShader: /* glsl */ `
+        #include <common>
+        #include <logdepthbuf_pars_vertex>
+        attribute vec3 aCol;
+        uniform float uPx, uSize;
+        varying vec3 vCol; varying vec3 vRel;
+        void main(){
+          vec4 mv = modelViewMatrix * vec4(position, 1.0);
+          gl_Position = projectionMatrix * mv;
+          float px = uSize * uPx / max(-mv.z, 1.0);
+          float s = clamp(px, 2.4, 30.0);
+          // distant lamps stay pin-sharp points and get dimmer instead of growing into blobs
+          vCol = aCol * clamp(px * px / (s * s), 0.18, 1.0);
+          gl_PointSize = s;
+          vRel = (modelMatrix * vec4(position, 1.0)).xyz - cameraPosition;
+          #include <logdepthbuf_vertex>
+        }`,
+      fragmentShader: /* glsl */ `
+        #include <logdepthbuf_pars_fragment>
+        uniform sampler2D uTex;
+        ${ATMO_GLSL}
+        varying vec3 vCol; varying vec3 vRel;
+        void main(){
+          #include <logdepthbuf_fragment>
+          float a = texture2D(uTex, gl_PointCoord).a;
+          if (a < 0.01) discard;
+          gl_FragColor = vec4(vCol * a * 3.0 * pow(atmoFade(vRel), 0.6), 1.0);
+        }`,
+    });
+    this.points = new THREE.Points(new THREE.BufferGeometry(), mat);
+    this.points.onBeforeRender = (renderer, _s, camera) => {
+      const cam = camera as THREE.PerspectiveCamera;
+      renderer.getDrawingBufferSize(_v2);
+      mat.uniforms.uPx.value = (_v2.y * 0.5) / Math.tan(((cam.fov || 60) * Math.PI) / 360);
+      mat.uniforms.uSize.value = this.size;
+    };
     this.col = new Float32Array(0); this.base = new Float32Array(0);
     this.points.frustumCulled = false;
   }
@@ -71,7 +113,7 @@ export class LightField {
     g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
     this.base = new Float32Array(this.cols);
     this.col = new Float32Array(this.cols);
-    g.setAttribute('color', new THREE.BufferAttribute(this.col, 3));
+    g.setAttribute('aCol', new THREE.BufferAttribute(this.col, 3));
   }
   set(i: number, r: number, g: number, b: number) { this.base[i * 3] = r; this.base[i * 3 + 1] = g; this.base[i * 3 + 2] = b; }
   apply(intensity: number, mod?: (i: number) => number) {
@@ -80,7 +122,7 @@ export class LightField {
       const k = intensity * (mod ? mod(i) : 1);
       this.col[i * 3] = this.base[i * 3] * k; this.col[i * 3 + 1] = this.base[i * 3 + 1] * k; this.col[i * 3 + 2] = this.base[i * 3 + 2] * k;
     }
-    (this.points.geometry.getAttribute('color') as THREE.BufferAttribute).needsUpdate = true;
+    (this.points.geometry.getAttribute('aCol') as THREE.BufferAttribute).needsUpdate = true;
   }
 }
 
@@ -92,6 +134,8 @@ export class Airport {
   private papis: PapiInfo[] = [];
   private rabbit: { idx: number; order: number }[] = [];
   private beacons: number[] = [];
+  private bset: Set<number> | null = null;
+  private rabbitSet: Set<number> | null = null;
   private windsock: THREE.Object3D;
   private meatball: THREE.Mesh;
   readonly wiresZ: number[] = [];
@@ -99,7 +143,7 @@ export class Airport {
   private t = 0;
 
   constructor() {
-    const asphaltMat = new THREE.MeshStandardMaterial({ map: this.asphalt, roughness: 0.88, metalness: 0, color: 0xb8b8b8, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+    const asphaltMat = new THREE.MeshStandardMaterial({ map: this.asphalt, roughness: 0.86, metalness: 0, color: 0xdcdcdc, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
     const markMat = new THREE.MeshStandardMaterial({ color: 0xcfcfcf, roughness: 0.75, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
     const yellowMat = new THREE.MeshStandardMaterial({ color: 0xe8b800, roughness: 0.7, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
 
@@ -406,11 +450,12 @@ export class Airport {
       if (Math.abs(k - phase) < 0.04) rset.add(r.idx);
     }
     const beaconOn = Math.sin(this.t * 6) > 0.6;
-    const bset = new Set(this.beacons);
-    const lightLevel = 0.25 + night * 1.2;
-    this.lights.apply(lightLevel, (i) => (bset.has(i) ? (beaconOn ? 2 : 0.05) : rset.size && this.rabbit.some((r) => r.idx === i) ? (rset.has(i) ? 3 : 0.0) : 1));
+    if (!this.bset) { this.bset = new Set(this.beacons); this.rabbitSet = new Set(this.rabbit.map((r) => r.idx)); }
+    const bset = this.bset, rab = this.rabbitSet!;
+    const lightLevel = 0.22 + night * 1.25;
+    this.lights.apply(lightLevel, (i) => (bset.has(i) ? (beaconOn ? 2 : 0.05) : rab.has(i) ? (rset.has(i) ? 3 : 0.0) : 1));
     void rabbitN;
-    (this.lights.points.material as THREE.PointsMaterial).size = 5 + night * 4;
+    this.lights.size = 1.5 + night * 1.6;
     // windsock points downwind, inflates with wind speed
     const to = ((windFrom + 180) * Math.PI) / 180;
     this.windsock.rotation.y = -to + Math.PI;

@@ -17,7 +17,7 @@ function colorize(g: THREE.BufferGeometry, c: THREE.Color) {
 function conifer() {
   const parts = [colorize(new THREE.CylinderGeometry(0.25, 0.35, 3, 5).translate(0, 1.5, 0), new THREE.Color(0.25, 0.17, 0.1))];
   for (let i = 0; i < 3; i++) parts.push(colorize(new THREE.ConeGeometry(2.6 - i * 0.6, 4.2, 7).translate(0, 3.2 + i * 2.4, 0), new THREE.Color(0.11, 0.2 - i * 0.01, 0.09)));
-  return mergeGeometries(parts.map((p) => p.toNonIndexed()))!;
+  return mergeGeometries(parts.map((p) => (p.index ? p.toNonIndexed() : p)))!;
 }
 function broadleaf() {
   const crown = new THREE.IcosahedronGeometry(3, 1);
@@ -29,7 +29,7 @@ function broadleaf() {
   crown.computeVertexNormals();
   return mergeGeometries([
     colorize(new THREE.CylinderGeometry(0.3, 0.45, 3.5, 5).translate(0, 1.75, 0), new THREE.Color(0.28, 0.2, 0.12)).toNonIndexed(),
-    colorize(crown.translate(0, 5.2, 0), new THREE.Color(0.16, 0.26, 0.09)).toNonIndexed(),
+    colorize(crown.translate(0, 5.2, 0), new THREE.Color(0.16, 0.26, 0.09)),
   ])!;
 }
 
