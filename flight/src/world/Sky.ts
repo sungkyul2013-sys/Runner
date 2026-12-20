@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { smoothstep, lerp } from '../core/math';
 import { ATMO, makeSkyMaterial, preetham, type SkyParams } from './Atmosphere';
+import { deckState } from './Clouds';
 
 export interface WeatherState {
   cloudCover: number; // 0..1
@@ -102,7 +103,7 @@ export class Sky {
   }
 
   /** Average sky radiance at a low elevation: the colour distant terrain and the horizon converge to. */
-  private horizonRadiance(sd: THREE.Vector3, w: WeatherState, nightSky: THREE.Color, scale: number) {
+  private horizonRadiance(sd: THREE.Vector3, ov: number, nightSky: THREE.Color, scale: number) {
     const e = 0.035, ce = Math.sqrt(1 - e * e);
     const a = this.acc; a[0] = a[1] = a[2] = 0;
     for (let i = 0; i < 8; i++) {
@@ -115,7 +116,7 @@ export class Sky {
     const fin = (v: number[], o: { x: number; y: number; z: number }) => {
       let r = v[0] * scale, g = v[1] * scale, b = v[2] * scale;
       const lum = r * 0.2126 + g * 0.7152 + b * 0.0722;
-      r = lerp(r, lum * 0.92 * 0.9, w.overcast); g = lerp(g, lum * 0.96 * 0.9, w.overcast); b = lerp(b, lum * 1.03 * 0.9, w.overcast);
+      r = lerp(r, lum * 0.92 * 0.9, ov); g = lerp(g, lum * 0.96 * 0.9, ov); b = lerp(b, lum * 1.03 * 0.9, ov);
       o.x = r + nightSky.r * 1.3; o.y = g + nightSky.g * 1.3; o.z = b + nightSky.b * 1.3;
     };
     fin(a, ATMO.col);
@@ -131,12 +132,16 @@ export class Sky {
     const day = smoothstep(-0.12, 0.08, el);
     this.night = 1 - day;
     const P = this.params;
-    P.turbidity = lerp(2.4, 12, w.overcast) + w.fog * 2;
-    P.rayleigh = lerp(1.1, 2.6, smoothstep(0.35, -0.05, el)) * (1 - w.overcast * 0.5);
-    P.mie = lerp(0.0035, 0.02, w.overcast) + w.fog * 0.006;
+    // above a stratus deck the sky is clear again and the sun shines at full strength
+    const ds = deckState(w.cloudCover, w.overcast);
+    const above = ds.amt * smoothstep(ds.y + 100, ds.y + 700, camera.position.y);
+    const ov = w.overcast * (1 - above);
+    P.turbidity = lerp(2.4, 12, ov) + w.fog * 2;
+    P.rayleigh = lerp(1.1, 2.6, smoothstep(0.35, -0.05, el)) * (1 - ov * 0.5);
+    P.mie = lerp(0.0035, 0.02, ov) + w.fog * 0.006;
     P.mieG = 0.8;
     const scale = 0.3;
-    const nightSky = new THREE.Color(0.0022, 0.0038, 0.0085).multiplyScalar(this.night * (1 - w.overcast * 0.5));
+    const nightSky = new THREE.Color(0.0022, 0.0038, 0.0085).multiplyScalar(this.night * (1 - ov * 0.5));
     const setSky = (m: THREE.ShaderMaterial) => {
       const uu = m.uniforms;
       uu.turbidity.value = P.turbidity;
@@ -145,31 +150,31 @@ export class Sky {
       uu.mieDirectionalG.value = P.mieG;
       uu.sunPosition.value.copy(sd);
       uu.uScale.value = scale;
-      uu.uOvercast.value = w.overcast;
+      uu.uOvercast.value = ov;
       uu.uNightSky.value.copy(nightSky);
     };
     setSky(this.sky.material);
     this.sky.material.uniforms.uAlt.value = camera.position.y;
     this.sky.position.copy(camera.position);
     this.stars.position.copy(camera.position);
-    (this.stars.material as THREE.PointsMaterial).opacity = smoothstep(0.35, 0.95, this.night) * (1 - w.cloudCover * 0.8);
+    (this.stars.material as THREE.PointsMaterial).opacity = smoothstep(0.35, 0.95, this.night) * (1 - w.cloudCover * 0.8 * (1 - above));
 
     // Sun light: colour shifts to orange near horizon, dims with overcast
     const low = smoothstep(0.35, 0.0, el);
     const sunCol = new THREE.Color(1, 0.96, 0.9).lerp(new THREE.Color(1, 0.55, 0.28), low);
-    const sunI = day * (5.4 - low * 2.6) * (1 - w.overcast * 0.8);
+    const sunI = day * (5.4 - low * 2.6) * (1 - ov * 0.8);
     this.sun.color.copy(sunCol);
     this.sun.intensity = sunI + this.lightning * 6;
     this.sun.position.copy(focus).addScaledVector(sd, 600);
     this.sun.target.position.copy(focus);
     this.moon.position.copy(focus).addScaledVector(sd, -600);
     this.moon.target.position.copy(focus);
-    this.moon.intensity = this.night * 0.85 * (1 - w.overcast * 0.6);
-    this.hemi.intensity = 0.04 + day * 0.05 + w.overcast * 0.22 * day + this.night * 0.06 + this.lightning * 2;
-    this.hemi.color.setRGB(lerp(0.75, 0.6, w.overcast), lerp(0.85, 0.65, w.overcast), 1);
+    this.moon.intensity = this.night * 0.85 * (1 - ov * 0.6);
+    this.hemi.intensity = 0.04 + day * 0.05 + ov * 0.22 * day + this.night * 0.06 + this.lightning * 2;
+    this.hemi.color.setRGB(lerp(0.75, 0.6, ov), lerp(0.85, 0.65, ov), 1);
 
     // Haze: one height-fog model shared by every material and by the sky's horizon
-    this.horizonRadiance(sd, w, nightSky, scale);
+    this.horizonRadiance(sd, ov, nightSky, scale);
     ATMO.sunDir.x = sd.x; ATMO.sunDir.y = sd.y; ATMO.sunDir.z = sd.z;
     ATMO.p.x = 2.2e-5 + w.fog * 2e-5 + Math.pow(w.fog, 4) * 7e-4 + w.rain * 7e-5;
     ATMO.p.y = 1 / (900 + (1 - w.fog) * 1800);
@@ -185,7 +190,7 @@ export class Sky {
     this.horizonColor.setRGB(ATMO.col.x, ATMO.col.y, ATMO.col.z);
     this.fog.color.copy(this.horizonColor);
     this.fog.density = ATMO.p.x;
-    this.renderer.toneMappingExposure = lerp(0.63, 1.2, this.night) * lerp(1, 1.4, w.overcast * day);
+    this.renderer.toneMappingExposure = lerp(0.63, 1.2, this.night) * lerp(1, 1.4, ov * day);
 
     this.lightning = Math.max(0, this.lightning - dt * 4);
 
