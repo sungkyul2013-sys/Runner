@@ -1,3 +1,4 @@
+import { preloadModels, HOSTILE_MODELS } from '../aircraft/Models';
 import * as THREE from 'three';
 import { Renderer } from '../core/Renderer';
 import { World } from '../world/World';
@@ -120,6 +121,8 @@ export class Game implements UIHost {
       await step(0.05 + (i / 30) * 0.6, Math.floor(i / 6));
     }
     await step(0.7, 4);
+    // scanned fighter airframes: the player's two before the first preview, the hostile pool in the background
+    if (settings.quality !== 'low') await preloadModels(['f22', 'f16']);
     this.setMenuScene('title');
     this.world.update(0.016, this.r.camera, p0, new THREE.Vector3(), this.fx);
     await step(0.8, 5);
@@ -128,6 +131,7 @@ export class Game implements UIHost {
     this.state = 'menu';
     this.menus.main();
     this.loop();
+    if (settings.quality !== 'low') void preloadModels(HOSTILE_MODELS);
   }
 
   private loop = () => {

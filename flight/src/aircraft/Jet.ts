@@ -375,7 +375,7 @@ function nozzleRound(r0: number, r1: number, len: number, petals: number) {
 }
 
 /** Missile: ogive body, seeker window, mid-body wings and tail fins. Axis -z forward, length l. */
-function missileGeo(l: number, r: number) {
+export function missileGeo(l: number, r: number) {
   const pts: THREE.Vector2[] = [];
   const nose = r * 4.2;
   for (let i = 0; i <= 12; i++) { const t = i / 12; pts.push(new THREE.Vector2(r * Math.sqrt(1 - (1 - t) * (1 - t)) + 0.0005, -l / 2 + nose * t)); }
@@ -730,7 +730,15 @@ function buildCockpit(J: JetGeo, spec: AircraftSpec, skin: SkinSet, body: THREE.
   seat.add(bucket, back, head, handle);
   seat.position.set(0, eye.y, z0 + dEye);
   grp.add(seat);
-  // pilot
+  const pilot = buildPilot(M, eye.y, z0 + dEye);
+  grp.add(pilot);
+  mergeStatic(grp);
+  body.add(grp);
+  return pilot;
+}
+
+/** Pilot figure (helmet, visor, mask, torso) seated with the eye at (0, eyeY, eyeZ). */
+export function buildPilot(M: { helmet: THREE.Material; visor: THREE.Material; suit: THREE.Material; suitDark: THREE.Material }, eyeY: number, eyeZ: number): THREE.Group {
   const pilot = new THREE.Group(); pilot.name = 'pilot';
   const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.15, 18, 14), M.helmet); helmet.position.set(0, 0.02, 0.05); helmet.scale.set(1, 1.05, 1.12);
   const visor = new THREE.Mesh(new THREE.SphereGeometry(0.155, 18, 10, -Math.PI * 0.42, Math.PI * 0.84, Math.PI * 0.3, Math.PI * 0.3), M.visor); visor.rotation.y = Math.PI; visor.position.copy(helmet.position); visor.scale.copy(helmet.scale);
@@ -738,9 +746,6 @@ function buildCockpit(J: JetGeo, spec: AircraftSpec, skin: SkinSet, body: THREE.
   const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.17, 0.32, 4, 10), M.suit); torso.position.set(0, -0.42, 0.14); torso.scale.set(1.25, 1, 0.8);
   const vest = new THREE.Mesh(new THREE.CapsuleGeometry(0.175, 0.2, 4, 10), M.suitDark); vest.position.set(0, -0.36, 0.12); vest.scale.set(1.28, 1, 0.84);
   pilot.add(helmet, visor, mask, torso, vest);
-  pilot.position.set(0, eye.y - 0.02, z0 + dEye + 0.02);
-  grp.add(pilot);
-  mergeStatic(grp);
-  body.add(grp);
+  pilot.position.set(0, eyeY - 0.02, eyeZ + 0.02);
   return pilot;
 }

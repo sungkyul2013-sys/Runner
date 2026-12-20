@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { HOSTILE_MODELS } from '../aircraft/Models';
 import { Aircraft } from '../aircraft/Aircraft';
 import { getSpec } from '../aircraft/specs';
 import type { Weapons, Target } from './Weapons';
@@ -33,8 +34,8 @@ export class EnemyAir implements Target {
     this.skill = skill;
     const spec = getSpec(role === 'bomber' ? 'atlas' : role === 'drone' ? 'vortex' : role === 'traffic' ? 'meridian' : Math.random() < 0.5 ? 'strix' : 'specter');
     this.team = role === 'traffic' ? 'neutral' : 'enemy';
-    this.ac = new Aircraft(spec, role === 'fighter' ? 3 % spec.liveries.length : 1, this.team);
-    if (role === 'fighter') {
+    this.ac = new Aircraft(spec, role === 'fighter' ? 3 % spec.liveries.length : 1, this.team, role === 'fighter' ? HOSTILE_MODELS[Math.floor(Math.random() * HOSTILE_MODELS.length)] : undefined);
+    if (role === 'fighter' && !this.ac.vis.model) {
       // hostile tint on every livery-painted surface (materials are per airframe)
       this.ac.vis.paint.color.setRGB(0.55, 0.5, 0.5);
       this.ac.vis.root.traverse((o) => {

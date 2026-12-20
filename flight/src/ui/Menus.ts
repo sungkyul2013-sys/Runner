@@ -169,7 +169,7 @@ export class Menus {
         <div class="c"><div class="d lg">Sky Ace</div><div class="sub">HORIZON</div>
         <div class="prog"><i></i></div>
         <div class="row2"><span class="tp"></span><span class="pc m">0%</span></div></div>
-        <div class="legal">Map data © OpenStreetMap contributors (ODbL) · Fonts: Bebas Neue, Chakra Petch (OFL)</div></div>`);
+        <div class="legal">Map data © OpenStreetMap contributors (ODbL) · Fonts: Bebas Neue, Chakra Petch (OFL) · Aircraft models: bohmerang (CC BY-NC-SA 4.0, non-commercial) — 설정 › 크레딧</div></div>`);
       this.show('loading');
     }
     (el.querySelector('.prog i') as HTMLElement).style.transform = `scaleX(${p})`;
@@ -449,12 +449,17 @@ export class Menus {
         <div class="row"><div class="l">엔진</div>${rng('engineVol', 0, 1, 0.05)}</div>
         <div class="row"><div class="l">음성 콜아웃<small>Pull up · 고도 콜아웃</small></div>${tog('voice')}</div></div>
         <div class="sect"><div class="row"><div class="l">진행 상황 초기화</div><button class="link" data-reset>Reset</button></div></div>`,
+      credits: `<div class="sect credits">
+        <div class="row"><div class="l">3D 기체 모델 · CC BY-NC-SA 4.0<small>bohmerang (Sketchfab)의 무료 모델을 수정해 사용했습니다 — 지오메트리 재패킹·분할, 국적 마크와 부대 코드 제거, 자체 도장. 수정본도 CC BY-NC-SA 4.0이며, 비영리 조건에 따라 이 게임은 판매·수익화하지 않습니다.</small></div></div>
+        ${([['스펙터 SF-7', 'F-22 Raptor - Fighter Jet - Free', 'f-22-raptor-fighter-jet-free-508de5c48845456bb033fb267ebe1d1e'], ['스트릭스 F-9', 'F-16 Fighting Falcon - Fighter Jet - Free', 'f-16-fighting-falcon-fighter-jet-free-f0b00989e5634764848ef2c235c64db5'], ['적 전투기', 'Sukhoi Su-57 Felon - Fighter Jet - Free', 'sukhoi-su-57-felon-fighter-jet-free-59995d6f34ba4bb7990195be3a745fc5'], ['적 전투기', 'F-15E Strike Eagle - Fighter Jet - Free', 'f-15e-strike-eagle-fighter-jet-free-fff7d75490474e9b964d90cc031c8d01'], ['적 전투기', 'Dassault Rafale (M) - Fighter Jet - Free', 'dassault-rafale-m-fighter-jet-free-0abf2465adb04bc8bc638688fa54ce21']] as const).map(([k, n, u]) => `<div class="row"><div class="l">${k}<small>"${n}" · bohmerang · sketchfab.com/3d-models/${u} · CC BY-NC-SA 4.0</small></div></div>`).join('')}
+        <div class="row"><div class="l">지도 데이터<small>© OpenStreetMap contributors (ODbL 1.0) · Natural Earth (퍼블릭 도메인) · Terrarium 지형 타일 (SRTM, GMTED2010, ETOPO1)</small></div></div>
+        <div class="row"><div class="l">글꼴 · 코드<small>Bebas Neue, Chakra Petch (SIL OFL 1.1) · three.js, meshoptimizer (MIT)</small></div></div></div>`,
     };
     const el = this.screen('settings', `
       <div class="shade full"></div>
       ${this.top('Settings', '변경 사항은 자동 저장됩니다')}
       <div class="page narrow">
-        ${this.tabsHtml([['controls', 'Controls', '조작'], ['assist', 'Assist', '보조'], ['graphics', 'Graphics', '그래픽'], ['audio', 'Audio', '사운드']], this.settingsTab)}
+        ${this.tabsHtml([['controls', 'Controls', '조작'], ['assist', 'Assist', '보조'], ['graphics', 'Graphics', '그래픽'], ['audio', 'Audio', '사운드'], ['credits', 'Credits', '크레딧']], this.settingsTab)}
         <div class="st">${tabs[this.settingsTab]}</div>
       </div>
       ${from === 'main' ? this.tabbar('settings') : ''}`);

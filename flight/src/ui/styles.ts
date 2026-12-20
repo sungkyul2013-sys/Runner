@@ -198,6 +198,7 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;paddin
 .row{display:flex;align-items:center;justify-content:space-between;gap:18px;padding:14px 0;border-bottom:1px solid var(--line)}
 .row .l{font-weight:800;font-size:13.5px;min-width:0}
 .row .l small{display:block;font-weight:500;font-size:11px;color:var(--ash);margin-top:3px;line-height:1.45}
+.credits .row .l small{overflow-wrap:anywhere;user-select:text;-webkit-user-select:text}
 .row.stack{flex-direction:column;align-items:flex-start;gap:10px}
 .opts{display:flex;gap:4px 18px;flex-wrap:wrap}
 .opts button{position:relative;padding:4px 0 7px;font-weight:800;font-size:12.5px;color:var(--ash);white-space:nowrap;transition:color .2s}

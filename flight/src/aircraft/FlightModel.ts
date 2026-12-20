@@ -80,7 +80,7 @@ export class FlightModel {
       this.gearC.push(2 * 0.65 * Math.sqrt(k * m * share));
     });
     const G = spec.geom;
-    const zN = -G.length * 0.52, zT = zN + G.length;
+    const zN = G.zNose ?? -G.length * 0.52, zT = zN + G.length;
     const half = G.wing.span / 2;
     const tipZ = G.wing.z + half * Math.tan((G.wing.sweep * Math.PI) / 180) + G.wing.tip * 0.5;
     const tipY = G.wing.y + half * Math.tan((G.wing.dihedral * Math.PI) / 180);

@@ -11,6 +11,8 @@ export interface Geom {
   engines: { kind: 'prop'; z: number; r: number; blades: number }[] | { kind: 'jet'; x: number; y: number; z: number; r: number; len: number; pod?: boolean; intake?: 'chin' | 'side' | 'pod' }[] | { kind: 'turboprop'; x: number; y: number; z: number; r: number; blades: number }[];
   highWing?: boolean;
   struts?: boolean;
+  /** nose position (default -0.52 length) when the CG is not near mid-length */
+  zNose?: number;
 }
 
 export interface AircraftSpec {
@@ -111,19 +113,19 @@ export const AIRCRAFT: AircraftSpec[] = [
     I: [75000, 85000, 13000],
     engine: { type: 'jet', thrust: 76000, ab: 127000, spool: 3.2, count: 1 },
     gear: [
-      { p: [0, -1.65, -4.6], travel: 0.42, steer: true, wheelR: 0.3, nose: true },
-      { p: [-1.2, -1.65, 0.6], travel: 0.42, brake: true, wheelR: 0.38 },
-      { p: [1.2, -1.65, 0.6], travel: 0.42, brake: true, wheelR: 0.38 },
+      { p: [0, -1.873, -3.56], travel: 0.42, steer: true, wheelR: 0.22, nose: true },
+      { p: [-1.104, -1.873, 0.485], travel: 0.42, brake: true, wheelR: 0.32 },
+      { p: [1.104, -1.873, 0.485], travel: 0.42, brake: true, wheelR: 0.32 },
     ],
     retract: true, hook: true,
     vR: 72, vRef: 70, vStall: 58, vMax: 600, gMax: 9, gMin: -3,
     gun: 510, missiles: 6, flares: 40, bombs: 4,
-    eye: [0, 0.78, -3.4], chase: 22,
+    eye: [0, 1.074, -4.25], chase: 22,
     geom: {
-      style: 'jet', length: 15, radius: 0.85, heightScale: 1.05, noseLen: 4.2, tailLen: 4.5, tailUp: 0.2,
-      wing: { span: 9.5, root: 5.2, tip: 1.3, sweep: 40, dihedral: -1, z: -2.59, y: 0.1, thick: 0.045, flapFrac: 0.4 },
+      style: 'jet', length: 15.09, zNose: -8.92, radius: 0.85, heightScale: 1.05, noseLen: 4.2, tailLen: 4.5, tailUp: 0.2,
+      wing: { span: 9.4, root: 5.2, tip: 1.3, sweep: 40, dihedral: -1, z: -3.59, y: 0.28, thick: 0.045, flapFrac: 0.4 },
       hstab: { span: 5.6, root: 2.4, tip: 0.9, sweep: 40, dihedral: -8, z: 4.9, y: -0.15, thick: 0.04 },
-      vstab: { h: 1.95, root: 3.0, tip: 1.05, sweep: 33, z: 2.5, twin: 0.92, cant: 25 },
+      vstab: { h: 2.83, root: 3.0, tip: 1.05, sweep: 33, z: 2.5, twin: 0.92, cant: 25 },
       canopy: { z: -3.1, len: 3.0, r: 0.62, y: 0.6, bubble: true },
       engines: [{ kind: 'jet', x: 0, y: 0, z: 7.2, r: 0.62, len: 1.4, intake: 'chin' }],
     },
@@ -142,19 +144,19 @@ export const AIRCRAFT: AircraftSpec[] = [
     I: [180000, 210000, 35000],
     engine: { type: 'jet', thrust: 2 * 116000, ab: 2 * 156000, spool: 3.6, count: 2 },
     gear: [
-      { p: [0, -1.85, -6.0], travel: 0.44, steer: true, wheelR: 0.34, nose: true },
-      { p: [-1.6, -1.85, 0.9], travel: 0.44, brake: true, wheelR: 0.45 },
-      { p: [1.6, -1.85, 0.9], travel: 0.44, brake: true, wheelR: 0.45 },
+      { p: [0, -2.166, -5.28], travel: 0.44, steer: true, wheelR: 0.28, nose: true },
+      { p: [-1.586, -2.166, 0.79], travel: 0.44, brake: true, wheelR: 0.44 },
+      { p: [1.586, -2.166, 0.79], travel: 0.44, brake: true, wheelR: 0.44 },
     ],
     retract: true, hook: true,
     vR: 70, vRef: 68, vStall: 55, vMax: 680, gMax: 9, gMin: -3,
     gun: 480, missiles: 8, flares: 50, bombs: 4,
-    eye: [0, 0.9, -5.1], chase: 26,
+    eye: [0, 1.17, -6.81], chase: 26,
     geom: {
-      style: 'stealth', length: 19, radius: 1.05, heightScale: 0.8, noseLen: 5.5, tailLen: 5, tailUp: 0.1,
-      wing: { span: 13.5, root: 8.5, tip: 1.7, sweep: 42, dihedral: 0, z: -3.63, y: 0.08, thick: 0.04, flapFrac: 0.45 },
+      style: 'stealth', length: 19, zNose: -10.93, radius: 1.05, heightScale: 0.8, noseLen: 5.5, tailLen: 5, tailUp: 0.1,
+      wing: { span: 13.56, root: 8.5, tip: 1.7, sweep: 42, dihedral: 0, z: -5.0, y: -0.06, thick: 0.04, flapFrac: 0.45 },
       hstab: { span: 8.8, root: 3.4, tip: 1.2, sweep: 42, dihedral: 0, z: 6.6, y: 0, thick: 0.035 },
-      vstab: { h: 2.3, root: 3.0, tip: 1.25, sweep: 23, z: 2.6, twin: 1.3, cant: 28 },
+      vstab: { h: 2.4, root: 3.0, tip: 1.25, sweep: 23, z: 2.6, twin: 1.3, cant: 28 },
       canopy: { z: -4.6, len: 3.4, r: 0.7, y: 0.62, bubble: true },
       engines: [{ kind: 'jet', x: -0.95, y: 0, z: 9.3, r: 0.65, len: 1.2, intake: 'side' }, { kind: 'jet', x: 0.95, y: 0, z: 9.3, r: 0.65, len: 1.2, intake: 'side' }],
     },

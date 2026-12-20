@@ -484,7 +484,7 @@ function heatTexture() {
 }
 
 let glowTex: THREE.Texture | null = null;
-function glowTexture() {
+export function glowTexture() {
   if (glowTex) return glowTex;
   const c = canvas(128, 128);
   const g = c.getContext('2d')!;
@@ -578,40 +578,13 @@ function textures(spec: AircraftSpec, J: JetGeoLike, lv: Livery, res: number): T
   return set;
 }
 
-/**
- * Materials for one airframe. `res` is the body texture width (2048 high / 1024 medium / 512 low);
- * `physical` selects clear-coated MeshPhysicalMaterial paint (otherwise a cheaper standard material).
- */
-export function jetSkin(spec: AircraftSpec, J: JetGeoLike, lv: Livery, res: number, physical: boolean): SkinSet {
-  const T = textures(spec, J, lv, res);
-  const glossy = lv.rough < 0.36;
-  const mk = (map: THREE.Texture, normal: THREE.Texture, orm: THREE.Texture, ns = 1): THREE.MeshStandardMaterial => {
-    const common = { map, normalMap: normal, roughnessMap: orm, metalnessMap: orm, aoMap: orm, aoMapIntensity: 0.9, roughness: 1, metalness: 1 };
-    const m = physical
-      ? new THREE.MeshPhysicalMaterial({ ...common, normalScale: new THREE.Vector2(ns, ns), clearcoat: glossy ? 1 : 0.5, clearcoatRoughness: glossy ? 0.05 : 0.22, envMapIntensity: 1 })
-      : new THREE.MeshStandardMaterial({ ...common, normalScale: new THREE.Vector2(ns * 0.8, ns * 0.8) });
-    m.userData.livery = true;
-    return m;
-  };
-  const plainOf = (col: string | number) => {
-    const m = physical
-      ? new THREE.MeshPhysicalMaterial({ color: col, roughness: lv.rough, metalness: Math.min(0.32, lv.metal * 0.4), clearcoat: glossy ? 1 : 0.5, clearcoatRoughness: glossy ? 0.05 : 0.22 })
-      : new THREE.MeshStandardMaterial({ color: col, roughness: lv.rough, metalness: Math.min(0.32, lv.metal * 0.4) });
-    m.userData.livery = true;
-    return m;
-  };
-  const gold = J.bp.canopy.tint === 'gold';
+/** Livery-independent materials shared by the procedural and the scanned airframes. */
+export function sharedMats(physical: boolean, gold: boolean) {
   const glass = new THREE.MeshStandardMaterial({ color: gold ? 0x6b5422 : 0x26323c, metalness: 0, roughness: 0.08, transparent: true, opacity: gold ? 0.62 : 0.32, depthWrite: false, envMapIntensity: 0.2 });
   const glassRefl = physical
     ? new THREE.MeshPhysicalMaterial({ color: 0x000000, metalness: 0, roughness: 0.03, specularColor: new THREE.Color(gold ? 0xffd27a : 0xe8f0ff), specularIntensity: 1, iridescence: gold ? 0.8 : 0.25, iridescenceIOR: 1.8, iridescenceThicknessRange: [250, 620], transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, envMapIntensity: 1.8 })
     : new THREE.MeshStandardMaterial({ color: 0x000000, metalness: 1, roughness: 0.06, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, envMapIntensity: 1.2 });
-  const mats: SkinSet['mats'] = {
-    paint: mk(T.body, T.bodyN, T.bodyO, 1),
-    wingPaint: mk(T.wing, T.wingN, T.wingO, 0.9),
-    stabPaint: mk(T.stab, T.stabN, T.stabO, 0.8),
-    finPaint: mk(T.fin, T.finN, T.finO, 0.8),
-    plain: plainOf(hex(lv.base)),
-    plainBelly: plainOf(bellyCol(lv)),
+  return {
     glass, glassRefl,
     heat: new THREE.MeshStandardMaterial({ map: heatTexture(), metalness: 0.92, roughness: 0.34, envMapIntensity: 1.1 }),
     liner: new THREE.MeshStandardMaterial({ color: 0x1a1612, metalness: 0.6, roughness: 0.6, side: THREE.DoubleSide }),
@@ -637,6 +610,40 @@ export function jetSkin(spec: AircraftSpec, J: JetGeoLike, lv: Livery, res: numb
     visor: physical ? new THREE.MeshPhysicalMaterial({ color: 0x0c0a06, metalness: 1, roughness: 0.05, iridescence: 1, iridescenceIOR: 1.6, iridescenceThicknessRange: [300, 500] }) : new THREE.MeshStandardMaterial({ color: 0x0c0a06, metalness: 1, roughness: 0.08 }),
     suit: new THREE.MeshStandardMaterial({ color: 0x4f5643, roughness: 0.9 }),
     suitDark: new THREE.MeshStandardMaterial({ color: 0x2b2f2a, roughness: 0.85 }),
+  };
+}
+export type SharedMats = ReturnType<typeof sharedMats>;
+
+/**
+ * Materials for one airframe. `res` is the body texture width (2048 high / 1024 medium / 512 low);
+ * `physical` selects clear-coated MeshPhysicalMaterial paint (otherwise a cheaper standard material).
+ */
+export function jetSkin(spec: AircraftSpec, J: JetGeoLike, lv: Livery, res: number, physical: boolean): SkinSet {
+  const T = textures(spec, J, lv, res);
+  const glossy = lv.rough < 0.36;
+  const mk = (map: THREE.Texture, normal: THREE.Texture, orm: THREE.Texture, ns = 1): THREE.MeshStandardMaterial => {
+    const common = { map, normalMap: normal, roughnessMap: orm, metalnessMap: orm, aoMap: orm, aoMapIntensity: 0.9, roughness: 1, metalness: 1 };
+    const m = physical
+      ? new THREE.MeshPhysicalMaterial({ ...common, normalScale: new THREE.Vector2(ns, ns), clearcoat: glossy ? 1 : 0.5, clearcoatRoughness: glossy ? 0.05 : 0.22, envMapIntensity: 1 })
+      : new THREE.MeshStandardMaterial({ ...common, normalScale: new THREE.Vector2(ns * 0.8, ns * 0.8) });
+    m.userData.livery = true;
+    return m;
+  };
+  const plainOf = (col: string | number) => {
+    const m = physical
+      ? new THREE.MeshPhysicalMaterial({ color: col, roughness: lv.rough, metalness: Math.min(0.32, lv.metal * 0.4), clearcoat: glossy ? 1 : 0.5, clearcoatRoughness: glossy ? 0.05 : 0.22 })
+      : new THREE.MeshStandardMaterial({ color: col, roughness: lv.rough, metalness: Math.min(0.32, lv.metal * 0.4) });
+    m.userData.livery = true;
+    return m;
+  };
+  const mats: SkinSet['mats'] = {
+    paint: mk(T.body, T.bodyN, T.bodyO, 1),
+    wingPaint: mk(T.wing, T.wingN, T.wingO, 0.9),
+    stabPaint: mk(T.stab, T.stabN, T.stabO, 0.8),
+    finPaint: mk(T.fin, T.finN, T.finO, 0.8),
+    plain: plainOf(hex(lv.base)),
+    plainBelly: plainOf(bellyCol(lv)),
+    ...sharedMats(physical, J.bp.canopy.tint === 'gold'),
   };
   return { mats };
 }

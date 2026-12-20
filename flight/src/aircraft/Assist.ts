@@ -95,7 +95,9 @@ export class Assist {
         const radio = fm.pos.y - Math.max(terrainHeight(fm.pos.x, fm.pos.z), this.appTarget.carrier ? CARRIER.deck : 0);
         let vsT = -V * Math.tan(this.appTarget.gs * DEG) - dev.gs * 0.12;
         const flareH = clamp(-fm.vs * (s.mass > 15000 ? 5 : 3.4), 8, 32);
-        if (radio < flareH && !this.appTarget.carrier) { vsT = lerp(-0.5, vsT, clamp((radio - 1.5) / (flareH - 1.5), 0, 1)); this.ap.spdT = s.vRef - 5; }
+        // flare floor: origin height when the wheels meet the runway (tall gear flares earlier)
+        const hG = Math.max(1.5, -Math.min(...s.gear.map((g) => g.p[1])) - 0.15);
+        if (radio < flareH && !this.appTarget.carrier) { vsT = lerp(-0.5, vsT, clamp((radio - hG) / (flareH - hG), 0, 1)); this.ap.spdT = s.vRef - 5; }
         nCmd = 1 / Math.cos(at.roll) + clamp((vsT - fm.vs) * (radio < 30 ? 0.12 : 0.06), -0.5, 0.6);
         if (radio < 6 && !this.appTarget.carrier) throttle = 0;
       } else {

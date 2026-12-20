@@ -79,7 +79,8 @@ export class Audio {
   setVolume() { if (this.ctx) this.master.gain.value = settings.volume; }
 
   engine(kind: 'jet' | 'prop', rpm: number, ab: number, tas: number, inCockpit: boolean, doppler: number, distGain: number, rain: number) {
-    if (!this.ctx) return;
+    // a non-finite AudioParam value throws; never let a bad frame of physics take the audio graph down
+    if (!this.ctx || !Number.isFinite(rpm + ab + tas + doppler + distGain + rain)) return;
     const t = this.ctx.currentTime;
     const e = this.eng;
     const ev = settings.engineVol * distGain;

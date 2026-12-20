@@ -4,11 +4,13 @@ import { GLOW } from '../world/Airport';
 import { buildGearLeg, mergeGeos } from './Gear';
 import { loftFuselage, fuseBottom, fuseTop, sectionAtZ, secPoint, skinPatch, canopyGeo, noseZ } from './Fuselage';
 import { buildJet, JET_BLUEPRINTS } from './Jet';
+import { buildModelJet } from './ModelJet';
+import { getModel, loadModel, SPEC_MODEL } from './Models';
 import { settings } from '../core/Save';
 
 const DEG = Math.PI / 180;
 
-export interface Hinged { pivot: THREE.Object3D; flap: THREE.Object3D; sign: number; max: number }
+export interface Hinged { pivot: THREE.Object3D; flap: THREE.Object3D; sign: number; max: number; /** taileron: added roll deflection per unit aileron */ roll?: number }
 export interface GearVis { def: GearDef; root: THREE.Object3D; piston: THREE.Object3D; wheel: THREE.Object3D; foldAxis: THREE.Vector3; foldAngle: number; anim?: (comp: number, gearFrac: number) => void }
 export interface AircraftVisual {
   root: THREE.Group;
@@ -34,6 +36,12 @@ export interface AircraftVisual {
   pilot?: THREE.Object3D;
   /** formation light strips (glow at night) */
   formation?: THREE.Mesh[];
+  /** cockpit furniture of a scanned airframe (hidden from the cockpit camera, which brings its own) */
+  interior?: THREE.Object3D;
+  /** gear-door cycle of a scanned airframe */
+  doorAnim?: (gearFrac: number) => void;
+  /** id of the scanned model in use */
+  model?: string;
 }
 
 /* ---------- textures ---------- */
@@ -364,7 +372,14 @@ export function mergeStatic(parent: THREE.Object3D) {
   }
 }
 
-export function buildAircraft(spec: AircraftSpec, liveryIdx = 0, withLights = false): AircraftVisual {
+export function buildAircraft(spec: AircraftSpec, liveryIdx = 0, withLights = false, hostileModel?: string): AircraftVisual {
+  // scanned airframes on medium and up (the procedural jet stays as the low-quality / loading fallback)
+  const mid = hostileModel ?? SPEC_MODEL[spec.id];
+  if (mid && settings.quality !== 'low') {
+    const asset = getModel(mid);
+    if (asset) return buildModelJet(spec, asset, hostileModel ? -1 : liveryIdx, withLights, true);
+    void loadModel(mid);
+  }
   if (JET_BLUEPRINTS[spec.id]) {
     // detailed fighter airframes: texture size by quality (other aircraft get half), physical paint unless on low
     const q = settings.quality;

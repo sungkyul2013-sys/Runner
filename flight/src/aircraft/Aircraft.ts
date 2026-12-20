@@ -73,11 +73,11 @@ export class Aircraft {
   smokeColor = new THREE.Color(1, 1, 1);
   team: 'player' | 'enemy' | 'neutral';
 
-  constructor(spec: AircraftSpec, livery = 0, team: 'player' | 'enemy' | 'neutral' = 'player') {
+  constructor(spec: AircraftSpec, livery = 0, team: 'player' | 'enemy' | 'neutral' = 'player', hostileModel?: string) {
     this.spec = spec;
     this.team = team;
     this.fm = new FlightModel(spec);
-    this.vis = buildAircraft(spec, livery, team === 'player');
+    this.vis = buildAircraft(spec, livery, team === 'player', hostileModel);
     this.group.add(this.vis.root);
     this.gunAmmo = spec.gun; this.missiles = spec.missiles; this.flares = spec.flares; this.bombs = spec.bombs ?? 0;
     this.vortices = [new Ribbon(60, 1.6, 0.18, 2, new THREE.Color(0.95, 0.97, 1)), new Ribbon(60, 1.6, 0.18, 2, new THREE.Color(0.95, 0.97, 1))];
@@ -124,13 +124,15 @@ export class Aircraft {
     this.sync();
     for (const a of v.ailerons) a.flap.rotation.x = -fm.da * a.max;
     for (const f of v.flaps) f.flap.rotation.x = fm.flaps * f.max * (f.sign < 0 ? -1 : 1);
-    for (const e of v.elevators) e.flap.rotation.x = -fm.de * e.max * (e.sign < 0 ? -1 : 1);
+    for (const e of v.elevators) e.flap.rotation.x = -fm.de * e.max * (e.sign < 0 ? -1 : 1) + (e.roll ?? 0) * fm.da;
     for (const r of v.rudders) r.flap.rotation.x = fm.dr * r.max;
     for (const b of v.airbrakes) b.flap.rotation.x = -fm.airbrake * b.max * (b.sign < 0 ? -1 : 1);
     // thrust vectoring follows the pitch command (nozzle trailing edge up for nose up)
     if (v.tvc) for (const t of v.tvc) t.rotation.x += (-fm.de * 0.3 - t.rotation.x) * Math.min(1, dt * 8);
     if (v.hook) v.hook.rotation.x = fm.hook * 0.62;
     if (v.pilot) v.pilot.visible = !this.hidePilot;
+    if (v.interior) v.interior.visible = !this.hidePilot;
+    v.doorAnim?.(fm.gear);
     if (v.formation?.length) (v.formation[0].material as THREE.MeshBasicMaterial).opacity = this.lightsOn ? 0.06 + 0.7 * night : 0;
     // propellers
     for (const p of v.props) {

@@ -102,7 +102,7 @@ function cyl(r0: number, r1: number, y0: number, y1: number, mat: THREE.Material
 /**
  * @param bellyY  fuselage lower-surface height (body frame) at a given z, used to seat bay doors
  */
-export function buildGearLeg(spec: AircraftSpec, gd: GearDef, M: GearMats, body: THREE.Object3D, bellyY: (z: number) => number): GearVis {
+export function buildGearLeg(spec: AircraftSpec, gd: GearDef, M: GearMats, body: THREE.Object3D, bellyY: (z: number) => number, noBay = false): GearVis {
   const G = spec.geom;
   const r = gd.wheelR, tr = gd.travel;
   const top = gd.p[1] + r + gd.travel + Math.max(0.35, r * 1.6);
@@ -239,8 +239,8 @@ export function buildGearLeg(spec: AircraftSpec, gd: GearDef, M: GearMats, body:
     }
   }
 
-  // ---- doors & bays (retractable gear)
-  if (spec.retract) {
+  // ---- doors & bays (retractable gear; scanned airframes bring their own)
+  if (spec.retract && !noBay) {
     if (nose) {
       const bw = (twin ? 2 * w + 2 * ro + 0.12 : w + 0.12) + 0.08;
       const bl = len + r + 0.15;
