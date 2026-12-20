@@ -48,7 +48,7 @@ export function buildModelJet(spec: AircraftSpec, A: ModelAsset, liveryIdx: numb
   const recolor = lv !== null && liveryIdx % spec.liveries.length !== 0;
   const map = modelAlbedo(A, hostile ? 'hostile' : `${liveryIdx % spec.liveries.length}`, recolor ? lv!.base : null, look.marks, hostile);
   const glossy = !!lv && lv.rough < 0.36;
-  const pp = { map, normalMap: A.normal, normalScale: new THREE.Vector2(1, -1), roughnessMap: A.orm, metalnessMap: A.orm, roughness: 1, metalness: 1, envMapIntensity: 1 };
+  const pp = { map, normalMap: A.normal, normalScale: new THREE.Vector2(1, -1), roughnessMap: A.orm, metalnessMap: A.orm, roughness: 1, metalness: 1, envMapIntensity: 1.15 };
   const paint: THREE.MeshStandardMaterial = physical
     ? new THREE.MeshPhysicalMaterial({ ...pp, clearcoat: glossy ? 0.95 : look.coat, clearcoatRoughness: glossy ? 0.06 : 0.28 })
     : new THREE.MeshStandardMaterial(pp);

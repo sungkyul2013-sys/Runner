@@ -22,19 +22,22 @@ const GradeShader = {
   uniforms: {
     tDiffuse: { value: null },
     uTime: { value: 0 },
-    uVignette: { value: 0.32 },
-    uGrain: { value: 0.035 },
+    uVignette: { value: 0.22 },
+    uGrain: { value: 0.018 },
     uChroma: { value: 0.0012 },
     uRedout: { value: 0 }, // +blackout / -redout
     uDamage: { value: 0 },
     uFlash: { value: 0 },
     uRain: { value: 0 },
-    uSat: { value: 1.08 },
-    uContrast: { value: 1.06 },
+    uSat: { value: 1.12 },
+    uContrast: { value: 1.07 },
+    // split toning: a touch of cool in the shadows, warmth in the highlights
+    uShadowTint: { value: new THREE.Vector3(-0.006, 0.0, 0.012) },
+    uHighTint: { value: new THREE.Vector3(1.015, 1.0, 0.975) },
   },
   vertexShader: `varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);} `,
   fragmentShader: `
-    uniform sampler2D tDiffuse; uniform float uTime,uVignette,uGrain,uChroma,uRedout,uDamage,uFlash,uRain,uSat,uContrast;
+    uniform sampler2D tDiffuse; uniform float uTime,uVignette,uGrain,uChroma,uRedout,uDamage,uFlash,uRain,uSat,uContrast; uniform vec3 uShadowTint,uHighTint;
     varying vec2 vUv;
     float h(vec2 p){ return fract(sin(dot(p, vec2(12.9898,78.233)))*43758.5453); }
     vec2 drop(vec2 uv){
@@ -54,8 +57,14 @@ const GradeShader = {
       col.g = texture2D(tDiffuse, uv).g;
       col.b = texture2D(tDiffuse, uv - c*ca).b;
       float l = dot(col, vec3(0.2126,0.7152,0.0722));
-      col = mix(vec3(l), col, uSat);
-      col = (col-0.5)*uContrast+0.5;
+      // saturation that spares already-saturated colours (vibrance), then a gentle filmic S around mid-grey
+      float mx = max(col.r, max(col.g, col.b)), mn = min(col.r, min(col.g, col.b));
+      col = mix(vec3(l), col, uSat + (1.0 - (mx - mn)) * 0.06);
+      col = clamp(col, 0.0, 1.0);
+      vec3 s = col * col * (3.0 - 2.0 * col);
+      col = mix(col, s, (uContrast - 1.0) * 2.2);
+      col += uShadowTint * (1.0 - smoothstep(0.0, 0.45, l));
+      col *= mix(vec3(1.0), uHighTint, smoothstep(0.45, 1.0, l));
       float v = smoothstep(0.85, 0.2, length(c*vec2(1.0,0.85)));
       col *= mix(1.0, v, uVignette);
       // G-LOC tunnel

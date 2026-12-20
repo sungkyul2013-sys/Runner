@@ -140,7 +140,7 @@ export class Sky {
     P.rayleigh = lerp(1.1, 2.6, smoothstep(0.35, -0.05, el)) * (1 - ov * 0.5);
     P.mie = lerp(0.0035, 0.02, ov) + w.fog * 0.006;
     P.mieG = 0.8;
-    const scale = 0.3;
+    const scale = 0.25;
     const nightSky = new THREE.Color(0.0022, 0.0038, 0.0085).multiplyScalar(this.night * (1 - ov * 0.5));
     const setSky = (m: THREE.ShaderMaterial) => {
       const uu = m.uniforms;
@@ -169,7 +169,7 @@ export class Sky {
     this.sun.target.position.copy(focus);
     this.moon.position.copy(focus).addScaledVector(sd, -600);
     this.moon.target.position.copy(focus);
-    this.moon.intensity = this.night * 0.85 * (1 - ov * 0.6);
+    this.moon.intensity = this.night * 1.15 * (1 - ov * 0.6);
     this.hemi.intensity = 0.04 + day * 0.05 + ov * 0.22 * day + this.night * 0.06 + this.lightning * 2;
     this.hemi.color.setRGB(lerp(0.75, 0.6, ov), lerp(0.85, 0.65, ov), 1);
 
@@ -190,7 +190,8 @@ export class Sky {
     this.horizonColor.setRGB(ATMO.col.x, ATMO.col.y, ATMO.col.z);
     this.fog.color.copy(this.horizonColor);
     this.fog.density = ATMO.p.x;
-    this.renderer.toneMappingExposure = lerp(0.63, 1.2, this.night) * lerp(1, 1.4, ov * day);
+    // exposure: brighter base so sunlit paint reads as it should, and the eye adapts as the sun gets low
+    this.renderer.toneMappingExposure = lerp(0.8, 1.3, this.night) * lerp(1, 1.35, ov * day) * (1 + 0.85 * low * day);
 
     this.lightning = Math.max(0, this.lightning - dt * 4);
 
