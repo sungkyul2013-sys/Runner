@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { terrainHeight, WORLD_HALF, CITY, AIRPORT, RUNWAYS, climate } from './WorldDef';
+import { terrainHeight, WORLD_HALF, AIRPORT, RUNWAYS, climate, rectDist } from './WorldDef';
+import { urbanCover } from './SeoulData';
 import { smoothstep, clamp, vnoise, fbm } from '../core/math';
 import grassUrl from '../assets/grass.jpg';
 
@@ -11,60 +12,67 @@ interface Node {
 }
 
 const _c = new THREE.Color();
-function shade(x: number, z: number, h: number, ny: number, out: Float32Array, o: number, gOut: Float32Array, go: number) {
+const C = {
+  seabed: new THREE.Color(0.33, 0.31, 0.25), forest: new THREE.Color(0.06, 0.12, 0.045), pine: new THREE.Color(0.05, 0.1, 0.05),
+  meadow: new THREE.Color(0.13, 0.2, 0.07), dryGrass: new THREE.Color(0.24, 0.24, 0.12), tundra: new THREE.Color(0.34, 0.32, 0.25),
+  beach: new THREE.Color(0.62, 0.55, 0.4), granite: new THREE.Color(0.25, 0.24, 0.225), rock: new THREE.Color(0.16, 0.152, 0.142),
+  snow: new THREE.Color(0.86, 0.88, 0.92), urban: new THREE.Color(0.18, 0.185, 0.175), mowed: new THREE.Color(0.17, 0.24, 0.08),
+  river: new THREE.Color(0.34, 0.31, 0.24),
+};
+/** Vertex colour (rgb), grass-texture weight and land-use weights (urban, farmland) for a terrain vertex. */
+function shade(x: number, z: number, h: number, ny: number, out: Float32Array, o: number, gOut: Float32Array, go: number, land: Float32Array, lo: number) {
   const slope = 1 - ny;
   const n1 = fbm(x * 0.0009, z * 0.0009, 2);
   const n2 = vnoise(x * 0.013, z * 0.013);
-  let grass = 1;
-  if (h < 0.5) {
-    // seabed / lake bed
-    _c.setRGB(0.36, 0.33, 0.25).multiplyScalar(0.7 + n2 * 0.1);
+  let grass = 1, urb = 0, farm = 0;
+  if (h < 0.4) {
+    // sea bed, tidal flats, river bed
+    _c.copy(C.seabed).multiplyScalar(0.7 + n2 * 0.1);
     grass = 0;
   } else {
-    // base grass: lush ↔ dry, then large-scale climate (desert / tundra)
-    const dry = smoothstep(-0.2, 0.6, n1);
-    _c.setRGB(0.12 + dry * 0.16, 0.2 + dry * 0.08, 0.06 + dry * 0.02);
+    // summer Korea: meadows and fields in the lowlands, dense mixed forest on every hill
+    const wood = smoothstep(-0.15, 0.35, n1 + smoothstep(25, 220, h) * 0.9 + smoothstep(0.06, 0.2, slope) * 0.6);
+    _c.copy(C.meadow).lerp(C.dryGrass, smoothstep(0.2, 0.7, -n1) * 0.35);
+    _c.lerp(h > 500 || n2 > 0.35 ? C.pine : C.forest, wood);
     const cl = climate(x, z);
-    if (cl.dry > 0.01) {
-      const sand = new THREE.Color(0.66, 0.5, 0.33).lerp(new THREE.Color(0.58, 0.34, 0.2), smoothstep(-0.3, 0.5, n1));
-      _c.lerp(sand.multiplyScalar(0.9 + n2 * 0.12), cl.dry);
-      grass *= 1 - cl.dry;
-    }
-    if (cl.cold > 0.3) { _c.lerp(new THREE.Color(0.42, 0.44, 0.38), (cl.cold - 0.3) * 1.2); }
-    _c.multiplyScalar(0.85 + n2 * 0.15);
-    // alpine meadows darker
-    const alp = smoothstep(500, 1100, h);
-    _c.lerp(new THREE.Color(0.16, 0.17, 0.1), alp * 0.6);
+    if (cl.cold > 0.05) _c.lerp(C.tundra, cl.cold * 0.75);
+    _c.multiplyScalar(0.86 + n2 * 0.14);
+    // farmland patchwork on flat lowland plains
+    farm = (1 - smoothstep(25, 110, h)) * (1 - smoothstep(0.02, 0.075, slope)) * smoothstep(-0.3, 0.1, fbm(x * 0.0004 + 9, z * 0.0004 - 4, 2)) * (1 - cl.cold);
     // sand beaches
-    const beach = (1 - smoothstep(2.5, 9, h)) * (1 - smoothstep(0.15, 0.35, slope));
-    if (beach > 0) { _c.lerp(new THREE.Color(0.62, 0.55, 0.4), beach); grass *= 1 - beach; }
-    // rock on steep slopes
-    const rock = smoothstep(0.18, 0.42, slope + n2 * 0.06);
+    const beach = (1 - smoothstep(1.5, 6, h)) * (1 - smoothstep(0.12, 0.3, slope)) * smoothstep(-0.2, 0.3, n1);
+    if (beach > 0) { _c.lerp(C.beach, beach); grass *= 1 - beach; farm *= 1 - beach; }
+    // bare granite on steep faces (Bukhansan / Seoraksan) and darker rock
+    const rock = smoothstep(0.2, 0.46, slope + n2 * 0.06);
     if (rock > 0) {
       const strata = 0.88 + 0.12 * Math.sin(h * 0.05 + n1 * 4);
-      _c.lerp(new THREE.Color(0.3 * strata, 0.29 * strata, 0.28 * strata), rock);
-      grass *= 1 - rock;
+      _c.lerp(_c2.copy(n1 > -0.1 ? C.granite : C.rock).multiplyScalar(strata), rock);
+      grass *= 1 - rock; farm *= 1 - rock;
     }
-    // snow line
-    const snowLine = 1350 + n1 * 260;
-    const snow = smoothstep(snowLine, snowLine + 220, h) * (1 - smoothstep(0.45, 0.7, slope));
-    if (snow > 0) { _c.lerp(new THREE.Color(0.86, 0.88, 0.92), snow); grass *= 1 - snow; }
-    // canyon floor reddish
-    if (x > 7000 && h > 40) {
-      const red = smoothstep(7000, 8200, x) * smoothstep(0.1, 0.4, slope) * (1 - snow);
-      _c.lerp(new THREE.Color(0.48, 0.27, 0.16), red * 0.7);
+    // snow only on the highest, northern peaks (Baekdu); the south is summer green to the summits
+    const snowLine = 2150 + n1 * 240 - cl.cold * 900;
+    const snow = smoothstep(snowLine, snowLine + 260, h) * (1 - smoothstep(0.45, 0.7, slope));
+    if (snow > 0) { _c.lerp(C.snow, snow); grass *= 1 - snow; farm *= 1 - snow; }
+    // Seoul: concrete and rooftops over the OpenStreetMap urban fabric
+    const cover = urbanCover(x, z) * smoothstep(200, 1100, rectDist(x, z, AIRPORT.cx + 160, AIRPORT.cz, 560, 2250));
+    if (cover > 0.02) {
+      urb = smoothstep(0.06, 0.45, cover);
+      _c.lerp(C.urban, urb * 0.92);
+      grass *= 1 - urb * 0.9; farm *= 1 - urb;
     }
-    // mowed airfield + city ground
+    // mowed airfields
     const ax = Math.abs(x - AIRPORT.cx - 160) - 560, az = Math.abs(z - AIRPORT.cz) - 2250;
-    if (ax < 0 && az < 0) _c.lerp(new THREE.Color(0.17, 0.24, 0.08), 0.6);
-    const cx = Math.abs(x - CITY.cx) - CITY.hx, cz = Math.abs(z - CITY.cz) - CITY.hz;
-    if (cx < 0 && cz < 0) { _c.lerp(new THREE.Color(0.24, 0.24, 0.22), 0.85); grass *= 0.2; }
-    const al = RUNWAYS[1];
-    if (Math.abs(x - al.cx) < 60 && Math.abs(z - al.cz) < al.length / 2 + 50) _c.lerp(new THREE.Color(0.2, 0.24, 0.1), 0.5);
+    if (ax < 0 && az < 0) { _c.lerp(C.mowed, 0.6); farm = 0; urb = 0; }
+    for (let i = 1; i < RUNWAYS.length; i++) {
+      const r = RUNWAYS[i];
+      if (Math.abs(x - r.cx - (i > 1 ? 150 : 0)) < (i > 1 ? 420 : 60) && Math.abs(z - r.cz) < r.length / 2 + (i > 1 ? 250 : 50)) { _c.lerp(C.mowed, 0.55); farm = 0; urb = 0; }
+    }
   }
   out[o] = _c.r; out[o + 1] = _c.g; out[o + 2] = _c.b;
   gOut[go] = grass;
+  land[lo] = urb; land[lo + 1] = farm;
 }
+const _c2 = new THREE.Color();
 
 export class Terrain {
   readonly group = new THREE.Group();
@@ -85,11 +93,12 @@ export class Terrain {
     this.material.onBeforeCompile = (sh) => {
       sh.uniforms.uGrass = { value: tex };
       sh.vertexShader = sh.vertexShader
-        .replace('#include <common>', '#include <common>\nattribute float aGrass; varying float vGrass; varying vec3 vWPos; varying vec3 vWN;')
-        .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvGrass=aGrass; vWPos=(modelMatrix*vec4(transformed,1.0)).xyz; vWN=normal;');
+        .replace('#include <common>', '#include <common>\nattribute float aGrass; attribute vec2 aLand; varying float vGrass; varying vec2 vLand; varying vec3 vWPos; varying vec3 vWN;')
+        .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvGrass=aGrass; vLand=aLand; vWPos=(modelMatrix*vec4(transformed,1.0)).xyz; vWN=normal;');
       sh.fragmentShader = sh.fragmentShader
         .replace('#include <common>', `#include <common>
-          uniform sampler2D uGrass; varying float vGrass; varying vec3 vWPos; varying vec3 vWN;
+          uniform sampler2D uGrass; varying float vGrass; varying vec2 vLand; varying vec3 vWPos; varying vec3 vWN;
+          float h12(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
           float th(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }
           float tn(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
             return mix(mix(th(i),th(i+vec2(1,0)),f.x), mix(th(i+vec2(0,1)),th(i+vec2(1,1)),f.x), f.y); }`)
@@ -106,7 +115,49 @@ export class Terrain {
           vec3 bw = abs(normalize(vWN)); bw = pow(bw, vec3(4.0)); bw /= (bw.x+bw.y+bw.z);
           float rn = (tn(vWPos.zy*0.11)*0.6 + tn(vWPos.zy*0.55)*0.4)*bw.x + (tn(vWPos.xz*0.11)*0.6 + tn(vWPos.xz*0.6)*0.4)*bw.y + (tn(vWPos.xy*0.11)*0.6 + tn(vWPos.xy*0.55)*0.4)*bw.z;
           rn = mix(rn, 0.5 + 0.5*sin(vWPos.y*0.35 + tn(vWPos.xz*0.02)*6.0), 0.1*(1.0-bw.y));
-          diffuseColor.rgb *= mix(1.0, 0.78 + rn*0.4, (1.0-vGrass)*(1.0-smoothstep(1500.0,7000.0,dist)));
+          float streak = tn(vec2(dot(vWPos.xz, vec2(0.7071)) * 0.045, vWPos.y * 0.004)) * (1.0 - bw.y);
+          diffuseColor.rgb *= mix(1.0, (0.7 + rn*0.5) * (0.78 + streak*0.4), (1.0-vGrass)*(1.0-smoothstep(1500.0,7000.0,dist)));
+          // dense low-rise Seoul between the modelled buildings: street grid (gently turning by district), lots with
+          // rooftops (green waterproofing, concrete, blue, brick, white), alleys, shadowed lot edges and courtyard estates
+          float urb = vLand.x * (1.0 - smoothstep(3500.0, 10000.0, dist));
+          if (urb > 0.01) {
+            float ua = (tn(vWPos.xz * 0.00023 + 7.0) - 0.5) * 1.3;
+            vec2 wp = mat2(cos(ua), -sin(ua), sin(ua), cos(ua)) * vWPos.xz;
+            vec2 bp = wp / vec2(96.0, 74.0);
+            vec2 bi = floor(bp), bf = fract(bp) * vec2(96.0, 74.0);
+            float inBlock = step(7.0, bf.x) * step(6.0, bf.y);
+            float ly = (bf.y - 6.0) / 11.5, wl = 10.0 + 10.0 * h12(bi * 7.0 + floor(ly));
+            vec2 lp = vec2((bf.x - 7.0) / wl, ly);
+            vec2 li = floor(lp) + bi * 16.0, lf = fract(lp);
+            float r1 = h12(li), r2 = h12(li + 17.0), rb = h12(bi + 3.0);
+            vec3 roof = r1 < 0.3 ? vec3(0.33,0.33,0.32) : r1 < 0.52 ? vec3(0.18,0.26,0.2) : r1 < 0.67 ? vec3(0.17,0.17,0.175)
+                      : r1 < 0.79 ? vec3(0.36,0.33,0.28) : r1 < 0.9 ? vec3(0.31,0.2,0.16) : vec3(0.21,0.25,0.29);
+            roof *= (0.86 + 0.2 * h12(li + 5.0)) * mix(0.72, 1.0, smoothstep(0.08, 0.3, lf.y));
+            float lot = step(0.1, lf.x) * step(0.12, lf.y) * step(r2, 0.87);
+            vec3 uc = mix(vec3(0.12,0.12,0.125), roof, lot);
+            if (rb < 0.1) uc = (h12(bi + 9.0) < 0.5 ? vec3(0.23,0.23,0.22) : vec3(0.15,0.22,0.12)) * (0.88 + 0.24 * h12(floor(lp * 0.5) + bi));
+            float la = clamp(1.6 - length(fwidth(lp)) * 1.4, 0.0, 1.0);
+            uc = mix(vec3(0.2,0.2,0.195), uc, la) * (0.74 + 0.42 * h12(bi + 1.0));
+            uc = mix(uc, vec3(0.1,0.15,0.085), smoothstep(0.45, 0.9, tn(vWPos.xz * 0.0021 + 3.0)) * 0.4);
+            float sa = clamp(1.8 - length(fwidth(bp)) * 22.0, 0.0, 1.0);
+            uc = mix(uc, mix(vec3(0.2,0.2,0.2), vec3(0.095,0.095,0.1), sa), 1.0 - inBlock);
+            diffuseColor.rgb = mix(diffuseColor.rgb, uc, urb * 0.9);
+          }
+          // rice paddies and fields: rotated patchwork with levees
+          float farm = vLand.y * (1.0 - smoothstep(3500.0, 14000.0, dist));
+          if (farm > 0.01) {
+            float ang = tn(vWPos.xz * 0.00011) * 1.6;
+            vec2 q = mat2(cos(ang), -sin(ang), sin(ang), cos(ang)) * vWPos.xz / vec2(62.0, 36.0);
+            vec2 qi = floor(q), qf = fract(q);
+            float r = h12(qi + 3.1);
+            vec3 fc = r < 0.42 ? vec3(0.13,0.24,0.05) : r < 0.7 ? vec3(0.19,0.29,0.07) : r < 0.86 ? vec3(0.29,0.28,0.1) : vec3(0.27,0.21,0.13);
+            fc *= 0.88 + 0.24 * h12(qi + 9.0);
+            float lev = step(0.035, qf.x) * step(0.06, qf.y);
+            fc = mix(vec3(0.21,0.22,0.13), fc, lev);
+            float fa = clamp(1.6 - length(fwidth(q)) * 1.2, 0.0, 1.0);
+            fc = mix(vec3(0.19,0.26,0.08), fc, fa);
+            diffuseColor.rgb = mix(diffuseColor.rgb, fc, farm * 0.8);
+          }
           // macro variation to kill repetition at distance
           float mv = tn(vWPos.xz*0.0012)*0.5 + tn(vWPos.xz*0.0047)*0.5;
           diffuseColor.rgb *= 0.86 + mv*0.28;`);
@@ -136,6 +187,7 @@ export class Terrain {
     const nor = new Float32Array(S * S * 3);
     const col = new Float32Array(S * S * 3);
     const gra = new Float32Array(S * S);
+    const lnd = new Float32Array(S * S * 2);
     // heights grid with a 1-cell apron for normals: indices -1..N+1
     const G = N + 3;
     const hs = new Float32Array(G * G);
@@ -158,7 +210,7 @@ export class Terrain {
       const k = (j * S + i) * 3;
       pos[k] = x - n.x; pos[k + 1] = isSkirt ? hc - skirt : hc; pos[k + 2] = z - n.z;
       nor[k] = nx; nor[k + 1] = ny; nor[k + 2] = nz;
-      shade(x, z, hc, ny, col, k, gra, j * S + i);
+      shade(x, z, hc, ny, col, k, gra, j * S + i, lnd, (j * S + i) * 2);
       if (hc < minH) minH = hc;
       if (hc > maxH) maxH = hc;
     }
@@ -172,6 +224,7 @@ export class Terrain {
     g.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
     g.setAttribute('color', new THREE.BufferAttribute(col, 3));
     g.setAttribute('aGrass', new THREE.BufferAttribute(gra, 1));
+    g.setAttribute('aLand', new THREE.BufferAttribute(lnd, 2));
     g.setIndex(idx);
     g.computeBoundingSphere();
     const m = new THREE.Mesh(g, this.material);

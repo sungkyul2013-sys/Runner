@@ -16,7 +16,8 @@ import { CameraRig, CAM_NAMES } from './CameraRig';
 import { MISSIONS, MissionDef, ObjDef, RingSet, AeroTracker, MOVE_NAMES } from './Missions';
 import { LandingEval } from './LandingEval';
 import { WEATHER_PRESETS, WeatherState } from '../world/Sky';
-import { RUNWAYS, CARRIER, CITY, CANYON_X, AIRPORT, runwayAt, onCarrierDeck, terrainHeight } from '../world/WorldDef';
+import { RUNWAYS, CARRIER, CITY, CANYON, canyonX, AIRPORT, runwayAt, onCarrierDeck, terrainHeight } from '../world/WorldDef';
+import { geo } from '../world/Korea';
 import { settings, progress, save } from '../core/Save';
 import { clamp, DEG, M_TO_FT, MS_TO_KT, mulberry32 } from '../core/math';
 
@@ -273,9 +274,9 @@ export class Game implements UIHost {
       case 'altiport': { const r = RUNWAYS[1]; p.set(r.cx, r.elev - gy + 0.02, r.cz + r.length / 2 - 40); ground = true; hdg = 0; break; }
       case 'carrier': p.set(CARRIER.cx + 12, CARRIER.deck - gy + 0.02, CARRIER.cz + 60); ground = true; hdg = 0; break;
       case 'catapult': p.set(CARRIER.cx - 8, CARRIER.deck - gy + 0.02, CARRIER.cz - CARRIER.length / 2 + 95); ground = true; hdg = 0; this.env.catapult = true; break;
-      case 'city': p.set(CITY.cx, 450, CITY.cz + CITY.hz + 2500); hdg = 0; break;
-      case 'canyon': p.set(CANYON_X - 400, 450, 3600); hdg = 345 * DEG; break;
-      case 'mountain': p.set(-500, 2700, -6000); hdg = 330 * DEG; break;
+      case 'city': p.set(CITY.cx - CITY.hx - 1500, 520, CITY.centerZ + 2600); hdg = 76 * DEG; break;
+      case 'canyon': { const cz = CANYON.cz + CANYON.z0 + 2100, cx = canyonX(cz); p.set(cx, terrainHeight(cx, cz) + 130, cz); hdg = Math.atan2(canyonX(cz - 300) - cx, 300); break; }
+      case 'mountain': { const [mx, mz] = geo(128.38, 38.02); p.set(mx, 2400, mz); hdg = 30 * DEG; break; }
       default: p.set(x ?? 0, alt ?? 800, z ?? 4000);
     }
     if (type === 'air' && x !== undefined) p.set(x, alt ?? 800, z ?? 0);
@@ -291,7 +292,8 @@ export class Game implements UIHost {
     }
     this.input.setThrottle(ac.controls.throttle);
     this.prevPos.copy(ac.fm.pos);
-    // Refine the terrain around the spawn point now, so the first seconds don't show coarse LOD "walls".
+    // Refine the terrain (and Seoul) around the spawn point now, so the first seconds don't show coarse LOD "walls".
+    this.world.city.prewarm(p, 900);
     const t0 = performance.now();
     for (let i = 0; i < 80 && performance.now() - t0 < 1300; i++) {
       this.world.terrain.update([p], p.y, 50);
@@ -420,14 +422,16 @@ export class Game implements UIHost {
       o.air?.forEach(([role, n, x, z, alt]) => { for (let i = 0; i < n; i++) this.spawnEnemy(role as 'fighter', x + (i - n / 2) * 600, z + i * 300, alt + i * 150); });
       o.ground?.forEach(([k, x, z]) => this.spawnGround(k, x, z));
       if (o.buildings) {
-        const tall = [...this.world.city.buildings].filter((b) => b.h > 60 && b.alive).sort(() => Math.random() - 0.5).slice(0, o.buildings);
-        for (const b of tall) { const t = new BuildingTarget(b, this.world.city, this.fx); this.bTargets.push(t); this.weapons.targets.push(t); }
+        const [nx, nz, nr] = o.near ?? [CITY.centerX, CITY.centerZ, 3000];
+        const city = this.world.city;
+        const tall = city.buildings.filter((b) => b.h > 60 && b.alive && Math.hypot(b.x - nx, b.z - nz) < nr).sort(() => Math.random() - 0.5).slice(0, o.buildings);
+        for (const b of tall) { city.prepare(b); if (b.skip) continue; const t = new BuildingTarget(b, city, this.fx); this.bTargets.push(t); this.weapons.targets.push(t); }
       }
     } else if (o.type === 'aero') {
       this.aero = new AeroTracker();
     } else if (o.type === 'protect') {
-      for (let i = 0; i < o.bombers; i++) { const e = this.spawnEnemy('bomber', 9000 + i * 400, -12000 - i * 500, 1400, 225 * DEG); e.dest = new THREE.Vector3(CITY.cx, 0, CITY.cz); }
-      for (let i = 0; i < o.escorts; i++) this.spawnEnemy('fighter', 9500 + i * 500, -11500, 2000);
+      for (let i = 0; i < o.bombers; i++) { const e = this.spawnEnemy('bomber', CITY.centerX + 4700 + i * 400, CITY.centerZ - 12000 - i * 500, 1400, 225 * DEG); e.dest = new THREE.Vector3(CITY.centerX, 0, CITY.centerZ); }
+      for (let i = 0; i < o.escorts; i++) this.spawnEnemy('fighter', CITY.centerX + 5200 + i * 500, CITY.centerZ - 11500, 2000);
     }
   }
 
@@ -484,7 +488,7 @@ export class Game implements UIHost {
       }
       case 'protect': {
         const bombers = this.enemies.filter((e) => e.role === 'bomber');
-        if (bombers.some((b) => b.alive && Math.hypot(b.pos.x - CITY.cx, b.pos.z - CITY.cz) < 2200)) { this.finish(false, '폭격기가 도시에 도달'); return; }
+        if (bombers.some((b) => b.alive && Math.hypot(b.pos.x - CITY.centerX, b.pos.z - CITY.centerZ) < 2200)) { this.finish(false, '폭격기가 도시에 도달'); return; }
         if (bombers.every((b) => !b.alive)) this.completeObjective();
         break;
       }

@@ -1,7 +1,10 @@
-// World layout + analytic height field. North = -Z, East = +X, Up = +Y (metres).
+// World layout + height field: the Korean peninsula at 1:1 (real coastline + elevation, procedural detail).
+// North = -Z, East = +X, Up = +Y (metres). Origin = the main airport (Gimpo, west of Seoul).
 import { clamp, fbm, ridged, smoothstep, lerp, vnoise } from '../core/math';
+import { coastDist, demHeight, geo, patchWeight } from './Korea';
+import { waterDist, urbanCover } from './SeoulData';
 
-export const WORLD_HALF = 262144; // ~524 km square world
+export const WORLD_HALF = 524288; // ~1049 km square world
 
 export interface RunwayDef {
   id: string;
@@ -14,125 +17,87 @@ export interface RunwayDef {
   surface: 'asphalt' | 'deck' | 'grass';
 }
 
-export const AIRPORT = { cx: 0, cz: 0, elev: 12 };
+export const AIRPORT = { cx: 0, cz: 0, elev: 18 };
+/** Daegwallyeong pass, Gangwon — a short mountain strip. Elevation resolved from the terrain below. */
+const ALTI = geo(128.744, 37.684);
 export const RUNWAYS: RunwayDef[] = [
-  { id: 'RKSA', name: '호라이즌 국제공항', cx: 0, cz: 0, elev: 12, length: 4000, width: 60, heading: 0, lights: true, surface: 'asphalt' },
-  { id: 'ALTI', name: '이글 피크 산악 활주로', cx: -1800, cz: -8200, elev: 820, length: 1000, width: 30, heading: 0, lights: true, surface: 'asphalt' },
+  { id: 'RKSA', name: '호라이즌 국제공항', cx: 0, cz: 0, elev: AIRPORT.elev, length: 4000, width: 60, heading: 0, lights: true, surface: 'asphalt' },
+  { id: 'ALTI', name: '대관령 산악 활주로', cx: Math.round(ALTI[0]), cz: Math.round(ALTI[1]), elev: 0, length: 1000, width: 30, heading: 0, lights: true, surface: 'asphalt' },
 ];
-/** Distant airfields on the continents — reachable on long flights. Elevation is resolved from the terrain at load. */
-export const AIRFIELDS: { id: string; name: string; cx: number; cz: number; length: number }[] = [
-  { id: 'EAST', name: '이스트 플레인스 공항', cx: 74000, cz: -36000, length: 3600 },
-  { id: 'DSRT', name: '듄 사막 기지', cx: -96000, cz: 58000, length: 3800 },
-  { id: 'NRTH', name: '노스 리지 공항', cx: 18000, cz: -128000, length: 3200 },
-  { id: 'SOUT', name: '사우스 코스트 공항', cx: 132000, cz: 96000, length: 3600 },
-];
-export const CARRIER = { cx: -5200, cz: 7600, deck: 20, length: 330, width: 76, heading: 0 };
-export const CITY = { cx: 4300, cz: 0, hx: 2480, hz: 1880, elev: 18 };
-export const LAKE = { cx: -4200, cz: -5200, r: 1100 };
-export const CANYON_X = 9000;
+/** Distant airfields at real Korean locations — reachable on long flights. Elevation is resolved from the terrain at load. */
+export const AIRFIELDS: { id: string; name: string; cx: number; cz: number; length: number }[] = ([
+  ['RKSI', '인천 국제공항', 126.4407, 37.4602, 3800],
+  ['RKTU', '청주 공항', 127.4991, 36.7166, 3000],
+  ['RKNN', '강릉 비행장', 128.944, 37.7536, 3000],
+  ['RKTN', '대구 공항', 128.6589, 35.8941, 3000],
+  ['RKJJ', '광주 공항', 126.8089, 35.1264, 3000],
+  ['RKPK', '김해 국제공항', 128.938, 35.1795, 3200],
+  ['RKPC', '제주 국제공항', 126.493, 33.511, 3200],
+] as const).map(([id, name, lon, lat, length]) => { const [x, z] = geo(lon, lat); return { id, name, cx: Math.round(x), cz: Math.round(z), length }; });
+/** Aircraft carrier in the open Yellow Sea south-west of Incheon. */
+export const CARRIER = { cx: -21000, cz: 15000, deck: 20, length: 330, width: 76, heading: 0 };
+/** Seoul (OpenStreetMap buildings): the extent of the building data and the dense centre. */
+export const CITY = { cx: 18000, cz: 3250, hx: 14200, hz: 8250, centerX: 17400, centerZ: 1600 };
+/** A river gorge carved through the Odaesan highlands (Gangwon). Runs south → north. */
+export const CANYON = { cx: 156000, cz: -29000, floor: 520, z0: 5300, z1: -5300 };
+export const canyonX = (z: number) => {
+  const d = z - CANYON.cz;
+  return CANYON.cx + Math.sin(d * 0.00055) * 900 + Math.sin(d * 0.0017) * 220;
+};
 
-function rectDist(x: number, z: number, cx: number, cz: number, hx: number, hz: number) {
+export function rectDist(x: number, z: number, cx: number, cz: number, hx: number, hz: number) {
   const dx = Math.max(Math.abs(x - cx) - hx, 0);
   const dz = Math.max(Math.abs(z - cz) - hz, 0);
   return Math.sqrt(dx * dx + dz * dz);
 }
 
-/** The detailed home island (airport, Seoul, canyon, lake). */
-function homeIsland(x: number, z: number): number {
-  const r = Math.hypot(x - 1500, z + 2500);
-  // continental mask
-  let land = 0.32 + fbm(x * 0.00009 + 3.1, z * 0.00009 - 7.7, 4) * 0.75;
-  land -= smoothstep(3800, 9500, z) * 0.95; // southern ocean
-  land -= smoothstep(-3800, -9500, x) * 0.8; // western ocean
-  land -= smoothstep(17000, 25000, r) * 2.0; // the island ends
-  land += smoothstep(5200, 1200, Math.hypot(x, z)) * 0.55; // airport always on land
-  land += smoothstep(4500, 1500, rectDist(x, z, CITY.cx, CITY.cz, CITY.hx, CITY.hz)) * 0.5;
-
-  if (land < 0) {
-    // continental shelf / seabed
-    return Math.max(land * 520, -380) + vnoise(x * 0.002, z * 0.002) * 6 - 4;
-  }
-  const coast = smoothstep(0, 0.12, land);
-  let h = land * 110 * coast + fbm(x * 0.0011, z * 0.0011, 4) * 14 * coast;
-
-  // Mountains — more to the north
-  const north = smoothstep(1000, -9000, z) * 0.65;
-  const mm = smoothstep(0.5, 0.9, fbm(x * 0.00016 + 9.2, z * 0.00016 - 2.4, 3) * 0.5 + 0.5 + north);
-  const wx = x + fbm(x * 0.0003, z * 0.0003, 2) * 900, wz = z + fbm(x * 0.0003 + 5, z * 0.0003 - 5, 2) * 900;
-  const rg = ridged(wx * 0.00026, wz * 0.00026, 7);
-  h += (rg * rg * 0.55 + rg * 0.45) * 2200 * mm * coast;
-  h += fbm(x * 0.004, z * 0.004, 3) * 22 * mm;
-
-  // Eastern plateau with a meandering canyon
-  const pl = smoothstep(6200, 7800, x) * smoothstep(-12000, -8000, z) * smoothstep(4200, 1800, z) * coast;
-  if (pl > 0) {
-    h += pl * (380 + fbm(x * 0.0007, z * 0.0007, 3) * 60);
-    const cxp = CANYON_X + Math.sin(z * 0.00055) * 900 + Math.sin(z * 0.0017) * 220;
-    const d = Math.abs(x - cxp);
-    const carve = 1 - smoothstep(110, 420, d);
-    h -= carve * pl * (360 + vnoise(z * 0.003, 1.7) * 30);
-  }
-  // Lake basin
-  const ld = Math.hypot(x - LAKE.cx, z - LAKE.cz);
-  if (ld < LAKE.r * 2.2) {
-    const k = 1 - smoothstep(LAKE.r * 0.5, LAKE.r * 2.2, ld);
-    h = lerp(h, -18 + fbm(x * 0.003, z * 0.003, 2) * 6, k);
-  }
-  return h;
-}
-
-/** Large-scale climate: dry (desert) 0..1 and cold (tundra) 0..1. */
+/** Large-scale climate: dry 0..1 (unused in Korea) and cold 0..1 (the far north / Manchuria). */
 export function climate(x: number, z: number) {
-  const dry = smoothstep(0.05, -0.35, fbm(x * 8e-6 + 40, z * 8e-6 - 20, 3));
-  const cold = smoothstep(-60000, -170000, z) * 0.8 + smoothstep(0.3, 0.7, fbm(x * 6e-6 - 9, z * 6e-6 + 2, 2) * 0.5 + 0.5) * 0.2;
-  return { dry, cold };
-}
-
-/** Continents, mountain ranges, deserts and lakes beyond the home island. */
-function continents(x: number, z: number): number {
-  const rr = Math.hypot(x - 1500, z + 2500);
-  let L = fbm(x * 1.1e-5 + 11, z * 1.1e-5 - 4, 5) * 1.15 + 0.12;
-  const wob = fbm(x * 2.2e-5 + 5, z * 2.2e-5 - 1, 3) * 12000;
-  L -= (1 - smoothstep(30000 + wob, 50000 + wob, rr)) * 1.1; // irregular sea channel around the home island
-  let suppress = 1;
-  for (const a of AIRFIELDS) {
-    const d = Math.hypot(x - a.cx, z - a.cz);
-    if (d < 14000) { L += (1 - smoothstep(3000, 14000, d)) * 0.7; suppress = Math.min(suppress, smoothstep(2500, 12000, d)); }
-  }
-  if (L < 0) return Math.max(L * 2200, -3000) + vnoise(x * 0.0005, z * 0.0005) * 20 - 6;
-  const coast = smoothstep(0, 0.07, L);
-  const { dry } = climate(x, z);
-  let h = L * 280 * coast + fbm(x * 0.0004, z * 0.0004, 4) * 70 * coast;
-  // mountain ranges (domain-warped ridges)
-  const wx = x + fbm(x * 0.00003, z * 0.00003, 2) * 9000, wz = z + fbm(x * 0.00003 + 7, z * 0.00003 - 7, 2) * 9000;
-  const mm = smoothstep(0.55, 0.85, fbm(x * 1.6e-5 - 7, z * 1.6e-5 + 3, 3) * 0.5 + 0.5 + L * 0.25) * coast * suppress;
-  if (mm > 0) { const rg = ridged(wx * 0.00008, wz * 0.00008, 7); h += (rg * rg * 0.6 + rg * 0.4) * 3600 * mm; }
-  // desert mesas: terraced plateaus
-  if (dry > 0.4 && mm < 0.2) {
-    const mesa = smoothstep(0.35, 0.55, fbm(x * 0.00012 + 3, z * 0.00012, 3) * 0.5 + 0.5) * (dry - 0.4) * 1.6 * suppress;
-    if (mesa > 0) { const t = 160 * mesa; h += Math.floor(t / 40) * 40 + smoothstep(0, 1, (t % 40) / 40) * 40; }
-  }
-  // inland lakes
-  const lk = fbm(x * 0.00005 + 21, z * 0.00005 - 13, 3);
-  if (lk < -0.42 && dry < 0.5) h = lerp(h, -12, smoothstep(-0.42, -0.55, lk) * suppress);
-  return h;
+  void x;
+  return { dry: 0, cold: smoothstep(-160000, -420000, z) };
 }
 
 /** Raw natural terrain (before man-made flattening). */
 function natural(x: number, z: number): number {
-  const r = Math.hypot(x - 1500, z + 2500);
-  if (r < 20000) return homeIsland(x, z);
-  if (r > 30000) return continents(x, z);
-  return lerp(homeIsland(x, z), continents(x, z), smoothstep(20000, 30000, r));
+  const cd = coastDist(x, z);
+  if (cd < -1950) return -128 + vnoise(x * 0.0007, z * 0.0007) * 8; // open sea
+  // fractal coastline below the 256 m source raster
+  const s = cd + fbm(x * 0.0019 + 7.3, z * 0.0019 - 1.1, 4) * 210;
+  if (s < 0) {
+    const d = -s;
+    return -Math.min(128, d * 0.045 + d * d * 0.000012) + vnoise(x * 0.004, z * 0.004) * Math.min(2, d * 0.02);
+  }
+  const base = demHeight(x, z);
+  const pw = patchWeight(x, z); // the Seoul patch already carries real 128 m relief
+  const mtn = smoothstep(60, 750, base);
+  let h = base;
+  if (mtn > 0) {
+    const wx = x + fbm(x * 0.00035 + 3.3, z * 0.00035, 2) * 700, wz = z + fbm(x * 0.00035 - 8.1, z * 0.00035 + 2, 2) * 700;
+    const rg = ridged(wx * 0.00042, wz * 0.00042, 5);
+    h += (rg - 0.4) * (90 + base * 0.6) * mtn * (1 - 0.7 * pw);
+  }
+  h += fbm(x * 0.0021, z * 0.0021, 4) * (5 + 50 * mtn) * (1 - 0.5 * pw);
+  h += fbm(x * 0.0093, z * 0.0093, 2) * (1.2 + 7 * mtn);
+  // rolling lowland hills
+  h += Math.max(0, fbm(x * 0.0011 + 5, z * 0.0011 - 3, 3)) * 48 * (1 - mtn) * (1 - pw) * smoothstep(300, 2000, s);
+  // beaches / sea cliffs near the coast (the distance field saturates ~2 km inland), and land always above the water line
+  const cw = 1 - smoothstep(800, 1850, s);
+  if (cw > 0) h = lerp(h, Math.min(h, s * (0.025 + 0.1 * smoothstep(40, 320, base))), cw);
+  h = Math.max(h, Math.min(2.2, s * 0.025));
+  // Seoul's rivers and lakes (OpenStreetMap water) cut down to sea level
+  const wd = waterDist(x, z);
+  if (wd < 160) h = Math.min(h, wd >= 0 ? 0.3 + wd * 0.12 : Math.max(-11, wd * 0.3));
+  return h;
 }
 
-// resolve distant airfield elevations and register their runways
+// resolve the altiport + distant airfield elevations and register their runways
+RUNWAYS[1].elev = Math.max(20, Math.round(demHeight(RUNWAYS[1].cx, RUNWAYS[1].cz)));
 for (const a of AIRFIELDS) {
-  const elev = Math.max(30, Math.round(natural(a.cx, a.cz)));
+  const elev = Math.max(6, Math.round(demHeight(a.cx, a.cz)));
   RUNWAYS.push({ id: a.id, name: a.name, cx: a.cx, cz: a.cz, elev, length: a.length, width: 45, heading: 0, lights: true, surface: 'asphalt' });
 }
 
-/** Final ground height at (x,z) — terrain including flattened airport/city/altiport. */
+/** Final ground height at (x,z) — terrain including flattened airfields and the gorge. */
 export function terrainHeight(x: number, z: number): number {
   let h = natural(x, z);
   // Main airport plateau
@@ -144,35 +109,43 @@ export function terrainHeight(x: number, z: number): number {
   // Approach corridors (RWY 36 from the south, RWY 18 from the north) kept clear of hills
   {
     const ax = Math.abs(x - AIRPORT.cx);
-    const kS = (1 - smoothstep(350, 1400, ax)) * smoothstep(2200, 3100, z);
+    const kS = (1 - smoothstep(350, 1400, ax)) * smoothstep(2200, 3100, z) * (1 - smoothstep(14000, 17000, z));
     if (kS > 0) h = lerp(h, Math.min(h, AIRPORT.elev + (z - 2200) * 0.012), kS);
     const kN = (1 - smoothstep(350, 1400, ax)) * smoothstep(-2200, -3100, z) * (1 - smoothstep(-7000, -9000, z));
     if (kN > 0) h = lerp(h, Math.min(h, AIRPORT.elev + (-2200 - z) * 0.02), kN);
   }
-  // City
-  {
-    const d = rectDist(x, z, CITY.cx, CITY.cz, CITY.hx, CITY.hz);
-    const k = 1 - smoothstep(0, 1400, d);
-    if (k > 0) h = lerp(h, CITY.elev - (d > 0 ? 0 : 0.3), k);
-  }
-  // Mountain altiport
+  // Mountain altiport + a valley for its southern approach
   {
     const r = RUNWAYS[1];
-    const d = rectDist(x, z, r.cx, r.cz, 70, r.length / 2 + 60);
-    const k = 1 - smoothstep(0, 650, d);
-    if (k > 0) h = lerp(h, r.elev, k);
+    if (Math.abs(x - r.cx) < 4000 && Math.abs(z - r.cz) < 14000) {
+      const d = rectDist(x, z, r.cx, r.cz, 70, r.length / 2 + 60);
+      const k = 1 - smoothstep(0, 650, d);
+      if (k > 0) h = lerp(h, r.elev, k);
+      const along = z - r.cz - r.length / 2;
+      const kc = (1 - smoothstep(300, 1500, Math.abs(x - r.cx))) * smoothstep(-200, 400, along) * (1 - smoothstep(9000, 12000, along));
+      if (kc > 0) h = lerp(h, Math.min(h, r.elev - 10 + Math.max(0, along) * 0.035), kc);
+    }
   }
   // Distant airfields: plateau + clear approach corridors
-  if (Math.abs(x) > 40000 || Math.abs(z) > 40000) {
-    for (let i = 2; i < RUNWAYS.length; i++) {
-      const r = RUNWAYS[i];
-      if (Math.abs(x - r.cx) > 9000 || Math.abs(z - r.cz) > 14000) continue;
-      const d = rectDist(x, z, r.cx + 150, r.cz, 500, r.length / 2 + 400);
-      const k = 1 - smoothstep(0, 1500, d);
-      if (k > 0) h = lerp(h, r.elev, k);
-      const ax = Math.abs(x - r.cx), along = Math.abs(z - r.cz) - r.length / 2 - 300;
-      const kc = (1 - smoothstep(300, 1500, ax)) * smoothstep(0, 900, along) * (1 - smoothstep(9000, 12000, along));
-      if (kc > 0) h = lerp(h, Math.min(h, r.elev + along * 0.025), kc);
+  for (let i = 2; i < RUNWAYS.length; i++) {
+    const r = RUNWAYS[i];
+    if (Math.abs(x - r.cx) > 9000 || Math.abs(z - r.cz) > 14000) continue;
+    const d = rectDist(x, z, r.cx + 150, r.cz, 500, r.length / 2 + 400);
+    const k = 1 - smoothstep(0, 1500, d);
+    if (k > 0) h = lerp(h, r.elev, k);
+    const ax = Math.abs(x - r.cx), along = Math.abs(z - r.cz) - r.length / 2 - 300;
+    const kc = (1 - smoothstep(300, 1500, ax)) * smoothstep(0, 900, along) * (1 - smoothstep(9000, 12000, along));
+    if (kc > 0) h = lerp(h, Math.min(h, r.elev + along * 0.025), kc);
+  }
+  // The gorge
+  if (Math.abs(z - CANYON.cz) < 9500 && Math.abs(x - CANYON.cx) < 2600) {
+    const along = z - CANYON.cz;
+    const ends = smoothstep(-9000, -7600, along) * (1 - smoothstep(7600, 9000, along));
+    if (ends > 0) {
+      const d = Math.abs(x - canyonX(z));
+      const floor = CANYON.floor + along * 0.004 + vnoise(z * 0.003, 1.7) * 6;
+      const wall = floor + Math.pow(smoothstep(85, 560, d + vnoise(x * 0.01, z * 0.01) * 25), 1.5) * 950;
+      h = Math.min(h, lerp(h, wall, ends));
     }
   }
   return h;
@@ -209,10 +182,15 @@ export function terrainNormal(x: number, z: number, e = 2): [number, number, num
   return [nx / l, ny / l, nz / l];
 }
 
-export const isFlatZone = (x: number, z: number) =>
-  rectDist(x, z, AIRPORT.cx + 160, AIRPORT.cz, 560, 2250) < 40 ||
-  rectDist(x, z, CITY.cx, CITY.cz, CITY.hx + 100, CITY.hz + 100) < 1 ||
-  rectDist(x, z, RUNWAYS[1].cx, RUNWAYS[1].cz, 90, RUNWAYS[1].length / 2 + 80) < 1;
+/** Built-up / paved areas where trees and clutter must not spawn. */
+export const isFlatZone = (x: number, z: number) => {
+  if (rectDist(x, z, AIRPORT.cx + 160, AIRPORT.cz, 560, 2250) < 40) return true;
+  for (let i = 1; i < RUNWAYS.length; i++) {
+    const r = RUNWAYS[i];
+    if (rectDist(x, z, r.cx + (i > 1 ? 150 : 0), r.cz, i > 1 ? 420 : 90, r.length / 2 + 120) < 1) return true;
+  }
+  return urbanCover(x, z) > 0.18;
+};
 
 export const headingDeg = (fx: number, fz: number) => {
   const h = (Math.atan2(fx, -fz) * 180) / Math.PI;

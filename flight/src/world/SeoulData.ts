@@ -1,105 +1,139 @@
-// Decodes the packed OpenStreetMap extract (Gangnam/Songpa, Seoul). © OpenStreetMap contributors, ODbL 1.0.
-import packed from '../assets/seoulData';
-import { CITY } from './WorldDef';
+// Decodes the packed OpenStreetMap extract of Seoul (see flight/scripts/extract_seoul.py). © OpenStreetMap contributors, ODbL 1.0.
+// Coordinates are world metres (origin = main airport, +X east, +Z south).
+import { unzlibSync } from 'three/examples/jsm/libs/fflate.module.js';
+import { SEOUL_META, BLD_B64, ROAD_B64, WATER_B64, URBAN_B64 } from '../assets/seoulData';
 import { hash01 } from '../core/math';
 
-export interface OsmBuilding { ring: [number, number][]; h: number; minH: number; kind: number; tagged: boolean }
-export interface OsmPoly { ring: [number, number][]; holes: [number, number][][] }
-export interface OsmRoad { w: number; pts: [number, number][] }
-export interface SeoulData { buildings: OsmBuilding[]; water: OsmPoly[]; parks: OsmPoly[]; roads: OsmRoad[] }
+export interface OsmBuilding { ring: [number, number][]; h: number; minH: number; kind: number; tagged: boolean; area: number }
+export interface OsmRoad { w: number; oneway: boolean; pts: [number, number][]; bridge: boolean }
+export interface SeoulData { buildings: OsmBuilding[]; roads: OsmRoad[] }
 
-let cache: SeoulData | null = null;
+const M = SEOUL_META;
+const bytes = (b64: string) => unzlibSync(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)));
 
-function polyArea(r: [number, number][]) {
+/** Split a blob written as [u32 lengths...][parts...]. */
+function parts(b64: string, n: number) {
+  const d = bytes(b64);
+  const dv = new DataView(d.buffer, d.byteOffset, d.byteLength);
+  const out: Uint8Array[] = [];
+  let o = n * 4;
+  for (let i = 0; i < n; i++) { const L = dv.getUint32(i * 4, true); out.push(d.subarray(o, o + L)); o += L; }
+  return out;
+}
+class Reader {
+  o = 0;
+  constructor(public b: Uint8Array) {}
+  u() { let v = 0, s = 0, c; do { c = this.b[this.o++]; v += (c & 0x7f) * 2 ** s; s += 7; } while (c & 0x80); return v; }
+  z() { const v = this.u(); return v % 2 ? -(v + 1) / 2 : v / 2; }
+}
+
+export function polyArea(r: [number, number][]) {
   let a = 0;
   for (let i = 0; i < r.length; i++) { const [x0, z0] = r[i], [x1, z1] = r[(i + 1) % r.length]; a += x0 * z1 - x1 * z0; }
   return a / 2;
 }
 
+let cache: SeoulData | null = null;
 export function seoul(): SeoulData {
   if (cache) return cache;
-  const bin = Uint8Array.from(atob(packed), (c) => c.charCodeAt(0));
-  const dv = new DataView(bin.buffer);
-  let o = 0;
-  const u8 = () => dv.getUint8(o++);
-  const u16 = () => { const v = dv.getUint16(o, true); o += 2; return v; };
-  const u32 = () => { const v = dv.getUint32(o, true); o += 4; return v; };
-  const ring = (): [number, number][] => {
-    const n = u16(); const r: [number, number][] = [];
-    for (let i = 0; i < n; i++) { const x = dv.getInt16(o, true) / 4, z = dv.getInt16(o + 2, true) / 4; o += 4; r.push([x + CITY.cx, z + CITY.cz]); }
-    return r;
-  };
-  o = 4;
-  const nB = u32(), nW = u32(), nP = u32(), nR = u32();
+  const [kinds, hts, mins, cnts, crd] = parts(BLD_B64, 5);
+  const hv = new DataView(hts.buffer, hts.byteOffset, hts.byteLength), mv = new DataView(mins.buffer, mins.byteOffset, mins.byteLength);
+  const C = new Reader(cnts), P = new Reader(crd);
+  let px = 0, pz = 0, mi = 0;
   const buildings: OsmBuilding[] = [];
-  for (let i = 0; i < nB; i++) {
-    const h10 = u16(), mh10 = u16(), kind = u8();
-    const r = ring();
-    let h = h10 / 10;
-    const tagged = h > 0;
+  for (let i = 0; i < kinds.length; i++) {
+    const f = kinds[i], kind = f & 15, tagged = (f & 16) !== 0;
+    let h = hv.getUint16(i * 2, true) / 4;
+    const minH = f & 32 ? mv.getUint16(mi++ * 2, true) / 4 : 0;
+    const n = C.u();
+    const ring: [number, number][] = [];
+    for (let k = 0; k < n; k++) { px += P.z(); pz += P.z(); ring.push([px, pz]); }
+    const area = Math.abs(polyArea(ring));
     if (!tagged) {
-      const area = Math.abs(polyArea(r));
-      const k = hash01(Math.round(r[0][0] * 3), Math.round(r[0][1] * 3));
-      if (kind === 1) h = area > 350 ? 38 + k * 48 : 12 + k * 18; // apartment towers vs villas
-      else if (kind === 2) h = 7 + k * 4;
-      else if (kind === 3) h = 14 + Math.min(1, area / 2500) * 50 + k * 20;
-      else if (kind === 5) h = 14 + k * 8;
-      else if (kind === 7) h = 28 + k * 10;
-      else h = area < 150 ? 7 + k * 6 : area < 700 ? 11 + k * 16 : 16 + k * 26;
+      const r = hash01(Math.round(ring[0][0] * 3), Math.round(ring[0][1] * 3));
+      if (kind === 1) h = area > 350 ? 38 + r * 48 : 12 + r * 18; // apartment towers vs villas
+      else if (kind === 2) h = 7 + r * 4;
+      else if (kind === 3) h = 14 + Math.min(1, area / 2500) * 50 + r * 20;
+      else if (kind === 4) h = 9 + r * 8;
+      else if (kind === 5) h = 14 + r * 8;
+      else if (kind === 7) h = 28 + r * 10;
+      else h = area < 400 ? 9 + r * 10 : area < 1500 ? 12 + r * 22 : 16 + r * 30;
     }
-    buildings.push({ ring: r, h, minH: mh10 / 10, kind, tagged });
+    buildings.push({ ring, h, minH, kind, tagged, area });
   }
-  const polys = (n: number) => {
-    const out: OsmPoly[] = [];
-    for (let i = 0; i < n; i++) { const nh = u8(); const r = ring(); const holes = []; for (let k = 0; k < nh; k++) holes.push(ring()); out.push({ ring: r, holes }); }
-    return out;
-  };
-  const water = polys(nW), parks = polys(nP);
+  const [cls, rc, rcrd] = parts(ROAD_B64, 3);
+  const RC = new Reader(rc), RP = new Reader(rcrd);
+  px = pz = 0;
   const roads: OsmRoad[] = [];
-  for (let i = 0; i < nR; i++) { const w = u8(); roads.push({ w, pts: ring() }); }
-  addFillers(buildings, water, parks, roads);
-  cache = { buildings, water, parks, roads };
+  for (let i = 0; i < cls.length; i++) {
+    const n = RC.u();
+    const pts: [number, number][] = [];
+    let len = 0;
+    for (let k = 0; k < n; k++) {
+      px += RP.z(); pz += RP.z();
+      const q = pts[pts.length - 1];
+      if (q && q[0] === px && q[1] === pz) continue; // drop repeated nodes (1 m quantisation)
+      if (q) len += Math.hypot(px - q[0], pz - q[1]);
+      pts.push([px, pz]);
+    }
+    if (pts.length < 2 || len < 2) continue; // degenerate way
+    roads.push({ w: cls[i] & 63, oneway: (cls[i] & 64) !== 0, pts, bridge: (cls[i] & 128) !== 0 });
+  }
+  cache = { buildings, roads };
   return cache;
 }
-export { polyArea };
 
-/** Fill OSM gaps with procedural low/mid-rise blocks, avoiding roads, water, parks and existing buildings (raster mask). */
-function addFillers(buildings: OsmBuilding[], water: OsmPoly[], parks: OsmPoly[], roads: OsmRoad[]) {
-  if (typeof document === 'undefined') return;
-  const RES = 4; // metres per pixel
-  const W = Math.ceil((CITY.hx * 2) / RES), H = Math.ceil((CITY.hz * 2) / RES);
-  const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
-  const g = cv.getContext('2d', { willReadFrequently: true })!;
-  const tx = (x: number) => (x - (CITY.cx - CITY.hx)) / RES, tz = (z: number) => (z - (CITY.cz - CITY.hz)) / RES;
-  g.fillStyle = '#000'; g.fillRect(0, 0, W, H);
-  g.fillStyle = '#fff'; g.strokeStyle = '#fff'; g.lineCap = 'round'; g.lineJoin = 'round';
-  const poly = (r: [number, number][]) => { g.beginPath(); r.forEach(([x, z], i) => (i ? g.lineTo(tx(x), tz(z)) : g.moveTo(tx(x), tz(z)))); g.closePath(); };
-  for (const p of [...water, ...parks]) { poly(p.ring); g.fill(); }
-  g.lineWidth = 1;
-  for (const b of buildings) { poly(b.ring); g.fill(); g.stroke(); }
-  for (const r of roads) {
-    g.lineWidth = (r.w + 3) / RES;
-    g.beginPath(); r.pts.forEach(([x, z], i) => (i ? g.lineTo(tx(x), tz(z)) : g.moveTo(tx(x), tz(z)))); g.stroke();
+function unpred(d: Uint8Array, nx: number, nz: number) {
+  const a = new Uint8Array(nx * nz);
+  for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
+    const k = j * nx + i;
+    const p = j > 0 && i > 0 ? a[k - 1] + a[k - nx] - a[k - nx - 1] : i > 0 ? a[k - 1] : j > 0 ? a[k - nx] : 0;
+    a[k] = (d[k] + p) & 255;
   }
-  const m = g.getImageData(0, 0, W, H).data;
-  const free = (x0: number, z0: number, x1: number, z1: number) => {
-    for (let z = Math.floor(tz(z0)); z <= Math.ceil(tz(z1)); z++) for (let x = Math.floor(tx(x0)); x <= Math.ceil(tx(x1)); x++) {
-      if (x < 0 || z < 0 || x >= W || z >= H) return false;
-      if (m[(z * W + x) * 4] > 30) return false;
-    }
-    return true;
-  };
-  const STEP = 21;
-  for (let z = CITY.cz - CITY.hz + 20; z < CITY.cz + CITY.hz - 20; z += STEP) {
-    for (let x = CITY.cx - CITY.hx + 20; x < CITY.cx + CITY.hx - 20; x += STEP) {
-      const k = hash01(Math.round(x), Math.round(z));
-      if (k < 0.12) continue;
-      const w = 8 + hash01(Math.round(x) * 3, Math.round(z)) * 10, d = 8 + hash01(Math.round(x), Math.round(z) * 5) * 10;
-      const cx = x + (k - 0.5) * 6, cz = z + (hash01(Math.round(z), Math.round(x)) - 0.5) * 6;
-      if (!free(cx - w / 2 - 1.5, cz - d / 2 - 1.5, cx + w / 2 + 1.5, cz + d / 2 + 1.5)) continue;
-      const tall = hash01(Math.round(x) * 7, Math.round(z) * 11);
-      const h = tall > 0.93 ? 30 + tall * 40 : 7 + tall * 17;
-      buildings.push({ ring: [[cx - w / 2, cz - d / 2], [cx + w / 2, cz - d / 2], [cx + w / 2, cz + d / 2], [cx - w / 2, cz + d / 2]], h, minH: 0, kind: h > 26 ? 3 : 0, tagged: false });
-    }
-  }
+  return a;
 }
+const R = M.raster;
+const WN = M.water.nx, WZ = M.water.nz, WS = M.water.step, WU = M.water.unit;
+const water = new Int8Array(unpred(bytes(WATER_B64), WN, WZ).buffer);
+const UN = M.urban.nx, UZ = M.urban.nz, US = M.urban.step;
+const urban = unpred(bytes(URBAN_B64), UN, UZ);
+
+// The Han beyond the extract: downstream to the estuary (Natural Earth coast) and upstream to the Paldang reservoir.
+const HAN: [number, number, number][][] = [
+  [[-1700, -7000, 330], [-3300, -8500, 340], [-5000, -10300, 360]],
+  [[34400, -2600, 330], [37600, -1900, 300], [40400, 200, 280], [42200, 2600, 300], [43300, 3900, 520]],
+];
+function hanDist(x: number, z: number) {
+  let best = 999;
+  for (const line of HAN) for (let i = 1; i < line.length; i++) {
+    const [ax, az, ar] = line[i - 1], [bx, bz, br] = line[i];
+    const dx = bx - ax, dz = bz - az;
+    const t = clamp01(((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz));
+    const d = Math.hypot(x - ax - dx * t, z - az - dz * t) - (ar + (br - ar) * t);
+    if (d < best) best = d;
+  }
+  return best;
+}
+const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
+
+/** Signed distance (m) to OSM rivers/lakes around Seoul: negative inside water, saturates at ±160 m; 999 far from any. */
+export function waterDist(x: number, z: number): number {
+  const fx = (x - R.x0) / WS, fz = (z - R.z0) / WS;
+  if (x < -7000 || x > 46000 || z < -17000 || z > 16000) return 999;
+  if (fx < 0 || fz < 0 || fx >= WN - 1 || fz >= WZ - 1) return Math.min(160, hanDist(x, z));
+  const i = fx | 0, j = fz | 0, u = fx - i, v = fz - j, k = j * WN + i;
+  const a = water[k], b = water[k + 1], c = water[k + WN], d = water[k + WN + 1];
+  const w = (a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v) * WU;
+  return fx < 40 || fx > WN - 40 ? Math.min(w, hanDist(x, z)) : w;
+}
+
+/** Urban fabric 0..1 (bilinear, 64 m cells): footprints, street density and land use, minus parks and forest. */
+export function urbanCover(x: number, z: number): number {
+  const fx = (x - R.x0) / US - 0.5, fz = (z - R.z0) / US - 0.5;
+  if (fx < 0 || fz < 0 || fx >= UN - 1 || fz >= UZ - 1) return 0;
+  const i = fx | 0, j = fz | 0, u = fx - i, v = fz - j, k = j * UN + i;
+  const a = urban[k], b = urban[k + 1], c = urban[k + UN], d = urban[k + UN + 1];
+  return (a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v) / 255;
+}
+
+export const SEOUL_RASTER = R;

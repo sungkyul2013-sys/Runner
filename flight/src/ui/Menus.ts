@@ -369,7 +369,7 @@ export class Menus {
         <div>
           <div class="sect"><h3>Aircraft</h3>
             <div class="row"><div class="l">${getSpec(c.aircraft).name}<small>${getSpec(c.aircraft).ko} · ${getSpec(c.aircraft).role}</small></div><button class="link" data-pick>Change ${ICON.play}</button></div>
-            <div class="row stack"><div class="l">출발 위치</div>${seg('spawn', [['runway', '활주로'], ['air', '공중'], ['carrier', '항모 갑판'], ['catapult', '캐터펄트'], ['altiport', '산악 활주로'], ['far', '원거리 공항'], ['city', '서울 상공'], ['canyon', '협곡'], ['mountain', '설산']])}</div>
+            <div class="row stack"><div class="l">출발 위치</div>${seg('spawn', [['runway', '활주로'], ['air', '공중'], ['carrier', '항모 갑판'], ['catapult', '캐터펄트'], ['altiport', '산악 활주로'], ['far', '원거리 공항'], ['city', '서울 상공'], ['canyon', '협곡'], ['mountain', '설악산']])}</div>
           </div>
           <div class="sect"><h3>World</h3>
             <div class="row"><div class="l">시각<small data-hv>${hh(c.hour)}</small></div><input type="range" min="0" max="23.9" step="0.1" value="${c.hour}" data-r="hour"></div>

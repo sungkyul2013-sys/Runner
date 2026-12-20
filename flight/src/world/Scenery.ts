@@ -1,6 +1,7 @@
 import * as THREE from 'three';
-import { terrainHeight, isFlatZone, CITY, climate } from './WorldDef';
-import { hash01, fbm, mulberry32 } from '../core/math';
+import { terrainHeight, isFlatZone, CARRIER, climate } from './WorldDef';
+import { geo } from './Korea';
+import { hash01, fbm, mulberry32, smoothstep } from '../core/math';
 import { LightField } from './Airport';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
@@ -16,7 +17,7 @@ function colorize(g: THREE.BufferGeometry, c: THREE.Color) {
 
 function conifer() {
   const parts = [colorize(new THREE.CylinderGeometry(0.25, 0.35, 3, 5).translate(0, 1.5, 0), new THREE.Color(0.25, 0.17, 0.1))];
-  for (let i = 0; i < 3; i++) parts.push(colorize(new THREE.ConeGeometry(2.6 - i * 0.6, 4.2, 7).translate(0, 3.2 + i * 2.4, 0), new THREE.Color(0.11, 0.2 - i * 0.01, 0.09)));
+  for (let i = 0; i < 3; i++) parts.push(colorize(new THREE.ConeGeometry(2.6 - i * 0.6, 4.2, 7).translate(0, 3.2 + i * 2.4, 0), new THREE.Color(0.04, 0.08 + i * 0.006, 0.036)));
   return mergeGeometries(parts.map((p) => (p.index ? p.toNonIndexed() : p)))!;
 }
 function broadleaf() {
@@ -29,7 +30,7 @@ function broadleaf() {
   crown.computeVertexNormals();
   return mergeGeometries([
     colorize(new THREE.CylinderGeometry(0.3, 0.45, 3.5, 5).translate(0, 1.75, 0), new THREE.Color(0.28, 0.2, 0.12)).toNonIndexed(),
-    colorize(crown.translate(0, 5.2, 0), new THREE.Color(0.16, 0.26, 0.09)),
+    colorize(crown.translate(0, 5.2, 0), new THREE.Color(0.06, 0.105, 0.035)),
   ])!;
 }
 
@@ -68,8 +69,7 @@ export class Scenery {
 
   private *treeGen(cx: number, cz: number): Generator<void, void, unknown> {
     const CELL = 34, R = this.radius;
-    const mats: THREE.Matrix4[][] = [[], []];
-    const cols: THREE.Color[][] = [[], []];
+    const cand: { d: number; m: THREE.Matrix4; c: THREE.Color }[][] = [[], []];
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
     const i0 = Math.floor((cx - R) / CELL), i1 = Math.floor((cx + R) / CELL);
     const j0 = Math.floor((cz - R) / CELL), j1 = Math.floor((cz + R) / CELL);
@@ -89,21 +89,21 @@ export class Scenery {
         if (Math.abs(x) > 25000 || Math.abs(z) > 25000) { const cl = climate(x, z); if (cl.dry > 0.35 || pick > 1 - cl.cold * 0.8) continue; }
         const hx = terrainHeight(x + 4, z) - h, hz = terrainHeight(x, z + 4) - h;
         if (Math.hypot(hx, hz) > 3.4) continue;
-        const type = h > 380 || forest > 0.72 ? 0 : hash01(i, j) < 0.35 ? 0 : 1;
-        if (mats[type].length >= per) continue;
+        const type = hash01(i, j) < 0.32 + smoothstep(250, 1300, h) * 0.5 ? 0 : 1; // Korean hills: oak and pine, more pine up high
         const sc = 0.8 + hash01(i * 3, j * 3) * 1.1;
         q.setFromAxisAngle(up, hash01(i * 9, j) * 6.28);
         s.set(sc, sc * (0.85 + hash01(i, j * 11) * 0.4), sc);
         p.set(x, h - 0.3, z);
-        mats[type].push(m.compose(p, q, s).clone());
         const tint = 0.75 + hash01(i * 2, j * 5) * 0.5;
-        cols[type].push(new THREE.Color(tint, tint * (0.95 + hash01(i, j * 2) * 0.1), tint * 0.9));
+        cand[type].push({ d: dx * dx + dz * dz, m: m.compose(p, q, s).clone(), c: new THREE.Color(tint, tint * (0.95 + hash01(i, j * 2) * 0.1), tint * 0.9) });
       }
       if (performance.now() - t0 > 3) { yield; t0 = performance.now(); }
     }
     this.trees.forEach((tm, k) => {
-      tm.count = mats[k].length;
-      mats[k].forEach((mm, n) => { tm.setMatrixAt(n, mm); tm.setColorAt(n, cols[k][n]); });
+      // nearest first when the budget is exceeded (dense forest), so the cut-off is a ring, not a half-disc
+      const list = cand[k].length > per ? cand[k].sort((a, b) => a.d - b.d).slice(0, per) : cand[k];
+      tm.count = list.length;
+      list.forEach((t, n) => { tm.setMatrixAt(n, t.m); tm.setColorAt(n, t.c); });
       tm.instanceMatrix.needsUpdate = true;
       if (tm.instanceColor) tm.instanceColor.needsUpdate = true;
     });
@@ -113,7 +113,7 @@ export class Scenery {
     const white = new THREE.MeshStandardMaterial({ color: 0xf0f0f0, roughness: 0.45, metalness: 0.2 });
     const r = mulberry32(5);
     for (let i = 0; i < 14; i++) {
-      const x = -1200 + i * 330 + (r() - 0.5) * 100, z = -3600 - (i % 2) * 260 + (r() - 0.5) * 120;
+      const x = -5000 + i * 330 + (r() - 0.5) * 100, z = 11500 - (i % 2) * 260 + (r() - 0.5) * 120;
       const h = terrainHeight(x, z);
       if (h < 5) continue;
       const g = new THREE.Group();
@@ -139,7 +139,7 @@ export class Scenery {
   private buildTowers() {
     const red = new THREE.MeshStandardMaterial({ color: 0xc83a2a, roughness: 0.6, metalness: 0.4 });
     const wht = new THREE.MeshStandardMaterial({ color: 0xeeeeee, roughness: 0.6, metalness: 0.4 });
-    for (const [x, z, hh] of [[-3200, -1200, 180], [6400, -5200, 220], [1500, -6800, 160]] as const) {
+    for (const [x, z, hh] of [[-3200, -1200, 180], [-9000, -4000, 220], [-6000, 3000, 160]] as const) {
       const h = terrainHeight(x, z);
       const segs = 8;
       for (let s = 0; s < segs; s++) {
@@ -151,6 +151,28 @@ export class Scenery {
       this.obstacles.push({ x, z, y0: h, h: hh, r: 4, name: '송신탑' });
       this.towerLights.push(this.lights.add(x, h + hh + 1, z, 1, 0.05, 0.03));
       this.towerLights.push(this.lights.add(x, h + hh * 0.5, z, 1, 0.05, 0.03));
+    }
+    // N Seoul Tower on the summit of Namsan
+    {
+      const [x, z] = geo(126.98822, 37.55117);
+      const h = terrainHeight(x, z) - 1;
+      const g = new THREE.Group(); g.position.set(x, h, z);
+      const concrete = new THREE.MeshStandardMaterial({ color: 0xd9d6cf, roughness: 0.7, metalness: 0.05 });
+      const glass = new THREE.MeshStandardMaterial({ color: 0x2a3440, roughness: 0.15, metalness: 0.6 });
+      const steel = new THREE.MeshStandardMaterial({ color: 0xbfc3c8, roughness: 0.4, metalness: 0.7 });
+      const add = (geo: THREE.BufferGeometry, mat: THREE.Material, y: number) => { const m = new THREE.Mesh(geo, mat); m.position.y = y; m.castShadow = true; g.add(m); return m; };
+      add(new THREE.CylinderGeometry(9, 12, 16, 20), concrete, 8);                 // base building
+      add(new THREE.CylinderGeometry(3.6, 5.2, 120, 16), concrete, 16 + 60);       // shaft
+      add(new THREE.CylinderGeometry(13, 10, 7, 24), concrete, 136 + 3.5);          // lower observation ring
+      add(new THREE.CylinderGeometry(13.5, 13.5, 9, 24), glass, 145);               // glazed deck
+      add(new THREE.CylinderGeometry(12, 13.5, 4, 24), concrete, 151.5);
+      add(new THREE.CylinderGeometry(6, 9, 10, 16), concrete, 158.5);               // cap
+      add(new THREE.CylinderGeometry(1.4, 2.6, 62, 8), steel, 163.5 + 31);           // antenna mast
+      add(new THREE.CylinderGeometry(0.5, 1.0, 14, 6), wht, 232);
+      this.group.add(g);
+      this.obstacles.push({ x, z, y0: h, h: 239, r: 22, name: 'N서울타워' });
+      this.towerLights.push(this.lights.add(x, h + 240, z, 1, 0.05, 0.03));
+      this.towerLights.push(this.lights.add(x, h + 150, z, 1.2, 0.9, 0.7));
     }
   }
 
@@ -176,9 +198,11 @@ export class Scenery {
   }
 
   private buildLighthouse() {
-    let x = -1400, z = 3000, last = z;
-    for (; z < 12000; z += 20) { if (terrainHeight(x, z) < 1) break; last = z; }
-    z = last;
+    // on the east-coast headland north of Gangneung
+    const z = geo(128.95, 37.83)[1];
+    let x = 178000, last = x;
+    for (; x < 215000; x += 15) { if (terrainHeight(x, z) < 1) break; last = x; }
+    x = last - 25;
     const h = terrainHeight(x, z);
     const g = new THREE.Group(); g.position.set(x, h, z);
     for (let s = 0; s < 6; s++) {
@@ -204,7 +228,7 @@ export class Scenery {
       hull.castShadow = top.castShadow = true;
       o.add(hull, top);
       this.group.add(o);
-      this.boats.push({ o, r: 2500 + r() * 6000, c: new THREE.Vector2(-2000 + r() * 4000, 12000 + r() * 4000), ph: r() * 6.28, sp: 0.004 + r() * 0.004 });
+      this.boats.push({ o, r: 1500 + r() * 2000, c: new THREE.Vector2(CARRIER.cx - 1200 + r() * 2400, CARRIER.cz + 5000 + r() * 2500), ph: r() * 6.28, sp: 0.01 + r() * 0.01 });
     }
   }
 
@@ -229,6 +253,5 @@ export class Scenery {
     }
     const blink = Math.sin(this.t * 2.5) > 0.2;
     this.lights.apply(0.3 + night, () => (blink ? 1.5 : 0.1));
-    void CITY;
   }
 }
