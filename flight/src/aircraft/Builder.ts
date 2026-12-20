@@ -3,6 +3,8 @@ import type { AircraftSpec, Livery, WingGeom, GearDef } from './specs';
 import { GLOW } from '../world/Airport';
 import { buildGearLeg, mergeGeos } from './Gear';
 import { loftFuselage, fuseBottom, fuseTop, sectionAtZ, secPoint, skinPatch, canopyGeo, noseZ } from './Fuselage';
+import { buildJet, JET_BLUEPRINTS } from './Jet';
+import { settings } from '../core/Save';
 
 const DEG = Math.PI / 180;
 
@@ -20,10 +22,18 @@ export interface AircraftVisual {
   landingLight: THREE.SpotLight | null;
   wingL: THREE.Group; wingR: THREE.Group; tail: THREE.Group;
   tipL: THREE.Vector3; tipR: THREE.Vector3;
-  paint: THREE.MeshPhysicalMaterial;
+  paint: THREE.MeshStandardMaterial;
   canopy: THREE.Mesh | null;
   radius: number;
   flameUniforms: { uThr: { value: number }; uAB: { value: number }; uTime: { value: number } };
+  /** thrust-vectoring nozzle parts (pitch with the elevator command) */
+  tvc?: THREE.Object3D[];
+  /** arresting hook (rotates down with fm.hook) */
+  hook?: THREE.Object3D | null;
+  /** pilot figure (hidden from the cockpit view) */
+  pilot?: THREE.Object3D;
+  /** formation light strips (glow at night) */
+  formation?: THREE.Mesh[];
 }
 
 /* ---------- textures ---------- */
@@ -246,7 +256,7 @@ function wingMap(w: WingGeom, side: number) {
   };
 }
 
-function hinge(geo: THREE.BufferGeometry, a: THREE.Vector3, b: THREE.Vector3, mat: THREE.Material, sign: number, max: number, parent: THREE.Object3D): Hinged {
+export function hinge(geo: THREE.BufferGeometry, a: THREE.Vector3, b: THREE.Vector3, mat: THREE.Material, sign: number, max: number, parent: THREE.Object3D): Hinged {
   const dir = b.clone().sub(a).normalize();
   const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(1, 0, 0), dir);
   geo.translate(-a.x, -a.y, -a.z);
@@ -263,13 +273,13 @@ function hinge(geo: THREE.BufferGeometry, a: THREE.Vector3, b: THREE.Vector3, ma
   return { pivot, flap, sign, max };
 }
 
-const flameVS = `
+export const flameVS = `
   #include <common>
   #include <logdepthbuf_pars_vertex>
   varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);
   #include <logdepthbuf_vertex>
   }`;
-const flameFS = `
+export const flameFS = `
   #include <logdepthbuf_pars_fragment>
   uniform float uThr, uAB, uTime; varying vec2 vUv;
   void main(){
@@ -334,7 +344,7 @@ function nozzleGeo(r: number, len: number) {
 }
 
 /** Merge static child meshes that share a material into one draw call each. */
-function mergeStatic(parent: THREE.Object3D) {
+export function mergeStatic(parent: THREE.Object3D) {
   const byMat = new Map<THREE.Material, THREE.Mesh[]>();
   for (const o of parent.children) {
     const m = o as THREE.Mesh;
@@ -355,6 +365,12 @@ function mergeStatic(parent: THREE.Object3D) {
 }
 
 export function buildAircraft(spec: AircraftSpec, liveryIdx = 0, withLights = false): AircraftVisual {
+  if (JET_BLUEPRINTS[spec.id]) {
+    // detailed fighter airframes: texture size by quality (other aircraft get half), physical paint unless on low
+    const q = settings.quality;
+    const res = (q === 'low' ? 512 : q === 'medium' ? 1024 : 2048) / (withLights ? 1 : 2);
+    return buildJet(spec, liveryIdx, withLights, Math.max(512, res), q !== 'low');
+  }
   const G = spec.geom;
   const lv = spec.liveries[liveryIdx % spec.liveries.length];
   const root = new THREE.Group();

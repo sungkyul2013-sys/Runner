@@ -177,7 +177,8 @@ export class Game implements UIHost {
       ac.fm.gear = 0; ac.controls.gearDown = false;
       ac.assist.engageAP(ac.fm); ac.assist.ap.altT = 420; ac.assist.ap.spdT = ac.spec.vRef * 1.7;
     } else {
-      const p = new THREE.Vector3(AIRPORT.cx + 330, 0, AIRPORT.cz - 300);
+      // apron spot between two flood-light masts (they stand every 260 m along x = cx + 330)
+      const p = new THREE.Vector3(AIRPORT.cx + 300, 0, AIRPORT.cz - 410);
       const gy = Math.min(...ac.spec.gear.map((g) => g.p[1]));
       p.y = AIRPORT.elev - gy;
       ac.reset(p, 270 * DEG, 0, true);
@@ -732,6 +733,7 @@ export class Game implements UIHost {
       if (this.frames.length > 30 * 360) this.frames.shift();
     }
     // visuals
+    p.hidePilot = this.cam.inCockpit;
     if (!fm.crashed) p.animate(dt, this.fx, this.world.sky.night, this.cam.inCockpit);
     this.cam.target = this.lockTarget?.pos ?? null;
     if (this.cam.mode === 'padlock' && !this.cam.target) {

@@ -34,7 +34,14 @@ export class EnemyAir implements Target {
     const spec = getSpec(role === 'bomber' ? 'atlas' : role === 'drone' ? 'vortex' : role === 'traffic' ? 'meridian' : Math.random() < 0.5 ? 'strix' : 'specter');
     this.team = role === 'traffic' ? 'neutral' : 'enemy';
     this.ac = new Aircraft(spec, role === 'fighter' ? 3 % spec.liveries.length : 1, this.team);
-    if (role === 'fighter') this.ac.vis.paint.color.setRGB(0.55, 0.5, 0.5);
+    if (role === 'fighter') {
+      // hostile tint on every livery-painted surface (materials are per airframe)
+      this.ac.vis.paint.color.setRGB(0.55, 0.5, 0.5);
+      this.ac.vis.root.traverse((o) => {
+        const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
+        if (m && !Array.isArray(m) && m.userData?.livery) m.color.setRGB(0.55, 0.5, 0.5);
+      });
+    }
     this.ac.assist.level = 'standard';
     this.ac.reset(pos, hdg, role === 'bomber' ? 110 : role === 'drone' ? 60 : role === 'traffic' ? 120 : 200, false);
     this.ac.controls.gearDown = false;

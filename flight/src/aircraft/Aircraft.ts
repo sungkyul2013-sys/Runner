@@ -68,6 +68,8 @@ export class Aircraft {
   private lostL = false; private lostR = false; private lostTail = false;
   missileMeshes: THREE.Object3D[] = [];
   smokeOn = false; // airshow smoke
+  /** set while the camera is in this aircraft's cockpit (hides the pilot figure) */
+  hidePilot = false;
   smokeColor = new THREE.Color(1, 1, 1);
   team: 'player' | 'enemy' | 'neutral';
 
@@ -125,6 +127,11 @@ export class Aircraft {
     for (const e of v.elevators) e.flap.rotation.x = -fm.de * e.max * (e.sign < 0 ? -1 : 1);
     for (const r of v.rudders) r.flap.rotation.x = fm.dr * r.max;
     for (const b of v.airbrakes) b.flap.rotation.x = -fm.airbrake * b.max * (b.sign < 0 ? -1 : 1);
+    // thrust vectoring follows the pitch command (nozzle trailing edge up for nose up)
+    if (v.tvc) for (const t of v.tvc) t.rotation.x += (-fm.de * 0.3 - t.rotation.x) * Math.min(1, dt * 8);
+    if (v.hook) v.hook.rotation.x = fm.hook * 0.62;
+    if (v.pilot) v.pilot.visible = !this.hidePilot;
+    if (v.formation?.length) (v.formation[0].material as THREE.MeshBasicMaterial).opacity = this.lightsOn ? 0.06 + 0.7 * night : 0;
     // propellers
     for (const p of v.props) {
       p.hub.rotation.z += dt * fm.rpm * 160;
