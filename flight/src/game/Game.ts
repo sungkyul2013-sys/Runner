@@ -70,6 +70,7 @@ export class Game implements UIHost {
   private clock = new THREE.Clock();
   private t = 0;
   private fpsAcc = 0; private fpsN = 0;
+  private perf = { t: 0, sum: 0, n: 0, steps: 0 };
   private outcome: ResultData | null = null;
   private engineFailed = false;
   private lastGear = 1;
@@ -139,6 +140,7 @@ export class Game implements UIHost {
     const dt = Math.min(this.clock.getDelta(), 0.05);
     this.t += dt;
     this.fpsAcc += dt; this.fpsN++;
+    this.autoTier(dt);
     if (this.fpsAcc > 0.5) { this.menus.fpsEl.style.display = settings.showFps ? '' : 'none'; this.menus.fpsEl.textContent = `${Math.round(this.fpsN / this.fpsAcc)} fps · ${this.r.pixelRatio.toFixed(2)}x`; this.fpsAcc = 0; this.fpsN = 0; }
     this.gunSnd -= dt;
     switch (this.state) {
@@ -1037,6 +1039,26 @@ export class Game implements UIHost {
   }
 
   /* ================= settings / AP / misc ================= */
+  /**
+   * Automatic quality: if the detected preset still can't hold ~26 fps once shaders are warm (dynamic resolution
+   * already at its floor), step down one preset — at most twice, and never once the player has picked a preset.
+   */
+  private autoTier(dt: number) {
+    const P = this.perf;
+    if (!settings.qualityAuto || P.steps >= 2 || (this.state !== 'menu' && this.state !== 'flight')) return;
+    P.t += dt;
+    if (P.t > 4) { P.sum += dt; P.n++; }
+    if (P.t < 10) return;
+    const avg = P.sum / Math.max(P.n, 1);
+    if (avg > 1 / 26 && settings.quality !== 'low') {
+      settings.quality = settings.quality === 'ultra' ? 'high' : settings.quality === 'high' ? 'medium' : 'low';
+      this.r.applyQuality(); this.world.applyQuality(this.r.profile);
+      save();
+      P.steps++;
+    } else P.steps = 2;
+    P.t = 0; P.sum = 0; P.n = 0;
+  }
+
   applySettings(graphics: boolean) {
     if (graphics) { this.r.applyQuality(); this.world.applyQuality(this.r.profile); }
     this.input.build();

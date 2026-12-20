@@ -40,6 +40,9 @@ export class Sky {
   weather: WeatherState = { ...WEATHER_PRESETS.clear.w };
   night = 0; // 0 day .. 1 full night
   horizonColor = new THREE.Color();
+  private cNight = new THREE.Color();
+  private cSun = new THREE.Color();
+  private cSunLow = new THREE.Color(1, 0.55, 0.28);
   lightning = 0;
   /** extra uniform extinction while inside a cloud (whiteout), set by the game each frame */
   cloudFog = 0;
@@ -141,7 +144,7 @@ export class Sky {
     P.mie = lerp(0.0035, 0.02, ov) + w.fog * 0.006;
     P.mieG = 0.8;
     const scale = 0.25;
-    const nightSky = new THREE.Color(0.0022, 0.0038, 0.0085).multiplyScalar(this.night * (1 - ov * 0.5));
+    const nightSky = this.cNight.setRGB(0.0022, 0.0038, 0.0085).multiplyScalar(this.night * (1 - ov * 0.5));
     const setSky = (m: THREE.ShaderMaterial) => {
       const uu = m.uniforms;
       uu.turbidity.value = P.turbidity;
@@ -161,7 +164,7 @@ export class Sky {
 
     // Sun light: colour shifts to orange near horizon, dims with overcast
     const low = smoothstep(0.35, 0.0, el);
-    const sunCol = new THREE.Color(1, 0.96, 0.9).lerp(new THREE.Color(1, 0.55, 0.28), low);
+    const sunCol = this.cSun.setRGB(1, 0.96, 0.9).lerp(this.cSunLow, low);
     const sunI = day * (5.4 - low * 2.6) * (1 - ov * 0.8);
     this.sun.color.copy(sunCol);
     this.sun.intensity = sunI + this.lightning * 6;

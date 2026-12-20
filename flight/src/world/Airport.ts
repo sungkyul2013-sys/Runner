@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeStatic } from './merge';
 import { ATMO_UNIFORMS, ATMO_GLSL } from './Atmosphere';
 import { RUNWAYS, RunwayDef, CARRIER, terrainHeight } from './WorldDef';
 import { mulberry32 } from '../core/math';
@@ -189,6 +190,8 @@ export class Airport {
     this.meatball = this.buildCarrier();
     this.lights.finish();
     this.group.add(this.lights.points);
+    // hundreds of small static parts → a few merged meshes per airfield (animated pieces stay separate)
+    mergeStatic(this.group, (o) => o === this.windsock || o === this.meatball || o.name === 'radar' || o === this.lights.points);
   }
 
   private buildRunway(rw: RunwayDef, asphaltMat: THREE.Material, markMat: THREE.Material) {

@@ -20,6 +20,14 @@ function conifer() {
   for (let i = 0; i < 3; i++) parts.push(colorize(new THREE.ConeGeometry(2.6 - i * 0.6, 4.2, 7).translate(0, 3.2 + i * 2.4, 0), new THREE.Color(0.04, 0.08 + i * 0.006, 0.036)));
   return mergeGeometries(parts.map((p) => (p.index ? p.toNonIndexed() : p)))!;
 }
+/** distant LODs: one open cone / a coarse ball, no trunk (5–6× fewer triangles) */
+function coniferLo() {
+  return colorize(new THREE.ConeGeometry(2.5, 9.6, 6, 1, true).translate(0, 5.5, 0), new THREE.Color(0.04, 0.085, 0.036)).toNonIndexed();
+}
+function broadleafLo() {
+  const g = new THREE.IcosahedronGeometry(3, 0).scale(1, 0.85, 1).translate(0, 5.1, 0);
+  return colorize(g, new THREE.Color(0.06, 0.105, 0.035));
+}
 function broadleaf() {
   const crown = new THREE.IcosahedronGeometry(3, 1);
   const p = crown.getAttribute('position');
@@ -39,7 +47,11 @@ export class Scenery {
   readonly obstacles: Obstacle[] = [];
   readonly lights = new LightField();
   private trees: THREE.InstancedMesh[];
+  private treesFar: THREE.InstancedMesh[];
+  /** shadow-only copies limited to the trees near the generation centre (the full forest never enters the shadow map) */
+  private treeShadows: THREE.InstancedMesh[];
   private treeCenter = new THREE.Vector2(1e9, 1e9);
+  private tmp2 = new THREE.Vector2();
   private gen: Generator<void, void, unknown> | null = null;
   private rotors: THREE.Object3D[] = [];
   private balloons: { o: THREE.Object3D; base: THREE.Vector3; ph: number }[] = [];
@@ -52,9 +64,22 @@ export class Scenery {
   constructor(maxTrees: number) {
     this.maxTrees = maxTrees;
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0 });
+    const shadowOnly = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
+    this.treeShadows = [];
     this.trees = [conifer(), broadleaf()].map((g) => {
       const m = new THREE.InstancedMesh(g, mat, Math.ceil(maxTrees / 2));
-      m.count = 0; m.castShadow = true; m.receiveShadow = true; m.frustumCulled = false;
+      m.count = 0; m.castShadow = false; m.receiveShadow = true; m.frustumCulled = false;
+      this.group.add(m);
+      const sh = new THREE.InstancedMesh(g, shadowOnly, 1);
+      sh.instanceMatrix = m.instanceMatrix; // same instances, nearest first
+      sh.count = 0; sh.castShadow = true; sh.frustumCulled = false;
+      this.group.add(sh);
+      this.treeShadows.push(sh);
+      return m;
+    });
+    this.treesFar = [coniferLo(), broadleafLo()].map((g) => {
+      const m = new THREE.InstancedMesh(g, mat, Math.ceil(maxTrees / 2));
+      m.count = 0; m.receiveShadow = true; m.frustumCulled = false;
       this.group.add(m);
       return m;
     });
@@ -100,10 +125,20 @@ export class Scenery {
       if (performance.now() - t0 > 3) { yield; t0 = performance.now(); }
     }
     this.trees.forEach((tm, k) => {
-      // nearest first when the budget is exceeded (dense forest), so the cut-off is a ring, not a half-disc
-      const list = cand[k].length > per ? cand[k].sort((a, b) => a.d - b.d).slice(0, per) : cand[k];
-      tm.count = list.length;
-      list.forEach((t, n) => { tm.setMatrixAt(n, t.m); tm.setColorAt(n, t.c); });
+      // nearest first: the budget cut-off is a ring, not a half-disc, and the shadow casters are a prefix
+      const list = cand[k].sort((a, b) => a.d - b.d).slice(0, per);
+      // full trees within ~1.1 km of the generation centre (≥500 m from the viewer before the next refresh), LODs beyond
+      let nearN = 0, shadowN = 0;
+      while (nearN < list.length && list[nearN].d < 1100 * 1100) nearN++;
+      while (shadowN < nearN && list[shadowN].d < 720 * 720) shadowN++;
+      const far = this.treesFar[k];
+      tm.count = nearN;
+      far.count = list.length - nearN;
+      this.treeShadows[k].count = shadowN;
+      for (let n = nearN; n < list.length; n++) { far.setMatrixAt(n - nearN, list[n].m); far.setColorAt(n - nearN, list[n].c); }
+      far.instanceMatrix.needsUpdate = true;
+      if (far.instanceColor) far.instanceColor.needsUpdate = true;
+      for (let n = 0; n < nearN; n++) { tm.setMatrixAt(n, list[n].m); tm.setColorAt(n, list[n].c); }
       tm.instanceMatrix.needsUpdate = true;
       if (tm.instanceColor) tm.instanceColor.needsUpdate = true;
     });
@@ -235,13 +270,17 @@ export class Scenery {
   update(dt: number, focus: THREE.Vector3, night: number, density: number) {
     this.t += dt;
     if (density > 0) {
-      if (!this.gen && this.treeCenter.distanceTo(new THREE.Vector2(focus.x, focus.z)) > this.radius * 0.3) {
+      if (!this.gen && this.treeCenter.distanceTo(this.tmp2.set(focus.x, focus.z)) > this.radius * 0.3) {
         this.treeCenter.set(focus.x, focus.z);
         this.gen = this.treeGen(focus.x, focus.z);
       }
       if (this.gen) { if (this.gen.next().done) this.gen = null; }
     }
     this.trees.forEach((t) => (t.visible = density > 0));
+    this.treesFar.forEach((t) => (t.visible = density > 0));
+    // tree shadows only matter near the ground (the shadow camera follows the aircraft)
+    const low = density > 0 && focus.y - terrainHeight(focus.x, focus.z) < 450;
+    this.treeShadows.forEach((t) => (t.visible = low));
     for (const r of this.rotors) r.rotation.z += dt * 1.4;
     for (const b of this.balloons) {
       b.o.position.set(b.base.x + Math.sin(this.t * 0.02 + b.ph) * 300, b.base.y + Math.sin(this.t * 0.15 + b.ph) * 10, b.base.z + Math.cos(this.t * 0.017 + b.ph) * 260);

@@ -234,7 +234,7 @@ export class Menus {
       const cyc = <T,>(arr: T[], v: T) => arr[(arr.indexOf(v) + 1) % arr.length];
       if (q === 'assist') settings.assist = cyc(['beginner', 'standard', 'realistic'] as const, settings.assist) as typeof settings.assist;
       if (q === 'control') settings.controlMode = cyc(['split', 'stick', 'tilt'] as const, settings.controlMode) as typeof settings.controlMode;
-      if (q === 'quality') settings.quality = cyc(['low', 'medium', 'high', 'ultra'] as const, settings.quality) as typeof settings.quality;
+      if (q === 'quality') { settings.quality = cyc(['low', 'medium', 'high', 'ultra'] as const, settings.quality) as typeof settings.quality; settings.qualityAuto = false; }
       if (q === 'sound') settings.volume = settings.volume > 0 ? 0 : 0.8;
       save();
       this.host.applySettings(q === 'quality');
@@ -437,7 +437,7 @@ export class Menus {
         <div class="row"><div class="l">단위</div>${seg('units', [['aviation', 'KT / FT'], ['metric', 'KM/H / M']])}</div>
         <div class="row"><div class="l">HUD 색상</div>${seg('hudColor', [['green', 'GREEN'], ['cyan', 'CYAN'], ['amber', 'AMBER']])}</div></div>`,
       graphics: `<div class="sect">
-        <div class="row"><div class="l">품질 프리셋<small>${IS_MOBILE ? '모바일 감지 — 중간 권장' : '데스크톱'}</small></div>${seg('quality', [['low', 'LOW'], ['medium', 'MED'], ['high', 'HIGH'], ['ultra', 'ULTRA']])}</div>
+        <div class="row"><div class="l">품질 프리셋<small>${s.qualityAuto ? (IS_MOBILE ? '자동 — 이 기기에 맞춰 선택됨' : '자동 — GPU에 맞춰 선택됨') : '직접 선택됨'}</small></div>${seg('quality', [['low', 'LOW'], ['medium', 'MED'], ['high', 'HIGH'], ['ultra', 'ULTRA']])}</div>
         <div class="row"><div class="l">해상도 배율</div>${rng('resScale', 0.5, 1.25, 0.05)}</div>
         <div class="row"><div class="l">그림자</div>${tog('shadows')}</div>
         <div class="row"><div class="l">블룸</div>${tog('bloom')}</div>
@@ -468,6 +468,7 @@ export class Menus {
     el.querySelectorAll<HTMLElement>('.opts[data-s] button').forEach((b) => b.addEventListener('click', () => {
       const k = (b.parentElement as HTMLElement).dataset.s as keyof Settings;
       (s as unknown as Record<string, unknown>)[k] = b.dataset.v;
+      if (k === 'quality') s.qualityAuto = false;
       b.parentElement!.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b));
       if (k === 'controlMode' && b.dataset.v === 'tilt') this.host.requestTilt();
       this.host.ui(); apply(k);

@@ -223,7 +223,7 @@ export class Clouds {
   private sinceSort = 0;
 
   constructor(clusterCount: number) {
-    const lowQ = clusterCount <= 80;
+    const lowQ = clusterCount <= 120; // low and medium presets skip the per-pixel crease tracing
     const rnd = mulberry32(1234);
     const off: number[] = [], data: number[] = [], rel: number[] = [], nrm: number[] = [];
     for (let c = 0; c < clusterCount; c++) {
