@@ -55,6 +55,10 @@ export class Assist {
   pitchHold = false; private holdVs = 0;
   setPitchHold(on: boolean, fm: FlightModel) { this.pitchHold = on; this.holdVs = fm.vs; }
   level: AssistLevel = 'beginner';
+  /** Attitude-command roll (wings level when the stick is centred) and a ±30° pitch limit. Ignored by 'realistic';
+   *  null follows the level (on for beginner), which keeps AI pilots and tests on their old behaviour. */
+  autoLevel: boolean | null = null;
+  get autoLevelOn() { return this.level !== 'realistic' && (this.autoLevel ?? this.level === 'beginner'); }
   autoRudder = true;
   groundAssist = true;
 
@@ -139,7 +143,7 @@ export class Assist {
         protect = 'LEVEL';
       } else if (this.pitchHold && Math.abs(stick.pitch) < 0.12) {
         nCmd = 1 / Math.max(Math.cos(at.roll), 0.5) + clamp((this.holdVs - fm.vs) * 0.06, -0.5, 0.6);
-        if (Math.abs(stick.roll) < 0.05 && this.level === 'beginner') phiCmd = null;
+        if (Math.abs(stick.roll) < 0.05 && this.autoLevelOn) phiCmd = null;
       } else if (this.pitchHold) this.holdVs = fm.vs;
     }
     // ---------- GCAS (beginner/standard) ----------
@@ -161,6 +165,7 @@ export class Assist {
     let de: number, da: number, dr: number;
     const gMax = s.gMax, gMin = s.gMin;
     const lvl = this.level;
+    const autoLvl = this.autoLevelOn;
     if (lvl === 'realistic' && nCmd === null && phiCmd === null) {
       // auto-trim: when the stick is neutral, trim towards the elevator that holds the current AoA
       const want = -(s.Cm0 + s.Cma * Math.sin(clamp(fm.alpha, -0.3, 0.3)) - s.Cmq * 0) / s.Cmde;
@@ -181,9 +186,11 @@ export class Assist {
       const landingCfg = fm.gear > 0.9 && fm.agl < 60 && fm.vs < -0.5 && fm.thr < 0.6;
       const aMax = s.alphaStall * (landingCfg ? 0.97 : lvl === 'beginner' ? 0.82 : 0.95);
       if (fm.alpha > aMax * 0.85) { n = Math.min(n, fm.gLoad - (fm.alpha - aMax * 0.85) * 25); protect = protect || 'AOA LIMIT'; }
-      if (lvl === 'beginner') {
+      if (autoLvl) {
         if (at.pitch > 30 * DEG && n > 1) n = Math.min(n, 1 + (35 * DEG - at.pitch) * 5);
         if (at.pitch < -30 * DEG && n < 1) n = Math.max(n, 1 - (at.pitch + 35 * DEG) * 5);
+      }
+      if (lvl === 'beginner') {
         const clMax = s.CL0 + s.CLa * s.alphaStall;
         const vsEff = s.vStall * Math.sqrt(clMax / (clMax + s.flapCL * fm.flaps));
         const landingFlare = fm.gear > 0.9 && fm.vs < -0.3 && fm.thr < 0.6 && fm.agl < 250;
@@ -199,7 +206,7 @@ export class Assist {
 
       // ---- roll ----
       const pMax = s.id === 'vortex' ? 6 : s.engine.type === 'jet' && s.mass < 25000 ? 4.4 : s.mass > 25000 ? 0.45 : 1.3;
-      if (phiCmd !== null || lvl === 'beginner') {
+      if (phiCmd !== null || autoLvl) {
         const maxBank = s.mass > 25000 ? 33 * DEG : 67 * DEG;
         const target = phiCmd ?? stick.roll * maxBank;
         const err = wrapAngle(target - at.roll);

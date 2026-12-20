@@ -1,7 +1,7 @@
 import { settings } from './Save';
 import { clamp } from './math';
 
-export type InputEvent = 'flapsCycle' | 'level' | 'pitchhold' | 'restart' | 'bomb' | 'cockpit' | 'gear' | 'flapsUp' | 'flapsDown' | 'missile' | 'flare' | 'camera' | 'cameraPrev' | 'pause' | 'ap' | 'app' | 'hook' | 'airbrake' | 'lights' | 'hud' | 'smoke' | 'catapult' | 'lookReset' | 'photo' | 'target' | 'engine';
+export type InputEvent = 'flapsCycle' | 'autoLevel' | 'level' | 'pitchhold' | 'restart' | 'bomb' | 'cockpit' | 'gear' | 'flapsUp' | 'flapsDown' | 'missile' | 'flare' | 'camera' | 'cameraPrev' | 'pause' | 'ap' | 'app' | 'hook' | 'airbrake' | 'lights' | 'hud' | 'smoke' | 'catapult' | 'lookReset' | 'photo' | 'target' | 'engine';
 
 export interface InputState {
   pitch: number; roll: number; yaw: number; throttle: number; steer: number;
@@ -14,6 +14,8 @@ export interface ControlStatus {
   weapons: boolean; gun: number; missiles: number; flares: number; bombs: number; lock: number; locked: boolean;
   retract: boolean; gearDown: boolean; onGround: boolean; lowSlow: boolean; hook: boolean; hookDown: boolean; catapult: boolean;
   flaps: string; hasFlaps: boolean; airbrake: boolean; hasAirbrake: boolean; ap: boolean; app?: boolean; pitchHold?: boolean; gearPos?: number;
+  /** auto-level state; undefined hides the switch (realistic assist) */
+  autoLevel?: boolean;
 }
 
 const KEY_AXES: Record<string, [keyof InputState, number]> = {
@@ -23,7 +25,7 @@ const KEY_AXES: Record<string, [keyof InputState, number]> = {
 };
 const KEY_EVENTS: Record<string, InputEvent> = {
   KeyG: 'gear', KeyF: 'flapsDown', KeyV: 'flapsUp', KeyR: 'missile', KeyX: 'flare', KeyC: 'camera', Escape: 'pause', KeyP: 'pause',
-  KeyT: 'ap', KeyY: 'app', KeyH: 'hook', KeyZ: 'airbrake', KeyL: 'lights', KeyU: 'hud', KeyK: 'smoke', KeyJ: 'catapult', KeyO: 'photo', Tab: 'target', KeyI: 'engine', KeyM: 'bomb', Digit2: 'cockpit',
+  KeyT: 'ap', KeyY: 'app', KeyH: 'hook', KeyZ: 'airbrake', KeyL: 'lights', KeyU: 'hud', KeyK: 'smoke', KeyJ: 'catapult', KeyO: 'photo', Tab: 'target', KeyI: 'engine', KeyM: 'bomb', Digit2: 'cockpit', Digit3: 'autoLevel',
 };
 
 const SVG = (d: string) => `<svg viewBox="0 0 24 24">${d}</svg>`;
@@ -212,6 +214,7 @@ export class Input {
     tg('brk', 'BRAKE', undefined, (on) => (this.touchBrake = on));
     tg('hook', 'HOOK', 'hook');
     tg('cat', 'CATAPULT', 'catapult');
+    tg('alv', 'AUTO LVL', 'autoLevel');
 
     // ---- system corner + drawer ----
     const sys = this.div('sys');
@@ -355,7 +358,7 @@ export class Input {
   setWeapons(on: boolean) { this.hasWeapons = on; this.lastStatus = ''; }
   /** Contextual visibility + live readouts (cheap: only touches the DOM when something changed). */
   setStatus(s: ControlStatus) {
-    const key = JSON.stringify([s.bombs, s.weapons, s.gun, s.missiles, s.flares, Math.round(s.lock * 10), s.locked, s.retract, s.gearDown, Math.round((s.gearPos ?? 0) * 20), s.onGround, s.lowSlow, s.hook, s.hookDown, s.catapult, s.flaps, s.hasFlaps, s.airbrake, s.hasAirbrake, s.ap, s.app, s.pitchHold]);
+    const key = JSON.stringify([s.bombs, s.weapons, s.gun, s.missiles, s.flares, Math.round(s.lock * 10), s.locked, s.retract, s.gearDown, Math.round((s.gearPos ?? 0) * 20), s.onGround, s.lowSlow, s.hook, s.hookDown, s.catapult, s.flaps, s.hasFlaps, s.airbrake, s.hasAirbrake, s.ap, s.app, s.pitchHold, s.autoLevel]);
     if (key === this.lastStatus) return;
     this.lastStatus = key;
     const vis = (k: string, v: boolean) => this.ctxEls[k]?.classList.toggle('hid', !v);
@@ -370,6 +373,7 @@ export class Input {
     vis('brk', s.onGround);
     vis('hook', s.hook);
     vis('cat', s.catapult);
+    vis('alv', s.autoLevel !== undefined);
     const gp = s.gearPos ?? (s.gearDown ? 1 : 0);
     const moving = gp > 0.01 && gp < 0.99;
     put('gear', moving ? 'TRANSIT' : gp >= 0.99 ? 'DOWN' : 'UP', moving ? 'mv' : gp >= 0.99 ? 'on' : s.lowSlow && !s.onGround ? 'warn' : '');
@@ -378,6 +382,7 @@ export class Input {
     put('brk', 'HOLD', '');
     put('hook', s.hookDown ? 'DOWN' : 'UP', s.hookDown ? 'on' : '');
     put('cat', 'LAUNCH', 'mv');
+    put('alv', s.autoLevel ? 'ON' : 'OFF', s.autoLevel ? 'on' : '');
     this.ctxEls.apbtn?.classList.toggle('on', s.ap);
     const shw = (el: HTMLElement | undefined, v: boolean) => { if (el) el.style.display = v ? '' : 'none'; };
     shw(this.wpnEls.gun, s.weapons); shw(this.wpnEls.msl, s.weapons); shw(this.wpnEls.flr, s.flares > 0); shw(this.wpnEls.bomb, s.bombs > 0);

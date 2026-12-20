@@ -344,6 +344,7 @@ export class Game implements UIHost {
     const p = this.player!;
     this.input.setWeapons(p.spec.gun > 0);
     p.assist.level = settings.assist;
+    p.assist.autoLevel = settings.autoLevel;
     p.assist.autoRudder = settings.autoRudder;
     p.assist.groundAssist = settings.groundAssist;
     this.cam.setMode(this.cam.mode === 'cinematic' ? 'chase' : this.cam.mode);
@@ -637,6 +638,11 @@ export class Game implements UIHost {
           break;
         case 'flare': if (p.flares > 0) { p.flares--; this.weapons.dropFlares(p.fm.pos, p.fm.vel); } break;
         case 'missile': this.fireMissile(); break;
+        case 'autoLevel':
+          if (p.assist.level === 'realistic') { this.menus.notice('현실 모드에서는 자동 수평을 쓸 수 없습니다'); break; }
+          settings.autoLevel = !p.assist.autoLevelOn; p.assist.autoLevel = settings.autoLevel; save();
+          this.menus.notice(settings.autoLevel ? '자동 수평 ON — 스틱을 놓으면 날개가 수평으로' : '자동 수평 OFF — 놓은 자세를 유지');
+          break;
         case 'level': p.assist.levelT = 3; p.assist.disengage(); this.menus.notice('수평 보정'); break;
         case 'pitchhold': p.assist.setPitchHold(!p.assist.pitchHold, p.fm); this.menus.notice(p.assist.pitchHold ? '상하 고정 ON' : '상하 고정 OFF'); break;
         case 'restart': this.restart(); return;
@@ -778,6 +784,7 @@ export class Game implements UIHost {
       hook: s.hook, hookDown: p.controls.hook, catapult: this.env.catapult && fm.onGround && !fm.catapulting,
       flaps: p.controls.flaps > 0.01 ? `${Math.round(p.controls.flaps * 100)}%` : 'UP', hasFlaps: s.flapNotches.length > 1,
       airbrake: p.controls.airbrake, hasAirbrake: s.brakeCD > 0, ap: p.assist.ap.on, app: p.assist.ap.app, pitchHold: p.assist.pitchHold,
+      autoLevel: p.assist.level === 'realistic' ? undefined : p.assist.autoLevelOn,
     });
   }
 
@@ -1064,7 +1071,7 @@ export class Game implements UIHost {
     this.input.build();
     this.input.setWeapons(!!this.player && (this.player.spec.gun > 0 || this.player.spec.flares > 0));
     this.audio.setVolume();
-    if (this.player) { this.player.assist.level = settings.assist; this.player.assist.autoRudder = settings.autoRudder; this.player.assist.groundAssist = settings.groundAssist; }
+    if (this.player) { this.player.assist.level = settings.assist; this.player.assist.autoLevel = settings.autoLevel; this.player.assist.autoRudder = settings.autoRudder; this.player.assist.groundAssist = settings.groundAssist; }
   }
   ap() { return this.player?.assist.ap ?? null; }
   apCmd(cmd: string, d = 0) {

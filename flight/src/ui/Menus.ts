@@ -1,7 +1,7 @@
 import { CSS } from './styles';
 import { AIRCRAFT, getSpec, AircraftSpec } from '../aircraft/specs';
 import { MISSIONS, MissionDef } from '../game/Missions';
-import { settings, progress, save, resetProgress, Settings, IS_MOBILE } from '../core/Save';
+import { settings, progress, save, resetProgress, Settings, IS_MOBILE, autoLevelDefault } from '../core/Save';
 import { WEATHER_PRESETS } from '../world/Sky';
 import type { LandingReport } from '../game/LandingEval';
 import { MS_TO_KT } from '../core/math';
@@ -232,7 +232,7 @@ export class Menus {
     this.on(el, '[data-q]', (b) => {
       const q = b.dataset.q!;
       const cyc = <T,>(arr: T[], v: T) => arr[(arr.indexOf(v) + 1) % arr.length];
-      if (q === 'assist') settings.assist = cyc(['beginner', 'standard', 'realistic'] as const, settings.assist) as typeof settings.assist;
+      if (q === 'assist') { settings.assist = cyc(['beginner', 'standard', 'realistic'] as const, settings.assist) as typeof settings.assist; settings.autoLevel = autoLevelDefault(settings.assist); }
       if (q === 'control') settings.controlMode = cyc(['split', 'stick', 'tilt'] as const, settings.controlMode) as typeof settings.controlMode;
       if (q === 'quality') { settings.quality = cyc(['low', 'medium', 'high', 'ultra'] as const, settings.quality) as typeof settings.quality; settings.qualityAuto = false; }
       if (q === 'sound') settings.volume = settings.volume > 0 ? 0 : 0.8;
@@ -430,7 +430,8 @@ export class Menus {
         <div class="row"><div class="l">감도</div>${rng('sensitivity', 0.5, 1.5, 0.05)}</div>
         <div class="row"><div class="l">햅틱 진동</div>${tog('vibration')}</div></div>`,
       assist: `<div class="sect">
-        <div class="row"><div class="l">비행 보조<small>초보: 자세 자동 복원·실속/지면 충돌 방지 · 표준: 플라이-바이-와이어 · 현실: 직접 조종 + 자동 트림</small></div>${seg('assist', [['beginner', '초보자'], ['standard', '표준'], ['realistic', '현실']])}</div>
+        <div class="row"><div class="l">비행 보조<small>초보: 실속/지면 충돌 방지 + 자동 수평 · 표준: 플라이-바이-와이어(놓은 자세 유지) · 현실: 직접 조종 + 자동 트림</small></div>${seg('assist', [['beginner', '초보자'], ['standard', '표준'], ['realistic', '현실']])}</div>
+        <div class="row"><div class="l">자동 수평<small>스틱을 놓으면 날개가 수평으로 돌아오고 피치 ±30° 제한 · 끄면 놓은 자세를 그대로 유지 · 현실 모드 제외</small></div>${tog('autoLevel')}</div>
         <div class="row"><div class="l">자동 러더<small>협조 선회</small></div>${tog('autoRudder')}</div>
         <div class="row"><div class="l">지상 주행 보조<small>중심선 유지 · 이륙 회전 보조</small></div>${tog('groundAssist')}</div>
         <div class="row"><div class="l">착륙 가이드<small>글라이드 경로 박스</small></div>${tog('landingAssist')}</div>
@@ -470,6 +471,7 @@ export class Menus {
       (s as unknown as Record<string, unknown>)[k] = b.dataset.v;
       if (k === 'quality') s.qualityAuto = false;
       b.parentElement!.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b));
+      if (k === 'assist') { s.autoLevel = autoLevelDefault(s.assist); el.querySelector('[data-tog="autoLevel"]')?.classList.toggle('on', s.autoLevel); }
       if (k === 'controlMode' && b.dataset.v === 'tilt') this.host.requestTilt();
       this.host.ui(); apply(k);
     }));
@@ -492,7 +494,7 @@ export class Menus {
       <div class="r st">
         ${objective ? `<div class="hdr2">Objective</div><div class="obj" style="margin-bottom:18px"><span class="n">01</span><span>${objective}</span></div>` : ''}
         <div class="hdr2">Keyboard</div>
-        <div class="keys">${[['W/S', '피치'], ['A/D', '롤'], ['Q/E', '러더'], ['⇧/Ctrl', '스로틀'], ['N', '애프터버너'], ['G', '기어'], ['F/V', '플랩'], ['B', '브레이크'], ['Z', '에어브레이크'], ['H', '테일훅'], ['J', '캐터펄트'], ['Space', '기관포'], ['R', '미사일'], ['X', '플레어'], ['Tab', '목표 전환'], ['C', '시점'], ['T', '오토파일럿'], ['Y', '자동 착륙'], ['L', '조명'], ['K', '스모크'], ['U', 'HUD'], ['O', '포토'], ['I', '엔진 시동']].map(([k, v]) => `<div><b>${k}</b>${v}</div>`).join('')}</div>
+        <div class="keys">${[['W/S', '피치'], ['A/D', '롤'], ['Q/E', '러더'], ['⇧/Ctrl', '스로틀'], ['N', '애프터버너'], ['G', '기어'], ['F/V', '플랩'], ['B', '브레이크'], ['Z', '에어브레이크'], ['H', '테일훅'], ['J', '캐터펄트'], ['Space', '기관포'], ['R', '미사일'], ['X', '플레어'], ['Tab', '목표 전환'], ['C', '시점'], ['3', '자동 수평'], ['T', '오토파일럿'], ['Y', '자동 착륙'], ['L', '조명'], ['K', '스모크'], ['U', 'HUD'], ['O', '포토'], ['I', '엔진 시동']].map(([k, v]) => `<div><b>${k}</b>${v}</div>`).join('')}</div>
         <div class="hdr2" style="margin-top:22px">Gamepad</div>
         <div class="keys">${[['LS', '피치/롤'], ['RS', '러더'], ['RT/LT', '스로틀'], ['A', '기관포'], ['B', '미사일'], ['LB', '플레어'], ['RB', '기어'], ['Y', '시점']].map(([k, v]) => `<div><b>${k}</b>${v}</div>`).join('')}</div>
       </div></div>`);

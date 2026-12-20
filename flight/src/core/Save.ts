@@ -19,6 +19,8 @@ export interface Settings {
   invertPitch: boolean;
   sensitivity: number; // 0.5..1.5
   assist: AssistLevel;
+  /** wings return level when the stick is centred (+ pitch ±30° limit); not used by the 'realistic' level */
+  autoLevel: boolean;
   autoRudder: boolean;
   groundAssist: boolean;
   landingAssist: boolean;
@@ -91,6 +93,7 @@ export const DEFAULT_SETTINGS: Settings = {
   invertPitch: false,
   sensitivity: 1,
   assist: 'beginner',
+  autoLevel: true,
   autoRudder: true,
   groundAssist: true,
   landingAssist: true,
@@ -108,13 +111,18 @@ const DEFAULT_PROGRESS: Progress = {
 };
 
 const KEY = 'skyace.v1';
+/** Auto-level comes on with the beginner level and off with the others (the player can flip it either way). */
+export const autoLevelDefault = (a: AssistLevel) => a === 'beginner';
 
 function load(): { settings: Settings; progress: Progress } {
   try {
     const raw = localStorage.getItem(KEY);
     if (raw) {
       const d = JSON.parse(raw);
-      return { settings: { ...DEFAULT_SETTINGS, ...(d.settings || {}) }, progress: { ...DEFAULT_PROGRESS, ...(d.progress || {}) } };
+      const st = { ...DEFAULT_SETTINGS, ...(d.settings || {}) } as Settings;
+      // saves from before the auto-level switch: it used to come with the beginner level only
+      if (typeof d.settings?.autoLevel !== 'boolean') st.autoLevel = autoLevelDefault(st.assist);
+      return { settings: st, progress: { ...DEFAULT_PROGRESS, ...(d.progress || {}) } };
     }
   } catch { /* storage blocked */ }
   return { settings: { ...DEFAULT_SETTINGS }, progress: structuredClone(DEFAULT_PROGRESS) };
