@@ -291,6 +291,12 @@ export class Game implements UIHost {
     }
     this.input.setThrottle(ac.controls.throttle);
     this.prevPos.copy(ac.fm.pos);
+    // Refine the terrain around the spawn point now, so the first seconds don't show coarse LOD "walls".
+    const t0 = performance.now();
+    for (let i = 0; i < 80 && performance.now() - t0 < 1300; i++) {
+      this.world.terrain.update([p], p.y, 50);
+      if (!this.world.terrain.pending) break;
+    }
   }
 
   private applyWorld(hour: number, weather: string, wind?: [number, number], turb?: number) {

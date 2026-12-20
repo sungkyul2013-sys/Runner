@@ -149,6 +149,7 @@ export class Aircraft {
       g.piston.position.y = -(g.root.position.y - (g.def.p[1] + g.def.wheelR)) + gs.compression;
       g.wheel.rotation.x = -gs.wheelAngle;
       if (g.def.steer) g.piston.rotation.y = -gs.steer;
+      g.anim?.(gs.compression, fm.gear);
     });
     // nav lights + strobes
     const navCol = v.nav.geometry.getAttribute('color') as THREE.BufferAttribute;
