@@ -47,8 +47,17 @@ export default async function(ctx){
       float fog=1.-exp(-pow(dist*.045,2.0));vec3 fc=uGlow*(.022+.34*pow(max(dot(-v,normalize(uL-cameraPosition)),0.),7.));return mix(c,fc,fog);}`;
   const U={uL:{value:new THREE.Vector3()},uE:{value:new THREE.Vector3()},uEI:{value:1},uTime:{value:0},uGlow:{value:new THREE.Color(1.15,.33,.09)}};
   const atoms=sphereMesh(list,lit,U);const sc=new THREE.Scene();sc.add(atoms);
-  const bg=new RayPass(`uniform vec3 uL;uniform vec3 uGlow;void main(){vec3 ro,rd;camRay(gl_FragCoord.xy,ro,rd);vec3 l=normalize(uL-ro);float m=max(dot(rd,l),0.);
-     float f=fbm3(rd*4.+vec3(0,0,uTime*.12),5);vec3 c=uGlow*(.022*(.3+1.4*f)+.34*pow(m,7.)*(.35+1.3*f)+1.1*pow(m,70.));gl_FragDepth=1.;O=vec4(c,1);}`,{uL:U.uL,uGlow:U.uGlow});
+  // the crowded nucleus: chromatin fibres (intersections of two warped gyroids) coiling away into the glow
+  const bg=new RayPass(/*glsl*/`uniform vec3 uL;uniform vec3 uGlow;
+     float gy(vec3 p){return dot(sin(p),cos(p.yzx));}
+     float fib(vec3 p){p+=1.1*sin(p.yzx*.23+vec3(0,1.,2.)+uTime*.05);vec3 q=p*.40;float a=gy(q),b=gy(q*1.13+vec3(2.1,4.2,1.3));float d=length(vec2(a,b*.9))/(.40*1.55);return d-.40-.10*sin(p.x*2.6+a*9.)*sin(p.y*2.6+b*9.)*sin(p.z*2.6);}
+     void main(){vec3 ro,rd;lensRay(gl_FragCoord.xy,ro,rd);vec3 l=normalize(uL-ro);float m=max(dot(rd,l),0.);
+     float f=fbm3(rd*4.+vec3(0,0,uTime*.12),5);vec3 c=uGlow*(.022*(.3+1.4*f)+.34*pow(m,7.)*(.35+1.3*f)+1.1*pow(m,70.));
+     float t=15.+dither()*.8;bool h=false;for(int i=0;i<46;i++){float d=fib(ro+rd*t);if(d<.03){h=true;break;}t+=max(d*.62,.10);if(t>58.)break;}
+     if(h){vec3 p=ro+rd*t;vec2 e=vec2(.06,0);vec3 n=normalize(vec3(fib(p+e.xyy)-fib(p-e.xyy),fib(p+e.yxy)-fib(p-e.yxy),fib(p+e.yyx)-fib(p-e.yyx)));n=normalize(n+(vec3(vn3(p*2.3),vn3(p*2.3+7.),vn3(p*2.3+15.))-.5)*.9);vec3 L=normalize(uL-p);
+       float nl=max(dot(n,L),0.),rim=pow(1.-max(dot(n,-rd),0.),3.);vec3 al=mix(vec3(.62,.24,.14),vec3(.34,.30,.36),smoothstep(.35,.65,vn3(p*.13)));vec3 k=al*(vec3(1.,.60,.34)*1.5*nl+vec3(.05,.075,.11))+vec3(1.,.42,.16)*rim*(.10+1.1*pow(max(dot(rd,L),0.),3.));
+       float fog=1.-exp(-pow(t*.036,1.7));vec3 g=vec3(dot(k,vec3(.33)));k=mix(g,k,.72)*vec3(1.,.86,.78)*.50;c=mix(c,mix(k,c*1.06,fog),smoothstep(15.,20.,t));}
+     gl_FragDepth=1.;O=vec4(c,1);}`,{uL:U.uL,uGlow:U.uGlow});
   const dust=bokehPoints(700),ds=new THREE.Scene();ds.add(dust);const D=[...Array(700)].map(()=>({s:R()*54,a:R()*6.28,d:.5+R()*6,r:.012+R()*.03,g:R(),w:R()*6}));
   const cam=new THREE.PerspectiveCamera(36,ctx.asp,.03,120);
   return {spp:60,shutter:.40,
@@ -61,7 +70,7 @@ export default async function(ctx){
       const e=at(s+key([[-.5,14],[.7,8.5],[2.0,6.5],[2.9,5]],t),0,0);U.uE.value.set(...e);U.uEI.value=(2.6+.5*fbm1(t*9,4))*sstep(-.3,.6,t);U.uTime.value=t;
       const L=axis(s+38);U.uL.value.set(L[0]+5.5,L[1]+6.5,L[2]+4);
       const foc=key([[-.4,8.0],[.8,6.4],[1.7,5.2],[2.7,4.4]],t);c.lens(cam,foc,.036);
-      bg.u.uTime.value=t;bg.cam(cam,target,c).render(r,target);r.autoClear=false;r.setRenderTarget(target);r.clearDepth();r.render(sc,cam);
+      bg.u.uTime.value=t;bg.u.uLens.value.set(foc,.036,0);bg.cam(cam,target,c).render(r,target);r.autoClear=false;r.setRenderTarget(target);r.clearDepth();r.render(sc,cam);
       let n=0;for(const k of D){const z=at(k.s+Math.sin(t*.7+k.w)*.25,k.a+t*.12,k.d);const g=.3+1.8*k.g*k.g*k.g;dust.setP(n++,z[0],z[1]+Math.sin(t+k.w)*.1,z[2],k.r,g,g*.42,g*.14,.8);}
       dust.setP(n++,e[0],e[1],e[2],.13,30,13,4,1);dust.setP(n++,e[0],e[1],e[2],1.2,.42,.14,.04,1);
       dust.material.uniforms.uPx.value=1/H;dust.commit(n);r.render(ds,cam);r.autoClear=true;

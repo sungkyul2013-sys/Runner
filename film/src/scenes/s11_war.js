@@ -41,10 +41,10 @@ export default async function(ctx){
       U.uCore.value.set(cp1.x,cp1.y,cp1.z,1.4+3.0*core+34*Math.pow(flash,1.6));U.uCoreI.value=1.2*core*core*(1+.25*fbm1(t*60,9))+16*flash;
       const rg=Math.max(0,t-CORE-.02);U.uRing.value.set(cp1.x,cp1.y,cp1.z,rg>0?6+250*rg*(1-.3*rg):0);v.set(.28,.92,.24).normalize();U.uRingN.value.set(v.x,v.y,v.z,rg>0?26*Math.exp(-rg*1.6):0);
       // camera: hull-skimming chase, up over the bow, then a slow helpless drift towards the burning ship
-      const kick=(sstep(T1,T1+.03,t)*(1-sstep(T1+.05,T1+.45,t)))*.055+.05*flash+.018*sstep(1.9,2.0,t);const sh=.012+kick;
+      const kick=(sstep(T1,T1+.03,t)*(1-sstep(T1+.05,T1+.45,t)))*.055+.05*flash+.018*sstep(1.9,2.0,t);const sh=.006+kick*.8;const nz=(f,i)=>{const a=Math.floor(t*24+.5),u=t*24+.5-a;return lerp(fbm1((a-.5)/24*f,i),fbm1((a+.5)/24*f,i),u);}; // straight streaks inside one shutter
       const cp=[key([[-.4,2.3],[.2,1.0],[.7,-.35],[1.15,.25],[1.6,1.6],[2.2,3.2],[3.4,4.6]],t),key([[-.4,4.3],[.3,2.95],[.8,2.75],[1.2,3.1],[1.6,3.9],[2.2,4.4],[3.4,4.2]],t),key([[-.4,15],[.2,3.4],[.7,-8.6],[1.15,-21],[1.6,-32],[2.2,-41],[3.4,-48]],t)];
-      cam.position.set(cp[0]+sh*2*fbm1(t*21,1),cp[1]+sh*2*fbm1(t*23,2),cp[2]);
-      const yaw=key([[-.4,.16],[.4,.05],[1.0,-.06],[1.6,-.15],[2.0,.06],[2.45,.18],[3.4,.21]],t),pit=key([[-.4,-.14],[.4,-.10],[1.0,-.045],[1.6,.03],[2.3,-.045],[3.4,-.085]],t);cam.quaternion.setFromEuler(e.set(pit+sh*fbm1(t*19,3),yaw+sh*fbm1(t*17,4),key([[-.4,.30],[.3,.16],[.75,-.20],[1.2,.05],[1.7,.12],[2.4,-.06],[3.4,-.10]],t)+sh*.8*fbm1(t*15,5),'YXZ'));e.order='XYZ';
+      cam.position.set(cp[0]+sh*2*nz(21,1),cp[1]+sh*2*nz(23,2),cp[2]);
+      const yaw=key([[-.4,.16],[.4,.05],[1.0,-.06],[1.6,-.15],[2.0,.06],[2.45,.18],[3.4,.21]],t),pit=key([[-.4,-.14],[.4,-.10],[1.0,-.045],[1.6,.03],[2.3,-.045],[3.4,-.085]],t);cam.quaternion.setFromEuler(e.set(pit+sh*nz(19,3),yaw+sh*nz(17,4),key([[-.4,.30],[.3,.16],[.75,-.20],[1.2,.05],[1.7,.12],[2.4,-.06],[3.4,-.10]],t)+sh*.8*nz(15,5),'YXZ'));e.order='XYZ';
       cam.fov=key([[-.4,58],[1.0,56],[1.7,46],[2.4,35],[3.4,30]],t);cam.updateMatrixWorld(true);c.lens(cam,key([[-.4,5],[1,6],[1.6,50],[3,70]],t),lerp(.006,.02,sstep(1.2,1.7,t)));
       U.uTime.value=t;p.cam(cam,target,c).render(r,target);r.autoClear=false;r.setRenderTarget(target);
       // light: beams, tracers, engines, sparks

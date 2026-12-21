@@ -62,10 +62,24 @@ export default async function(ctx){
           vec3 cc=mix(vec3(.16,.42,1.),vec3(1.,.42,.13),.5+.5*cos(ph));col+=cc*g*ds;}
         col*=amp;float d2=dot(o+rd*max(-b,0.),o+rd*max(-b,0.));col+=vec3(1.,.8,.6)*amp*.9*exp(-d2*9.);}
       O=vec4(col,1.);}`,{C:{value:new THREE.Vector3(0,-.355,.05)},S:{value:.02},amp:{value:1},mx:{value:0}},{blending:THREE.AdditiveBlending,transparent:true});
-  const haze=new RayPass(`void main(){vec3 ro,rd;camRay(gl_FragCoord.xy,ro,rd);float f=fbm3(rd*3.+vec3(uTime*.1),4);vec3 c=vec3(.020,.012,.007)*(.4+1.2*f)*(1.1-rd.y*.6)+vec3(.05,.022,.008)*pow(max(dot(rd,normalize(vec3(.4,.5,-1.))),0.),6.)*(.5+f);O=vec4(c,1);}`);
+  // the laboratory around the machine: instrument racks, gantry, ceiling panels, polished floor; thrown out of focus by the lens
+  const haze=new RayPass(/*glsl*/`uniform float uL;
+    vec3 rack(vec2 p,float s){float id=floor(p.x/.62);vec2 q=vec2(fract(p.x/.62)*.62-.31,p.y);float a=h21(vec2(id,s));vec3 c=vec3(.012,.014,.018);if(p.y>2.1)return vec3(.010,.011,.013)*(1.+2.*step(.93,fract(p.x*1.3)))+vec3(.55,.75,1.)*.10*smoothstep(.10,.0,abs(p.y-2.25));
+      float in_=step(abs(q.x),.265)*step(.08,q.y)*step(q.y,2.02);float u=floor(q.y/.115),h=h21(vec2(u,id+s*7.));vec2 r=vec2(q.x,fract(q.y/.115)*.115);c+=in_*vec3(.030,.034,.040)*(.4+h)*step(.008,r.y);
+      if(in_>.5){if(h>.80){float tr=smoothstep(.012,.0,abs(r.y-.058-.026*sin(r.x*(40.+90.*a)+uTime*6.+h*30.)))*step(abs(r.x+.08),.13);c+=(h>.92?vec3(1.,.50,.16):vec3(.30,.85,1.))*(tr*1.3+.16*step(abs(r.x+.08),.14));}
+        float k=floor(r.x/.022);float b=h21(vec2(k+u*31.,id+s));float d=length(vec2(r.x-(k+.5)*.022,r.y-.03));c+=mix(mix(vec3(.15,.9,.6),vec3(.3,.6,1.),step(.5,b)),vec3(1.,.42,.10),step(.72,b))*1.5*step(.74,b)*exp(-d*d*9000.)*(.35+.65*step(.4,fract(uTime*(1.+4.*b)+b*17.)))*step(h,.8);}
+      c+=vec3(.55,.75,1.)*.55*smoothstep(.012,.004,abs(abs(q.x)-.300))*step(.60,a)*step(q.y,2.05);return c;}
+    vec3 lab(vec3 ro,vec3 rd,out float T,out bool fl){vec3 lo=vec3(-3.7,-1.25,-4.4),hi=vec3(3.7,2.6,4.4);vec3 iv=1./(rd+1e-6),t=max((lo-ro)*iv,(hi-ro)*iv);T=min(t.x,min(t.y,t.z));vec3 p=ro+rd*T;fl=false;vec3 c;
+      if(T==t.x)c=rack(vec2(p.z,p.y+1.25),sign(rd.x)+2.);else if(T==t.z)c=rack(vec2(p.x+.3,p.y+1.25),sign(rd.z)+5.);
+      else if(rd.y>0.){vec2 q=abs(vec2(abs(p.x)-1.75,(fract(p.z/1.9)-.5)*1.9));c=vec3(.006)+vec3(.62,.80,1.)*1.9*step(q.x,.13)*step(q.y,.78);c+=vec3(.03)*step(abs(abs(p.x)-.9),.03);}
+      else{fl=true;c=vec3(.010,.011,.013)*(.7+.6*fbm2(p.xz*2.,3));c+=vec3(.55,.72,1.)*.020*exp(-dot(p.xz,p.xz)*.12);}
+      return mix(c,vec3(.040,.046,.056),1.-exp(-T*.085));}
+    void main(){vec3 ro,rd;lensRay(gl_FragCoord.xy,ro,rd);float f=fbm3(rd*3.+vec3(uTime*.1),4);vec3 c=vec3(.020,.012,.007)*(.4+1.2*f)*(1.1-rd.y*.6)+vec3(.05,.022,.008)*pow(max(dot(rd,normalize(vec3(.4,.5,-1.))),0.),6.)*(.5+f);
+      if(uL>0.){float T;bool fl;vec3 l=lab(ro,rd,T,fl);if(fl){vec3 p=ro+rd*T,r=normalize(vec3(rd.x,-rd.y,rd.z)+(vec3(h21(gl_FragCoord.xy+uSeed),0.,h21(gl_FragCoord.yx+uSeed*3.))-vec3(.5,0.,.5))*.05);float T2;bool f2;l+=lab(p,r,T2,f2)*(.05+.95*pow(1.-max(-rd.y,0.),5.))*.9;}
+        l+=vec3(1.,.46,.16)*.030*exp(-length(cross(rd,vec3(0,.6,.05)-ro))*1.3);l*=.55+.75*exp(-pow(rd.y*1.9+.25,2.));c=mix(c,l*1.25,uL);}O=vec4(c,1);}`,{uL:{value:0}});
   const pt=bokehPoints(260),ps=new THREE.Scene();ps.add(pt);const D=[...Array(240)].map(()=>[(R()-.5)*3.2,R()*3.2-.9,(R()-.5)*3.2,R()*6.28,R()]);
   const cam=new THREE.PerspectiveCamera(40,ctx.asp,.004,40);
-  return {spp:44,shutter:.36,
+  return {spp:44,shutter:.36,denoise:.4,
     look:t=>({exposure:1.05,bloom:.30,halation:.07,streak:.22,streakC:[1,.72,.42],grain:.032,vig:.5,contrast:1.24,sat:1.08,bloomThr:.8,streakThr:2.2}),
     draw(t,target,c){
       const u=clamp((t+.3)/2.5);const d=Math.exp(key([[-.3,Math.log(.105)],[.55,Math.log(.16)],[1.15,Math.log(.95)],[1.75,Math.log(1.95)],[2.3,Math.log(2.2)]],t));
@@ -74,7 +88,7 @@ export default async function(ctx){
       const pos=[Math.sin(a)*Math.cos(el)*d,ty+Math.sin(el)*d*.75,.05+Math.cos(a)*Math.cos(el)*d];
       lookAt(cam,pos,[0,ty,.05*(1-u)],key([[-.3,.35],[.6,.12],[1.4,-.10],[2.3,-.04]],t)+.004*fbm1(t*3,4));cam.fov=key([[-.3,42],[1,44],[2.3,38]],t);
       c.lens(cam,Math.max(.03,d*lerp(1,.86,sstep(.8,1.6,t))),lerp(.0012,.012,sstep(.5,1.5,t)));
-      haze.u.uTime.value=t;haze.cam(cam,target,c).render(r,target);r.autoClear=false;r.setRenderTarget(target);r.clearDepth();
+      haze.u.uTime.value=t;haze.u.uL.value=sstep(.45,1.15,t);haze.u.uLens.value.set(Math.max(.03,d*lerp(1,.86,sstep(.8,1.6,t))),lerp(0,.030,sstep(.5,1.4,t)),0);haze.cam(cam,target,c).render(r,target);r.autoClear=false;r.setRenderTarget(target);r.clearDepth();
       qp.intensity=.9*(1+.2*fbm1(t*20,2));die.material.uniforms.t.value=t;die.material.uniforms.g.value=lerp(.10,1.0,sstep(.35,1.0,t));
       const vis=sstep(.15,.75,t);env;for(const k in mats)mats[k].envMapIntensity=vis*1.05;
       r.render(sc,cam);
