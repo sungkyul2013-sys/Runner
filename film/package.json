@@ -1,0 +1,10 @@
+{
+  "name": "ember-film",
+  "private": true,
+  "type": "module",
+  "description": "EMBER - a procedurally rendered short film (Three.js, offline frame renderer)",
+  "dependencies": {
+    "three": "^0.188.0",
+    "three-mesh-bvh": "^0.10.1"
+  }
+}
