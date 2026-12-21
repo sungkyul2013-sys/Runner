@@ -19,6 +19,8 @@ else for(const r of String(A.frames||'0').split(',')){const [a,z,st]=r.split(/[-
 if(A.resume)jobs=jobs.filter(j=>!fs.existsSync(path.join(out,j[1])));
 if(A.shard){const [i,n]=A.shard.split('/').map(Number);jobs=jobs.filter((_,k)=>k%n===i);}
 const T=Date.now();let k=0;
-for(const [f,name] of jobs){try{const ms=await p.evaluate(([f,o,n])=>film.save(f,o,n),[f,{spp,only:A.only===true?null:A.only||null},name]);k++;console.log(name,ms+'ms',A.verbose?'':'');}
+// several workers may share one list: a frame is claimed with a lock file, stale after 20 minutes
+const claim=n=>{if(!A.resume)return true;const f=path.join(out,n),l=path.join(out,'.'+n+'.lock');if(fs.existsSync(f))return false;try{if(Date.now()-fs.statSync(l).mtimeMs>12e5)fs.unlinkSync(l);}catch{}try{fs.closeSync(fs.openSync(l,'wx'));return true;}catch{return false;}};
+for(const [f,name] of jobs){if(!claim(name))continue;try{const ms=await p.evaluate(([f,o,n])=>film.save(f,o,n),[f,{spp,only:A.only===true?null:A.only||null},name]);k++;if(A.resume)fs.rmSync(path.join(out,'.'+name+'.lock'),{force:true});console.log(name,ms+'ms',A.verbose?'':'');}
   catch(e){console.log('FAIL',name,e.message.slice(0,1500));if(/closed|crash/i.test(e.message))process.exit(2);}}
 console.log('done',k,'frames',((Date.now()-T)/1000).toFixed(1)+'s');await b.close();srv.close();process.exit(0);

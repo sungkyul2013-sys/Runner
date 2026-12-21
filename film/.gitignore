@@ -3,3 +3,4 @@ cache
 out
 frames
 *.wav
+*.log

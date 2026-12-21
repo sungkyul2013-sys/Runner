@@ -34,3 +34,16 @@ export function skull(){
   const cut=(x,y,z)=>{let c=V(x,y,z)-.016;c=min(c,abs((z-.20)*.94-(y-.1)*.34)-.0085);c=min(c,max(abs(x)-.0075,-(z-.26)));c=min(c,y+.98+.55*max(0,z+.1));return c;};
   return{head,shell:(x,y,z)=>{const b=head(x,y,z);return b>.08?b:smax(b,-cut(x,y,z),.020);},glass:(x,y,z)=>{const b=head(x,y,z)+.006;return b>.08?b:smax(b,V(x,y,z)+.008,.026);},under:(x,y,z)=>head(x,y,z)+.045};}
 export const hit=(f,o,d,t=4)=>{let s=0;for(let i=0;i<90&&s<t;i++){const q=f(o[0]+d[0]*s,o[1]+d[1]*s,o[2]+d[2]*s);if(q<1e-3)break;s+=q*.7;}return[o[0]+d[0]*s,o[1]+d[1]*s,o[2]+d[2]*s];};
+// ---- hand: one calm sculpted palm with two natural creases and a single ring, and finger shells in the same language. y+ is the palm side.
+const sup=(a,b,n)=>Math.pow(Math.pow(abs(a),n)+Math.pow(abs(b),n),1/n);
+export function palm(F,TH){
+  const body=(x,y,z)=>{let d=ell(x,y,z,[0,-.030,-.02],[.415,.118,.54]);const bx=hypot(max(abs(x)-.315,0),max(abs(y+.022)-.030,0),max(abs(z+.05)-.345,0))-.078;d=smin(d,bx,.10);
+    d=smin(d,ell(x,y,z,[-.245,.030,.13],[.175,.108,.265]),.10);d=smin(d,ell(x,y,z,[.262,.024,.10],[.135,.090,.31]),.10);for(const f of F)d=smin(d,ell(x,y,z,[f.b[0],.026+f.b[1]*.4,-.345],[.088,.072,.105]),.06);
+    d=smin(d,ell(x,y,z,[0,-.015,.40],[.275,.150,.24]),.14);d=smax(d,-ell(x,y,z,[.015,.215,-.05],[.20,.155,.27]),.10);
+    for(const f of F)d=smax(d,-(max(hypot(y-f.b[1],z-f.b[2])-f.w*.545,abs(x-f.b[0])-f.w*.58)),.022);return smax(d,-(hypot(x-TH.b[0]+.03,y-TH.b[1]-.01,z-TH.b[2])-.122),.03);};
+  const cut=(x,y,z)=>{let c=abs(y+.050+.10*x*x)-.0058;const th=(sup((x+.33)/.275,(z-.20)/.375,2.2)-1)*.27;if(y>-.03){c=min(c,abs(th)-.0055);c=min(c,max(abs(z+.262-.55*(x-.05)*(x-.05)+.05*x)-.0055,-th));c=min(c,abs(hypot(x-.03,z+.03)-.098)-.0075);}return min(c,abs(z-.405)-.006);};
+  return{shell:(x,y,z)=>{const b=body(x,y,z);return b>.05?b:smax(b,-cut(x,y,z),.011);},under:(x,y,z)=>body(x,y,z)+.016};}
+export function phalanx(w,L,tip){const h=w*.98,a=w*.49,b=h*.475,z0=-h*.30,z1=tip?-(L*1.02):-(L-h*.30);
+  const body=(x,y,z)=>{const u=(z-z0)/(z1-z0),k=1-.05*u-.07*Math.sin(min(1,max(0,u))*3.14);let c;if(tip){const e=max(0,(u-.42)/.58);c=(Math.pow(Math.pow(abs(x)/a,2.5)+Math.pow(abs(y)/b,2.5)+Math.pow(e,2.5),.4)-1)*b;}else c=(sup(x/(a*k),y/(b*k),2.7)-1)*b;let d=smax(c,max(z-z0,tip?-1:z1-z),.03);d=smax(d,-(hypot(y,z)-h*.525),.022);return tip?d:smax(d,-(hypot(y,z+L)-h*.525),.022);};
+  const zc=(z0+z1)*.5-(tip?.012:0),l=abs(z1-z0)*.5-h*(tip?.16:.30);const pad=(x,y,z)=>max((sup(x/(w*.335),(z-zc)/l,3.2)-1)*w*.30,-(y-h*.05));
+  return{shell:(x,y,z)=>{const d=body(x,y,z);return d>.05?d:smax(d,-(pad(x,y,z)-.006),.010);},pad:(x,y,z)=>{const d=body(x,y,z)+.0035;return d>.05?d:smax(d,pad(x,y,z)+.004,.016);},under:(x,y,z)=>body(x,y,z)+.013};}

@@ -17,7 +17,7 @@ export default async function(ctx){
     if(type<.42){ // memory arrays
       const c=.052+R()*.03,rr=c*.72;for(let a=X+.03;a<X+W-c;a+=c)for(let b=Y+.03;b<Y+Hh-c;b+=c*1.6){rect(A,a,b,rr,c*1.25,`rgb(${ht+34+R()*14|0},${120+R()*40|0},${id})`);}rect(B,X,Y,W,Hh,'rgb(0,0,120)');}
     else if(type<.72){ // logic: random standard cells
-      for(let k=0;k<W*Hh*900;k++){const a=X+R()*W,b=Y+R()*Hh,ww=.012+R()*R()*.09,hh=.012+R()*.03;rect(A,a,b,Math.min(ww,X+W-a),Math.min(hh,Y+Hh-b),`rgb(${ht+R()*52|0},${R()>.6?210:70},${id+R()*30|0})`);}rect(B,X,Y,W,Hh,'rgb(0,0,200)');}
+      for(let k=0;k<W*Hh*340;k++){const a=X+R()*W,b=Y+R()*Hh,ww=.012+R()*R()*.09,hh=.012+R()*.03;rect(A,a,b,Math.min(ww,X+W-a),Math.min(hh,Y+Hh-b),`rgb(${ht+R()*52|0},${R()>.6?210:70},${id+R()*30|0})`);}rect(B,X,Y,W,Hh,'rgb(0,0,200)');}
     else { // capped macro with rim
       rect(A,X+.02,Y+.02,W-.04,Hh-.04,`rgb(${Math.min(250,ht+70)},235,${id})`);rect(A,X+.05,Y+.05,W-.1,Hh-.1,`rgb(${Math.min(250,ht+56)},90,${id})`);
       for(let a=X+.08;a<X+W-.1;a+=.05)rect(A,a,Y+.07,.018,Hh-.14,`rgb(${Math.min(255,ht+78)},240,${id})`);}
@@ -27,7 +27,7 @@ export default async function(ctx){
     if(clear){go(A,'rgb(24,20,40)',w*3.0);go(B,'rgb(0,0,40)',w*3.0);return;}go(A,'rgb(150,255,128)',w);if(sig){let L=0;for(let i=1;i<pts.length;i++){const [a,b]=[pts[i-1],pts[i]],l=Math.hypot(b[0]-a[0],b[1]-a[1]),n=Math.max(1,Math.ceil(l/.03));for(let k=0;k<n;k++){const u=k/n,v=(k+1.4)/n;const q=(ph+(L+l*u)*24)%256;B.strokeStyle=`rgb(${q|0},255,40)`;B.lineWidth=px(w*1.75);B.beginPath();B.moveTo(px(lerp(a[0],b[0],u)),px(lerp(a[1],b[1],u)));B.lineTo(px(lerp(a[0],b[0],v)),px(lerp(a[1],b[1],v)));B.stroke();}L+=l;}}};
   for(let b=0;b<8;b++){const n=6+(R()*9|0),w=.013,g=.030;const x0=2.6+R()*2.8,bend=[1.5+R()*2,4+R()*2.5],dx=[(R()-.5)*1.6,(R()-.5)*1.6];bend[1]=Math.max(bend[1],bend[0]+Math.abs(dx[0])+.55);const bus=[];
     for(let k=0;k<n;k++){const o=(k-n/2)*g;let x=x0+o;const pts=[[x,0]];for(let q=0;q<2;q++){const y=bend[q]+o*(dx[q]>0?-1:1)*.41;pts.push([x,y]);x+=dx[q];pts.push([x,y+Math.abs(dx[q])]);}pts.push([x,8]);bus.push([pts,w,R()*256,R()>.62]);}for(const q of bus)route(...q,true);for(const q of bus)route(...q,false);}
-  for(let k=0;k<900;k++){const x=R()*8,y=R()*8,q=.012+R()*.016;A.fillStyle='rgb(190,255,128)';A.beginPath();A.arc(px(x),px(y),px(q),0,7);A.fill();}
+  for(let k=0;k<220;k++){const x=R()*8,y=R()*8,q=.012+R()*.016;A.fillStyle='rgb(190,255,128)';A.beginPath();A.arc(px(x),px(y),px(q),0,7);A.fill();}
   const tx=c=>{const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.NoColorSpace;t.wrapS=t.wrapT=THREE.RepeatWrapping;t.minFilter=THREE.LinearFilter;t.generateMipmaps=false;return t;};
   const tA=tx(cA),tB=tx(cB);
   // soften edges a touch -> bevels that catch light
@@ -54,7 +54,7 @@ export default async function(ctx){
         vec3 n3=normalize(vec3(ht(p.xz-vec2(e,0))-ht(p.xz+vec2(e,0)),2.*e,ht(p.xz-vec2(0,e))-ht(p.xz+vec2(0,e))));
         float mic=vn2(p.xz*vec2(900.,60.))*.5+vn2(p.xz*vec2(70.,1100.))*.5;n3=normalize(n3+vec3((vn2(p.xz*420.)-.5)*.035,0,(vn2(p.xz*420.+9.)-.5)*.035+(mic-.5)*.02));
         vec3 v=-rd;float nv=max(dot(n3,v),0.);float gold=smoothstep(.55,.85,M.g);
-        vec3 film=.5+.5*cos(6.2831*(vec3(0.,.33,.62)+(M.b*1.7+nv*1.15+M.r*.8)));vec3 F0=mix(mix(vec3(.05,.07,.10),film*vec3(.30,.34,.42),.75),vec3(1.,.63,.27),gold);
+        vec3 film=.5+.5*cos(6.2831*(vec3(0.,.33,.62)+(M.b*1.7+nv*1.15+M.r*.8)));vec3 F0=mix(mix(vec3(.05,.07,.10),film*vec3(.26,.30,.38),.55),vec3(1.,.63,.27),gold);
         vec3 F=F0+(1.-F0)*pow(1.-nv,5.)*.7;vec3 rf=reflect(rd,n3);float rg=mix(.16,.09,gold);rf=normalize(rf+(h33(vec3(gl_FragCoord.xy,uSeed))-.5)*rg);float up=smoothstep(-.12,.10,rf.y);
         // horizon self-occlusion of the reflection
         float occ=1.;for(int i=1;i<5;i++){vec3 q=p+rf*float(i)*.035;occ=min(occ,1.-smoothstep(0.,.02,ht(q.xz)-q.y));}

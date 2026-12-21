@@ -4,6 +4,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { RayPass, bokehPoints, rng, key, sstep, smoother, lerp, clamp, fbm1, lookAt } from '../lib/util.js';
 import { bakeRig, useAO, studioEnv, M4 } from '../lib/pbr.js';
 import { buildAndroid, HEAD } from '../lib/android.js';
+import { netMesh, palm, phalanx, hit } from '../lib/body.js';
 import { HALL } from '../lib/hall.js';
 import { mind } from '../lib/mind.js';
 
@@ -16,29 +17,11 @@ export default async function(ctx){
   const F=[{n:'i',b:[-.335,.02,-.47],y:.10,L:[.43,.30,.25],w:.155},{n:'m',b:[-.112,.035,-.51],y:.03,L:[.48,.34,.26],w:.160},{n:'r',b:[.112,.03,-.49],y:-.04,L:[.44,.32,.25],w:.155},{n:'p',b:[.325,.005,-.43],y:-.13,L:[.35,.25,.22],w:.138}];
   const TH={n:'t',b:[-.40,-.02,.12],L:[.36,.31,.27],w:.170};
   for(const f of [...F,TH]){f.L.forEach((L,j)=>{const id=f.n+j,w=f.w*(1-.07*j),h=w*.98;
-      // joint barrel
-      add(id,'dark',new THREE.CylinderGeometry(h*.46,h*.46,w*.74,40),[0,0,0],HX);
-      for(const s of[-1,1]){add(id,'steel',new THREE.CylinderGeometry(h*.40,h*.44,.014,40),[s*w*.40,0,0],[0,0,s*-Math.PI/2]);add(id,'dark',new THREE.CylinderGeometry(h*.27,h*.27,.018,32),[s*w*.405,0,0],HX);add(id,'steel',new THREE.CylinderGeometry(h*.12,h*.12,.024,6),[s*w*.408,0,0],HX);
-        add(id,'led',new THREE.TorusGeometry(h*.335,.0042,8,48),[s*w*.418,0,0],[0,Math.PI/2,0]);}
-      // skeleton + shells
-      add(id,'dark',shell(w*.56,h*.50,L-.02,.02),[0,0,-L/2]);
-      const l=L-h*(j<2?1.02:.62),z=-(h*.52+l/2);
-      if(j<2){add(id,'white',shell(w*.90,h*.40,l,.028),[0,-h*.27,z]);add(id,'white',shell(w*.80,h*.24,l*.86,.022),[0,h*.31,z]);
-        add(id,'rubber',shell(w*.66,h*.10,l*.70,.012),[0,h*.43,z]);
-        for(const s of[-1,1]){add(id,'copper',new THREE.CylinderGeometry(.0075,.0075,L*.96,12),[s*w*.37,h*.045,-L/2],[Math.PI/2,0,0]);add(id,'steel',new THREE.CylinderGeometry(.0055,.0055,L*.96,10),[s*w*.40,-h*.03,-L/2],[Math.PI/2,0,0]);
-          for(const q of[-.36,.36])add(id,'steel',new THREE.CylinderGeometry(.011,.011,.010,6),[s*w*.30,-h*.472,z+l*q],[0,0,0]);}
-      } else { // fingertip: ceramic back, soft pad
-        add(id,'white',shell(w*.92,h*.44,l,.040),[0,-h*.24,z]);const pad=new THREE.SphereGeometry(1,40,28);add(id,'rubber',pad,[0,h*.10,z-l*.02],[0,0,0],[w*.42,h*.36,l*.50]);
-        for(let k=0;k<6;k++)add(id,'dark',new THREE.TorusGeometry(1,.02,6,40,Math.PI),[0,h*.10,z-l*.02+(k-2.5)*l*.12],[0,0,0],[w*.425,h*.366,.05]);}
-    });}
-  // ---- palm
-  add('h','dark',shell(.80,.15,.88,.05),[0,-.01,0]);add('h','white',shell(.86,.12,.70,.05),[0,-.10,.05]);
-  add('h','white',shell(.30,.09,.62,.035),[.255,.095,.06],[0,.06,-.05]);add('h','white',shell(.36,.075,.26,.03),[-.12,.085,-.24],[.05,.04,0]);add('h','white',shell(.30,.09,.36,.04),[-.215,.095,.17],[0,-.28,.10]);
-  add('h','rubber',shell(.17,.02,.20,.009),[.01,.082,.02]);
-  for(const f of F){add('h','dark',shell(f.w*.98,.15,.17,.03),[f.b[0],f.b[1]-.012,f.b[2]+.085]);add('h','white',shell(f.w*.92,.05,.15,.018),[f.b[0],f.b[1]-.085,f.b[2]+.09]);}
-  for(let k=0;k<5;k++)add('h','copper',new THREE.TorusGeometry(.05+k*.011,.0032,8,60),[.01,.095,.02],[Math.PI/2,0,0]);
-  add('h','led',new THREE.TorusGeometry(.115,.0045,8,80),[.01,.094,.02],[Math.PI/2,0,0]);
-  for(const q of[[.36,.11,-.18],[.36,.11,.28],[.15,.13,.30],[-.27,.105,-.32],[.03,.105,-.33],[-.33,.12,.30]])add('h','steel',new THREE.CylinderGeometry(.014,.014,.05,6),q);
+      add(id,'dark',new THREE.CylinderGeometry(h*.445,h*.445,w*.80,48),[0,0,0],HX);
+      for(const s of[-1,1]){add(id,'steel',new THREE.CylinderGeometry(h*.36,h*.40,.012,48),[s*w*.405,0,0],[0,0,s*-Math.PI/2]);add(id,'dark',new THREE.CylinderGeometry(h*.20,h*.20,.014,32),[s*w*.409,0,0],HX);}
+      const S=phalanx(w,L,j===2),lo=[-w*.62,-w*.62,-L*1.12],hi=[w*.62,w*.62,.02];add(id,'white',netMesh(S.shell,lo,hi,.0074));add(id,'rubber',netMesh(S.pad,lo,hi,.0090));add(id,'dark',netMesh(S.under,lo,hi,.0125));});}
+  // ---- palm: sculpted in one piece
+  {const Z=palm(F,TH),lo=[-.58,-.24,-.62],hi=[.52,.24,.68];add('h','white',netMesh(Z.shell,lo,hi,.0082));add('h','dark',netMesh(Z.under,lo,hi,.013));const q=hit(Z.under,[.03,.4,-.03],[0,-1,0],1);add('h','led',new THREE.TorusGeometry(.098,.0042,8,96),[.03,q[1]+.006,-.03],[Math.PI/2,0,0]);}
   // ---- wrist to face: the body this hand belongs to
   const DROID=buildAndroid((k,g,m)=>P.push({f:'h',k,g,m}),new THREE.Vector3(0,.95,-.36));
   // ---- pose
@@ -72,7 +55,7 @@ export default async function(ctx){
       const g=smoother(.55,2.25,t);const fr=pose(curl(smoother(-.1,1.75,t)*.80,t),.35*(1-g)+.25*g);const lift=.018*Math.sin(t*1.4);
       for(const f in frames)for(const m of frames[f]){m.matrix.copy(fr[f]);m.matrixWorldNeedsUpdate=true;}
       const e=[lerp(.02,C[0],g),lerp(key([[-.3,1.25],[.2,.62],[.55,.45],[.8,.44]],Math.min(t,.8)),C[1],g)+lift,lerp(-.10,C[2],g)];
-      const G2=smoother(.50,2.30,t);const S=lerp(.18,.86,smoother(.50,2.05,t));OU.uEye.value=sstep(1.05,1.32,t)*(1-.95*Math.exp(-Math.pow((t-1.62)/.035,2)));const I=lerp(.55,2.6,g)*(1+.10*fbm1(t*10,3))*sstep(-.4,.1,t);
+      const G2=smoother(.50,2.30,t);const S=lerp(.18,.96,smoother(.50,2.05,t));OU.uEye.value=sstep(1.05,1.32,t)*(1-.95*Math.exp(-Math.pow((t-1.62)/.035,2)));const I=lerp(.55,2.6,g)*(1+.10*fbm1(t*10,3))*sstep(-.4,.1,t);
       const jx=()=>(c.rnd()-.5)*lerp(.02,.42,g);sp.position.set(e[0]+jx(),e[1]+jx()*.6,e[2]+jx());sp.target.position.set(0,-.4,-.1);sp.color.setRGB(1,.50,.20);sp.intensity=I*2.3;pl.position.set(e[0],e[1],e[2]);pl.color.setRGB(1,.50,.20);pl.intensity=I*.55;
       key2.position.set(e[0],e[1]+.05,e[2]);key2.target.position.copy(HEAD.c).add(tmp.set(.15,-.75,.3));key2.color.setRGB(1,.52,.22);key2.intensity=I*13.*sstep(.2,1.2,t);back.position.set(18,9,24);back.target.position.set(0,0,0);back.color.setRGB(.60,.80,1);back.intensity=1.5;
       OU.uOrb.value.set(e[0],e[1],e[2],S);OU.uOrbC.value.set(1,.50,.20).multiplyScalar(I);OU.uOrbC.value.y=.5*I;

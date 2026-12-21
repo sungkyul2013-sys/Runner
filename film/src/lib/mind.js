@@ -7,17 +7,17 @@ const curl=(()=>{const K=[];const R=rng(91);for(let i=0;i<14;i++){const f=i<6?1.
   return(x,y,z,o)=>{let a=0,b=0,c=0;for(const k of K){const s=Math.sin(x*k[0]+y*k[1]+z*k[2]+k[6])*k[7];a+=k[3]*s;b+=k[4]*s;c+=k[5]*s;}o[0]=a*.42;o[1]=b*.42;o[2]=c*.42;return o;};})();
 export function dendrites(seed=5){const R=rng(seed),seg=[],o=[0,0,0];
   const grow=(p,d,s,L,w,depth,id,far)=>{const h=.020+.006*depth;let x=p[0],y=p[1],z=p[2],dx=d[0],dy=d[1],dz=d[2];const S1=s+L;let k=0;
-    while(s<S1){const r=Math.hypot(x,y,z)+1e-4;curl(x*1.15+id*.013,y*1.15,z*1.15,o);const pull=far?.16:.34*(1-Math.min(1,r*.55));let nx=dx*1.9+x/r*pull+o[0]*.62,ny=dy*1.9+y/r*pull+o[1]*.62,nz=dz*1.9+z/r*pull+o[2]*.62;if(far){nx+=-z/r*.20;nz+=x/r*.20;ny-=y*.10;}const l=Math.hypot(nx,ny,nz);dx=nx/l;dy=ny/l;dz=nz/l;
+    while(s<S1){const r=Math.hypot(x,y,z)+1e-4;curl(x*1.15+id*.013,y*1.15,z*1.15,o);const pull=far?.16:.40*(1-Math.min(1,r*.55));let nx=dx*1.9+x/r*pull+o[0]*.40,ny=dy*1.9+y/r*pull+o[1]*.40,nz=dz*1.9+z/r*pull+o[2]*.40;if(far){nx+=-z/r*.20;nz+=x/r*.20;ny-=y*.10;}const l=Math.hypot(nx,ny,nz);dx=nx/l;dy=ny/l;dz=nz/l;
       const X=x+dx*h,Y=y+dy*h,Z=z+dz*h;const u=1-(s-(S1-L))/L;seg.push([x,y,z,X-x,Y-y,Z-z,s,w*(.35+.65*u),id,depth,S1]);x=X;y=Y;z=Z;s+=h;k++;
-      if(depth<4&&k>3&&R()<(far?.030:.062)){const q=.55+R()*.5;const t=[R()-.5,R()-.5,R()-.5];grow([x,y,z],[dx+t[0]*1.7,dy+t[1]*1.7,dz+t[2]*1.7].map((v,i,a)=>v/Math.hypot(...a)),s,(S1-s)*q+.05,w*.66,depth+1,id+R()*.3,false);}}};
-  const n=92;for(let i=0;i<n;i++){const y=1-2*(i+.5)/n,ph=i*2.39996+R()*.7,q=Math.sqrt(1-y*y);const d=[Math.cos(ph)*q+(R()-.5)*.5,y+(R()-.5)*.5,Math.sin(ph)*q+(R()-.5)*.5];const l=Math.hypot(...d);const e=d.map(v=>v/l);grow(e.map(v=>v*.05),e,.05,.42+.62*Math.pow(R(),1.3),1,0,i,false);}
-  for(let i=0;i<9;i++){const a=i/9*6.283+R()*.5,y=(R()-.5)*.9;const l=Math.hypot(1,y);const e=[Math.cos(a)/l,y/l,Math.sin(a)/l];grow(e.map(v=>v*.05),e,.05,1.7+R()*1.1,1.25,0,100+i,true);}
+      if(depth<4&&k>3&&R()<(far?.030:.040)){const q=.55+R()*.5;const t=[R()-.5,R()-.5,R()-.5];grow([x,y,z],[dx+t[0]*1.1,dy+t[1]*1.1,dz+t[2]*1.1].map((v,i,a)=>v/Math.hypot(...a)),s,(S1-s)*q+.05,w*.66,depth+1,id+R()*.3,false);}}};
+  const n=58;for(let i=0;i<n;i++){const y=1-2*(i+.5)/n,ph=i*2.39996+R()*.7,q=Math.sqrt(1-y*y);const d=[Math.cos(ph)*q+(R()-.5)*.5,y+(R()-.5)*.5,Math.sin(ph)*q+(R()-.5)*.5];const l=Math.hypot(...d);const e=d.map(v=>v/l);grow(e.map(v=>v*.05),e,.05,.42+.62*Math.pow(R(),1.3),1,0,i,false);}
+  for(let i=0;i<0;i++){const a=i/9*6.283+R()*.5,y=(R()-.5)*.9;const l=Math.hypot(1,y);const e=[Math.cos(a)/l,y/l,Math.sin(a)/l];grow(e.map(v=>v*.05),e,.05,1.7+R()*1.1,1.25,0,100+i,true);}
   return seg;}
 export async function mind(ctx){const seg=dendrites();const R=rng(12);const N=seg.length;console.log('mind segments',N);
-  const pt=bokehPoints(N+2600),sc=new THREE.Scene();sc.add(pt);const dust=[...Array(2400)].map(()=>{const r=Math.pow(R(),.75)*1.75+.05,a=R()*6.283,y=(R()+R()-1)*.85;return[r,a,y,R(),R(),R()];});
+  const pt=bokehPoints(N+2600),sc=new THREE.Scene();sc.add(pt);const dust=[...Array(700)].map(()=>{const r=Math.pow(R(),.75)*1.75+.05,a=R()*6.283,y=(R()+R()-1)*.85;return[r,a,y,R(),R(),R()];});
   const gas=new RayPass(/*glsl*/`uniform vec4 uO;uniform float uI,uG,uNr,uFr;uniform highp sampler3D uV;
     vec3 swirl(vec3 p){float a=uTime*.55+1.1*exp(-length(p)*1.6);float c=cos(a),s=sin(a);p.xz=mat2(c,-s,s,c)*p.xz;return p;}
-    void main(){vec3 ro,rd;camRay(gl_FragCoord.xy,ro,rd);vec3 o=(ro-uO.xyz)/uO.w;float b=dot(o,rd),d2=max(dot(o,o)-b*b,0.);float RR=1.12;if(d2>9.){discard;}vec3 c=vec3(0);float h=RR*RR-d2;
+    void main(){vec3 ro,rd;camRay(gl_FragCoord.xy,ro,rd);vec3 o=(ro-uO.xyz)/uO.w;float b=dot(o,rd),d2=max(dot(o,o)-b*b,0.);float RR=.95;if(d2>9.){discard;}vec3 c=vec3(0);float h=RR*RR-d2;
       if(h>0.){h=sqrt(h);float t0=max(-b-h,0.),t1=-b+h;const int N=26;float dt=(t1-t0)/float(N);float j=dither();for(int i=0;i<N;i++){vec3 p=o+rd*(t0+(float(i)+j)*dt);float r=length(p);if(r>RR)continue;vec3 q=swirl(p);
           vec4 w=textureLod(uV,q*.21+vec3(0,-uTime*.02,.3),0.);vec3 k=q*.34+(w.rgb-.5)*.16-normalize(q+1e-4)*uTime*.035;vec4 a=textureLod(uV,k,0.),e=textureLod(uV,k*2.3+.37,0.);
           float f1=a.r*.6+a.g*.4,f2=a.b*.45+e.g*.55;float fil=exp(-(pow((f1-.5)*13.,2.)+pow((f2-.5)*10.,2.)*.5));float veil=smoothstep(.50,.78,f1*.6+f2*.4);
@@ -36,6 +36,6 @@ export async function mind(ctx){const seg=dendrites();const R=rng(12);const N=se
         const v=(.34*Math.exp(-s*.55)+.95*near+pulse*(.55+.65*Math.exp(-s*.6))+tip)*q[7]*I;const k=clamp((s-.62)*.62);const w=(.0026+.0044*q[7]*q[7]*(.5+near))*S;
         const R_=lerp(1,.50,k*k),G_=lerp(.47,.62,k)+near*.26,B_=lerp(.13,1.05,k*k)+near*.30;pt.setP(n++,o[0]+P[0],o[1]+P[1],o[2]+P[2],w,R_*v*5,G_*v*4.2,B_*v*4.0,1,D[0],D[1],D[2]);}
       for(const q of dust){const r0=q[0]*(.35+.65*g);if(r0>g*1.9)continue;const a=q[1]+t*.55/(.35+q[0]);const y=q[2]*r0+.04*Math.sin(t*1.7+q[3]*30);T(Math.cos(a)*r0,y,Math.sin(a)*r0,P);const tw=Math.pow(.5+.5*Math.sin(t*(3+q[4]*7)+q[5]*40),3);const v=(.10+2.2*tw)*q[3]*q[3]*I*sstep(0,.25,g)*Math.exp(-r0*.55);const k=clamp(r0*.75);pt.setP(n++,o[0]+P[0],o[1]+P[1],o[2]+P[2],(.0011+.0022*q[4]*q[4])*Math.sqrt(S),v*3.6,v*lerp(1.9,2.1,k),v*lerp(.7,1.5,k),1);}}
-    gas.u.uO.value.set(o[0],o[1],o[2],Math.max(S,.02));gas.u.uI.value=I*.50;gas.u.uG.value=Math.max(g,.02);gas.u.uTime.value=t;gas.cam(cam,target,c).render(r,target);
+    gas.u.uO.value.set(o[0],o[1],o[2],Math.max(S,.02));gas.u.uI.value=I*.26;gas.u.uG.value=Math.max(g,.02);gas.u.uTime.value=t;gas.cam(cam,target,c).render(r,target);
     mu.uPx.value=1/H;mu.uFocus.value=foc;mu.uAperture.value=ap;mu.uMaxCoc.value=.05;pt.commit(n);r.setRenderTarget(target);r.render(sc,cam);}};
 }
