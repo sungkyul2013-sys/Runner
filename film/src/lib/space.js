@@ -16,12 +16,12 @@ export async function spacePass(names,n,{near=.05,far=2e4}={}){const kit=fleetKi
     vec3 bbr(float t){t=max(t,0.);return vec3(1.,.36,.07)*t*t+vec3(.9,.75,.42)*pow(t,5.)*.9+vec3(.3,.5,.9)*pow(t,11.)*.35;}
     void fire(vec3 ro,vec3 rd,float tm,inout vec3 c,vec3 S){for(int e=0;e<${NE};e++){if(e>=eN)break;float age=eA[e].x;if(age<0.||age>=1.)continue;vec3 o=ro-eP[e].xyz;float R=eP[e].w;float b=dot(o,rd),q=dot(o,o)-R*R,D=b*b-q;if(D<0.)continue;D=sqrt(D);float t0=max(-b-D,0.),t1=min(-b+D,tm);if(t1<=t0)continue;
         // turbulent fireball: lobed front, cooling skin over a hot interior that hollows out, soot lit by the sun
-        const int N=26;float dt=(t1-t0)/float(N),T=1.;vec3 L=vec3(0);float j=rnd(),sd=eA[e].y,ht0=eA[e].z*exp(-age*2.7)*1.68,fade=smoothstep(1.,.45,age);for(int i=0;i<N;i++){vec3 p=(o+rd*(t0+(float(i)+j)*dt))/R;float r=length(p);vec3 dn=p/(r+1e-4);
+        const int N=34;float dt=(t1-t0)/float(N),T=1.;vec3 L=vec3(0);float j=rnd(),sd=eA[e].y,ht0=eA[e].z*exp(-age*2.7)*1.68,fade=smoothstep(.92,.25,age);for(int i=0;i<N;i++){vec3 p=(o+rd*(t0+(float(i)+j)*dt))/R;float r=length(p);vec3 dn=p/(r+1e-4);
           vec4 lb=textureLod(uV,dn*.115+sd,0.);float Rd=.34+.66*smoothstep(.28,.72,lb.r*.7+lb.g*.3);float rr=r/Rd;if(rr>1.45)continue;
-          vec3 fl=dn*age*.14;vec4 m=textureLod(uV,p*.62+sd*1.7-fl,0.),m2=textureLod(uV,p*1.55+sd*3.1-fl*1.6,0.);float w=m.r*.28+m.g*.34+m2.g*.22+m2.b*.16,bi=abs(m.g*.55+m2.g*.45-.5)*2.;
+          vec3 fl=dn*age*.14;vec4 m=textureLod(uV,p*.62+sd*1.7-fl,0.),m2=textureLod(uV,p*1.55+sd*3.1-fl*1.6,0.);vec4 m3=textureLod(uV,p*3.7+sd*5.3-fl*2.4,0.);float w=m.r*.22+m.g*.28+m2.g*.21+m2.b*.13+m3.g*.16,bi=abs(m.g*.44+m2.g*.36+m3.b*.20-.5)*2.;
           float d=(1.-rr)*1.05+(w-.5)*2.5*(.55+.5*rr);d=smoothstep(.0,.55,d)*mix(1.,smoothstep(.0,.8,rr+.15),min(age*1.7,1.));if(d<=.004)continue;
-          float crev=1.-smoothstep(.0,.34,bi);float ht=ht0*(1.28-rr*.62)*(.40+.95*crev*crev+.75*(w-.42));ht=max(ht,0.);
-          float a=1.-exp(-d*dt/R*mix(8.,17.,eA[e].w)*fade);float sh=textureLod(uV,(p+S*.13)*.62+sd*1.7-fl,0.).g-m.g;float lt=clamp(.35+.65*dot(dn,S)*rr-sh*3.2,.03,1.4);vec3 sm=vec3(.115,.098,.086)*(vec3(.05,.06,.08)+fSun*.085*lt)*smoothstep(.0,.35,age+.12);
+          float crev=1.-smoothstep(.0,.34,bi);float ht=ht0*(1.28-rr*.62)*(.26+1.20*crev*crev+.75*(w-.42));ht=max(ht,0.);
+          float a=1.-exp(-d*dt/R*mix(8.,17.,eA[e].w)*fade);float sh=textureLod(uV,(p+S*.13)*.62+sd*1.7-fl,0.).g-m.g;float lt=clamp(.35+.65*dot(dn,S)*rr-sh*3.2,.03,1.4);vec3 sm=vec3(.074,.062,.055)*(vec3(.05,.06,.08)+fSun*.085*lt)*smoothstep(.0,.35,age+.12);
           L+=T*a*(bbr(ht)*mix(5.,15.,smoothstep(.55,1.1,ht))+sm*(1.-smoothstep(.2,.8,ht)*.7));T*=1.-a;if(T<.015)break;}
         c=c*T+L;}}
     void main(){vec3 ro,rd;camRay(gl_FragCoord.xy,ro,rd);rInit(gl_FragCoord.xy,uSeed);float dt=rnd()-.5;FHit h;h.t=1e5;vec3 c,S=uPS;float tm=${far.toFixed(1)}*.98;

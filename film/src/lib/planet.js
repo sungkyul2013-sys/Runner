@@ -25,7 +25,7 @@ export const PLANET=/*glsl*/`
       c+=(day*vec3(.55,.75,1.1)*.030+vec3(.0042,.0055,.0085)*cl*(.6+.8*(cl-sh)))*uMoon*smoothstep(.05,-.12,mu);
       L+=T*c;T=vec3(0);}
     return L;}
-  vec3 stars(vec3 d){vec3 c=vec3(0);for(int k=0;k<2;k++){float S=k==0?190.:420.;vec3 q=d*S;vec3 i=floor(q);vec3 r=h33(i);vec3 p=(i+.25+.5*r)/S;float z=length(normalize(p)-d)*S;float m=h31(i+7.);m=k==0?smoothstep(.990,1.,m)*4.2:smoothstep(.980,1.,m)*1.3;m*=m;c+=m*mix(vec3(1.,.76,.55),vec3(.68,.82,1.),r.y)*exp(-z*z*(k==0?62.:16.));}
+  vec3 stars(vec3 d){vec3 c=vec3(0);for(int k=0;k<2;k++){float S=k==0?190.:420.;vec3 q=d*S;vec3 i=floor(q);vec3 r=h33(i);vec3 p=(i+.25+.5*r)/S;float z=length(normalize(p)-d)*S;float m=h31(i+7.);m=k==0?smoothstep(.9955,1.,m)*3.6:smoothstep(.988,1.,m)*.95;m*=m;c+=m*mix(vec3(1.,.76,.55),vec3(.68,.82,1.),r.y)*exp(-z*z*(k==0?150.:38.))*1.5;}
     float b=exp(-pow(dot(d,normalize(vec3(.35,.72,.6))),2.)*14.);float n=fbm3(d*4.,5);c+=vec3(.030,.026,.034)*b*smoothstep(.32,.8,n)*(1.-.75*smoothstep(.45,.7,fbm3(d*9.+4.,4)));return c;}
   vec3 sunDisk(vec3 d,float k){float m=dot(d,uPS);return vec3(1.,.96,.90)*smoothstep(.999965,.999985,m)*900.*k+mix(vec3(1.),uSunC,.5)*pow(max(m,0.),6000.)*16.*k+uSunC*(pow(max(m,0.),420.)*1.2+pow(max(m,0.),42.)*.07)*k;}
 `;

@@ -23,9 +23,11 @@ const ctx={renderer,W,H,asp:W/H,THREE,q:+(Q.get('q')||1),seed:0,jx:0,jy:0,lx:0,l
   // sub-pixel jitter + thin lens (focal plane kept fixed by shearing the frustum)
   lens(cam,focus=10,ap=0){
     cam.aspect=W/H;cam.updateProjectionMatrix();const e=cam.projectionMatrix.elements;
-    e[8]+=this.jx*2/W;e[9]+=this.jy*2/H;
+    e[8]+=this.jx*2/W;e[9]+=this.jy*2/H;this._p=cam.position.clone();this._m=cam.projectionMatrix.clone();
     if(ap>0){const lx=this.lx*ap,ly=this.ly*ap;e[8]-=lx*e[0]/focus;e[9]-=ly*e[5]/focus;cam.translateX(lx);cam.translateY(ly);}
-    cam.updateMatrixWorld(true);cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert();}
+    cam.updateMatrixWorld(true);cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert();},
+  // back to the pinhole: particles carry their own analytic defocus, so lens samples never show up as separate copies
+  pin(cam){cam.position.copy(this._p);cam.projectionMatrix.copy(this._m);cam.updateMatrixWorld(true);cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert();}
 };
 const loaded={};
 async function get(id){if(!loaded[id]){const m=await import(`./scenes/${id}.js`);loaded[id]=await m.default(ctx);}return loaded[id];}

@@ -18,13 +18,13 @@ export default async function(ctx){
   const cw=Math.round(W*.5),ch=Math.round(H*.5);const cRT=rt(cw,ch);
   const clouds=new RayPass(SKY9+/*glsl*/`
     uniform highp sampler3D uV;uniform vec3 uOff;
-    const float B0=-16.,B1=30.;uniform vec3 uOffV;
+    const float B0=-16.,B1=30.;uniform vec3 uOffV,uAx;uniform vec4 uJet;
     // signed field: >0 inside cloud, <0 roughly proportional to distance from it
     float dens(vec3 p,bool hi){vec3 q=p+uOff;float y=(p.y-B0)/(B1-B0);
       vec4 lo=textureLod(uV,vec3(q.x*.0023,.31,q.z*.0023)+.17,0.),l2=textureLod(uV,vec3(q.x*.0067,.73,q.z*.0067),0.);
       float h=lo.a*.62+lo.g*.38;float tow=smoothstep(.40,.66,h);float top=mix(.19,.95,tow*tow*(3.-2.*tow))+(l2.g-.5)*.30*(.35+tow);
       vec4 a=textureLod(uV,vec3(q.x,q.y*1.12,q.z)*.0131,0.);float shape=a.g*.60+a.r*.40;
-      float d=min((top-y)*3.4,1.3)-(1.-shape)*1.25+.36;if(d<=0.||y<0.||y>1.)return min(d,-.02);
+      float d=min((top-y)*3.4,1.3)-(1.-shape)*1.25+.36;{vec3 w=p-uJet.xyz;float k=length((w-uAx*dot(w,uAx))*vec3(1.,1.35,1.))*(.72+.62*a.g);d-=uJet.w*2.6*smoothstep(34.,8.,k);}if(d<=0.||y<0.||y>1.)return min(d,-.02);
       if(hi){vec4 e=textureLod(uV,q*.043+vec3(0,uTime*.006,0),0.);d-=(1.-(e.g*.55+e.b*.45))*.50*(1.-min(d*1.1,1.));if(d>0.){vec4 e2=textureLod(uV,q.zxy*.137,0.);d-=(1.-e2.b)*.24*(1.-min(d*1.8,1.));}}
       return d<=0.?-.02:min(d*3.4,1.6);}
     float hg(float c,float g){float k=1.+g*g-2.*g*c;return (1.-g*g)/(k*sqrt(k))*.0796;}
@@ -40,7 +40,7 @@ export default async function(ctx){
           else dt=max(dt,-d*7.);
           t+=dt;}
         if(rd.y<0.&&T>.02){float ap=exp(-max(tb,0.)*.004);col+=T*mix(bg*.9,vec3(.05,.045,.07),ap);T=0.;}}
-      col+=T*bg;O=vec4(min(col,vec3(200.)),1);}`,{...U,uOffV:{value:new THREE.Vector3()}});
+      col+=T*bg;O=vec4(min(col,vec3(200.)),1);}`,{...U,uOffV:{value:new THREE.Vector3()},uAx:{value:new THREE.Vector3(0,0,-1)},uJet:{value:new THREE.Vector4()}});
   const up=new FSPass(`uniform sampler2D t;void main(){vec2 s=vec2(textureSize(t,0));vec2 u=gl_FragCoord.xy/(s*${(1/.5).toFixed(3)});O=vec4(textureLod(t,u,0.).rgb,1);gl_FragDepth=1.;}`,{t:{value:cRT.texture}});
   const JU=jetUniforms(3);JU.jS.value=.1;
   const jp=new RayPass(SKY9+RT_GLSL+jetGLSL(3)+/*glsl*/`
@@ -67,9 +67,9 @@ export default async function(ctx){
       void main(){vec3 ro=(uM*vec4(cameraPosition,1.)).xyz,e=(uM*vec4(w,1.)).xyz;vec3 rd=e-ro;float L=length(rd);rd/=L; // local: axis +z from nozzle, unit = nozzle radius
         float a=dot(rd.xy,rd.xy),b=dot(ro.xy,rd.xy),c=dot(ro.xy,ro.xy)-1.7;float D=b*b-a*c;if(D<0.)discard;D=sqrt(D);float t0=max((-b-D)/a,0.),t1=min((-b+D)/a,L);float z0=(0.-ro.z)/rd.z,z1=(15.-ro.z)/rd.z;t0=max(t0,min(z0,z1));t1=min(t1,max(z0,z1));if(t1<=t0)discard;
         vec3 s=vec3(0);float dt=(t1-t0)/22.;float jt=h(vec3(gl_FragCoord.xy,uTime*60.));for(int i=0;i<22;i++){vec3 p=ro+rd*(t0+(float(i)+jt)*dt);float z=p.z,r=length(p.xy);float R=mix(.95,.42,smoothstep(0.,11.,z))*(1.+.05*(n(vec3(p.xy*3.,z*1.5-uTime*60.))-.5));
-          float cell=z/1.75;float dia=pow(.5+.5*cos(6.2832*cell),3.)*exp(-z*.17);float Rd=.62*abs(sin(3.14159*cell))+.10;
-          float core=exp(-pow(r/(R*.62),2.)*1.8)*exp(-z*.20);float shell=exp(-pow((r-R)/.16,2.))*exp(-z*.26);
-          s+=vec3(1.,.36,.10)*core*1.5+vec3(.42,.38,1.)*shell*.42+vec3(1.,.78,.52)*exp(-pow(r/(Rd*.55+.06),2.))*dia*5.5;s+=vec3(1.,.70,.42)*exp(-z*1.8)*exp(-r*r*1.6)*3.;}
+          float cell=z/1.75;float dia=pow(.5+.5*cos(6.2832*cell),2.)*exp(-z*.40);float Rd=.62*abs(sin(3.14159*cell))+.10;
+          float core=exp(-pow(r/(R*.62),2.)*1.8)*exp(-z*.24)*(.8+.5*n(vec3(p.xy*2.2,z*.9-uTime*46.)));float shell=exp(-pow((r-R)/.16,2.))*exp(-z*.26);
+          s+=vec3(1.,.36,.10)*core*2.6+vec3(.42,.38,1.)*shell*.20+vec3(1.,.74,.46)*exp(-pow(r/(Rd*.55+.10),2.))*dia*3.6;s+=vec3(1.,.70,.42)*exp(-z*1.8)*exp(-r*r*1.6)*3.;}
         gl_FragColor=vec4(s*dt*uI,1.);}`});
   jets.forEach(j=>{for(const s of[-1,1]){const m=new THREE.Mesh(flameG,fm());m.frustumCulled=false;m.userData={j,s};sc.add(m);fl.push(m);}});
   const pt=bokehPoints(2600,{soft:1,additive:false}),ps=new THREE.Scene();ps.add(pt);const vp=[...Array(900)].map(()=>[R(),R(),R(),R(),R()]);
@@ -79,7 +79,7 @@ export default async function(ctx){
   const path=t=>{const pitch=key([[-.3,.02],[.9,.05],[1.5,.42],[2.1,1.02],[2.67,1.28],[3,1.35]],t);return{pitch,roll:key([[-.3,.55],[.4,.18],[.95,-.95],[1.5,-.35],[2.1,.12],[3,.55]],t),yaw:key([[-.3,.10],[.8,.0],[1.5,-.08],[3,-.05]],t)};};
   const travel=[];{let x=0,y=0,z=0;for(let i=0;i<=360;i++){const t=-.5+i/100;const p=path(t);travel.push([x,y,z]);const v=.46*(1+.5*sstep(1.2,2.4,t));y+=Math.sin(p.pitch)*v*(1+1.6*sstep(1.5,2.6,t));z-=Math.cos(p.pitch)*v;x+=-.10*Math.sin(p.roll)*v*.6;}}
   const tr=t=>{const f=clamp((t+.5)*100,0,359.9),i=Math.floor(f),u=f-i;return travel[i].map((v,c)=>lerp(v,travel[i+1][c],u));};
-  return {spp:20,shutter:.55,cap:80,denoise:.6,
+  return {spp:36,shutter:.32,cap:80,denoise:.45,
     look:t=>({exposure:lerp(.80,.92,sstep(1.8,2.6,t)),bloom:.26,halation:.07,streak:.14,streakC:[1,.62,.36],grain:.030,vig:.42,contrast:1.20,sat:1.16,bloomThr:1.0,streakThr:4}),
     draw(t,target,c){
       const p=path(t),T=tr(t);U.uAlt.value=smoother(1.55,2.85,t);U.uOff.value.set(T[0]+SX,0,T[2]+SZ);const alt=5.5+T[1];
@@ -92,7 +92,7 @@ export default async function(ctx){
       const sh=.012;const cp=[bk.x+sh*fbm1(t*9,1),alt+bk.y+sh*fbm1(t*9.5,2),bk.z];const lead=sstep(1.7,2.7,t);const tg=[lerp(-.25,0,tilt),alt+.02-lead*.35,lerp(-.4,0,tilt)];
       cam.position.set(...cp);cam.up.set(0,1,0);cam.lookAt(...tg);cam.rotateZ(key([[-.3,.18],[.5,-.05],[1.2,-.22],[2.1,.08],[2.8,.2]],t)+.006*fbm1(t*8,3));cam.fov=key([[-.3,46],[.9,42],[1.6,46],[2.67,50]],t);cam.updateMatrixWorld(true);
       c.lens(cam,Math.max(.6,D-.35),.006);
-      const cu=clouds.u;cu.uTime.value=t;const Tp=tr(t+.5*.55/24/c.n),Tm=tr(t-.5*.55/24/c.n);cu.uOffV.value.set(Tp[0]-Tm[0],0,Tp[2]-Tm[2]);clouds.cam(cam,cRT,c).render(r,cRT);up.render(r,target);r.autoClear=false;r.setRenderTarget(target);r.clearDepth();jets.forEach((j,i)=>{JU.jI.value[i].copy(j.matrixWorld).scale(new THREE.Vector3(10,10,10));JU.jM.value[i].copy(j.matrixWorld).invert();});jp.u.uTime.value=t;jp.cam(cam,target,c).render(r,target);
+      const cu=clouds.u;cu.uJet.value.set(0,alt,0,sstep(.02,.30,t));cu.uAx.value.set(0,Math.sin(p.pitch*.8),-Math.cos(p.pitch*.8));cu.uTime.value=t;const Tp=tr(t+.5*.32/24/c.n),Tm=tr(t-.5*.32/24/c.n);cu.uOffV.value.set(Tp[0]-Tm[0],0,Tp[2]-Tm[2]);clouds.cam(cam,cRT,c).render(r,cRT);up.render(r,target);r.autoClear=false;r.setRenderTarget(target);r.clearDepth();jets.forEach((j,i)=>{JU.jI.value[i].copy(j.matrixWorld).scale(new THREE.Vector3(10,10,10));JU.jM.value[i].copy(j.matrixWorld).invert();});jp.u.uTime.value=t;jp.cam(cam,target,c).render(r,target);
       const B=key([[-.3,.9],[.6,.7],[1.2,1.0],[1.6,1.5],[2.8,1.6]],t);JU.jB.value=B;
       for(const m of fl){const j=m.userData.j;const s=.062;const L=new THREE.Matrix4().multiplyMatrices(j.matrixWorld,new THREE.Matrix4().makeTranslation(m.userData.s*.80,.02,8.9)).multiply(new THREE.Matrix4().makeScale(.56,.56,.56));m.material.uniforms.uM.value.copy(L).invert();m.matrixAutoUpdate=false;m.matrix.copy(L).multiply(new THREE.Matrix4().makeTranslation(0,0,7.5)).multiply(new THREE.Matrix4().makeRotationX(Math.PI/2)).multiply(new THREE.Matrix4().makeScale(1.4,15,1.4));m.matrixWorldNeedsUpdate=true;m.material.uniforms.uTime.value=t;m.material.uniforms.uI.value=.62*B;}
       r.render(sc,cam);

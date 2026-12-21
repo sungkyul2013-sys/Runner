@@ -46,4 +46,4 @@ export function palm(F,TH){
 export function phalanx(w,L,tip){const h=w*.98,a=w*.49,b=h*.475,z0=-h*.30,z1=tip?-(L*1.02):-(L-h*.30);
   const body=(x,y,z)=>{const u=(z-z0)/(z1-z0),k=1-.05*u-.07*Math.sin(min(1,max(0,u))*3.14);let c;if(tip){const e=max(0,(u-.42)/.58);c=(Math.pow(Math.pow(abs(x)/a,2.5)+Math.pow(abs(y)/b,2.5)+Math.pow(e,2.5),.4)-1)*b;}else c=(sup(x/(a*k),y/(b*k),2.7)-1)*b;let d=smax(c,max(z-z0,tip?-1:z1-z),.03);d=smax(d,-(hypot(y,z)-h*.525),.022);return tip?d:smax(d,-(hypot(y,z+L)-h*.525),.022);};
   const zc=(z0+z1)*.5-(tip?.012:0),l=abs(z1-z0)*.5-h*(tip?.16:.30);const pad=(x,y,z)=>max((sup(x/(w*.335),(z-zc)/l,3.2)-1)*w*.30,-(y-h*.05));
-  return{shell:(x,y,z)=>{const d=body(x,y,z);return d>.05?d:smax(d,-(pad(x,y,z)-.006),.010);},pad:(x,y,z)=>{const d=body(x,y,z)+.0035;return d>.05?d:smax(d,pad(x,y,z)+.004,.016);},under:(x,y,z)=>body(x,y,z)+.013};}
+  return{shell:(x,y,z)=>{const d=body(x,y,z);return d>.05?d:smax(d,-(pad(x,y,z)-.009),.026);},pad:(x,y,z)=>{const d=body(x,y,z)+.0035;return d>.05?d:smax(d,pad(x,y,z)+.004,.016);},under:(x,y,z)=>body(x,y,z)+.013};}

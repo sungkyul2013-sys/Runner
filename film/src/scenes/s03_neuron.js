@@ -50,7 +50,7 @@ export default async function(ctx){
      vec3 c=mix(vec3(.030,.018,.016),vec3(.010,.022,.045),uMix)*(.7+.4*rd.y)+mix(vec3(.55,.20,.07),vec3(.05,.17,.42),uMix)*(pow(m,7.)*.36+pow(m,40.)*.7);O=vec4(c*(.55+.9*f),1);}`,{uL:U.uL,uMix:U.uMix});
   const pt=bokehPoints(1400),ps=new THREE.Scene();ps.add(pt);const D=[...Array(620)].map(()=>{const z=R()*46-4,a=R()*6.28,d=.4+R()*5;const p=path(z);return{x:p.x+Math.cos(a)*d*1.3,y:p.y+Math.sin(a)*d*.8,z:p.z,r:.006+R()*.014,w:R()*6.28,g:R()};});
   const cam=new THREE.PerspectiveCamera(46,ctx.asp,.03,120);
-  return {spp:60,shutter:.34,
+  return {spp:150,shutter:.34,
     look:t=>({exposure:1.08,bloom:.34,halation:.06,streak:.16,streakC:[.4,.65,1],grain:.034,vig:.5,contrast:1.24,sat:1.22,bloomThr:.7,streakThr:2.5}),
     draw(t,target,c){
       const z=key([[-.4,-1.5],[0,0],[1.0,9.5],[2.0,25],[2.4,33.5]],t);const e=path(z),q=path(z+4.2);const k=smoother(1.1,2.1,t);

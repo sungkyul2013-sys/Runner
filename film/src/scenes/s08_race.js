@@ -63,7 +63,7 @@ export default async function(ctx){
         if(max(kd.r,max(kd.g,kd.b))>.001){c+=kd*lampNEE(o,s.n,dt,true)*3.1416*.75;c+=kd*pl(o,s.n);vec3 d=cosDir(s.n);if(dot(d,s.g)>0.)c+=kd*trace2(o,d,-1.,5.,dt);}
         // clear coat / base specular
         float ps=(1.-Fc)*Fm,pp=Fc/(Fc+ps);pp=s.coat>0.?clamp(pp,.35,.95):0.;
-        if(rnd()<pp){float al=s.crough*s.crough+.0004;vec3 H=ggxH(s.n,V,al);vec3 d=reflect(rd,H);if(dot(d,s.g)>0.)c+=(s.coat*(.04+.96*schlick(max(dot(V,H),0.))))/pp*trace2(o,d,.004+s.crough*.1,60.,dt);}
+        if(rnd()<pp){float al=s.crough*s.crough+.0004;vec3 H=ggxH(s.n,V,al);vec3 d=reflect(rd,H);if(dot(d,s.g)>0.)c+=(s.coat*(.04+.96*schlick(max(dot(V,H),0.))))/pp*trace2(o,d,.004+s.crough*.1,34.,dt);}
         else{float al=s.rough*s.rough;vec3 H=ggxH(s.n,V,al);vec3 d=reflect(rd,H);if(dot(d,s.g)>0.)c+=(1.-Fc)*(F0+(1.-F0)*schlick(max(dot(V,H),0.))*(1.-s.rough*.75))*g1(max(dot(s.n,d),0.),al)/(1.-pp)*trace2(o,d,.02+s.rough*.15,s.rough>.3?16.:60.,dt);}
       }else{vec3 w=tunnel(ro,rd,0.,T);if(tf<T){tt=tf;vec3 p=ro+rd*tf;Fl f=road(p,tf);vec3 up=vec3(0,1,0),o=p+up*.0006;
           vec3 dl=cosDir(up);float sky=occCars(o,dl,3.,dt);c=f.al*(lampNEE(o,normalize(mix(up,f.n,.6)),dt,true)*3.1416*.75+irr(p,up)*.35*sky+pl(o,normalize(mix(up,f.n,.5))));
@@ -80,10 +80,10 @@ export default async function(ctx){
     [key([[-.3,.7],[1.2,.3],[2,.1],[3,-.3]],t),key([[-.3,13],[1.3,10.5],[2.1,8.8],[3,7.6]],t)]];
   const skid=t=>Math.max(0,.35+.9*fbm1(t*5.3,7))*(sstep(-.4,.0,t))+1.2*Math.exp(-Math.pow((t-.18)/.16,2))+1.0*Math.exp(-Math.pow((t-1.62)/.18,2));
   const flame=t=>[.52,.60,.70,.80].reduce((a,q,i)=>a+Math.exp(-Math.pow((t-q)/.016,2))*(1-.15*i),0);
-  return {spp:24,shutter:.36,cap:90,denoise:.65,
+  return {spp:44,shutter:.27,cap:90,denoise:.40,
     look:t=>({exposure:1.10+1.6*Math.pow(sstep(2.2,2.75,t),2),bloom:.15,halation:.07,streak:.10,streakC:[1,.62,.36],grain:.030,vig:.42,contrast:1.36,sat:1.20,bloomThr:.9,streakThr:3.4}),
     draw(t,target,c){
-      const sh=.36/24/c.n;U.uZ0.value=-t*V+7000;U.uZd.value=-V*sh;U.uExit.value=key([[-.3,300],[1.2,185],[1.9,96],[2.3,48],[2.67,17],[2.95,4]],t);
+      const sh=.27/24/c.n;U.uZ0.value=-t*V+7000;U.uZd.value=-V*sh;U.uExit.value=key([[-.3,300],[1.2,185],[1.9,96],[2.3,48],[2.67,17],[2.95,4]],t);
       const P=track(t),P2=track(t+.03);const M=new THREE.Matrix4(),q=new THREE.Quaternion(),e=new THREE.Euler(),one=new THREE.Vector3(1,1,1);
       for(let i=0;i<3;i++){const yaw=-(P2[i][0]-P[i][0])/.03*.055;const hv=.004*fbm1(t*19,i*7+20)+.0025*fbm1(t*41,i+3);M.compose(new THREE.Vector3(P[i][0],hv-.012,P[i][1]),q.setFromEuler(e.set(.0022*fbm1(t*17,i+5)-.004*(i===0?flame(t):0),yaw,.0035*fbm1(t*13,i*3+1))),one);U.cI.value[i].copy(M);U.cM.value[i].copy(M).invert();U.cP.value[i].set(t*V/.36+i,V/.36*sh,i===0?.0:0,0);U.cP.value[i].z=((t*5+i*.37)%1)<.5?1:.08;}
       const X=P[0][0],Z=P[0][1],sk=skid(t),fl=flame(t);U.uSpk.value.set(X,.10,Z+2.3,.55*Math.min(sk,1.6));U.uFl.value.set(X,.47,Z+2.75,1.5*fl);

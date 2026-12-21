@@ -49,8 +49,8 @@ export default async function(ctx){
       float R=r*(.62+1.05*yy)*pow(1.-yy,.72)*smoothstep(-.03,.10,y)*(1.-.12*yy);return (R-length(q.xz-c))/r;}
     float flame(vec3 p,float t){vec3 q=p-fpos;if(q.y<-.05||q.y>uFh*1.15)return 0.;
       float s=tongue(q,t,uFh,.105,vec2(-.01,0.),1.);s=max(s,tongue(q,t+4.,uFh*.70,.082,vec2(-.105,.03),21.));s=max(s,tongue(q,t+9.,uFh*.60,.078,vec2(.11,-.02),37.));s=max(s,tongue(q,t*1.1+2.,uFh*.42,.07,vec2(.03,.10),55.));
-      if(s<-.9)return 0.;float y=q.y/uFh;vec3 w=q*vec3(9.,3.6,9.)-vec3(0,t*7.5,0);float n=vn3(w)*.6+vn3(w*2.2+5.)*.28+vn3(w*4.7+9.)*.12;
-      s+=(n-.5)*(.7+1.5*y);if(s<=0.)return 0.;float sheet=1.-abs(vn3(w*.8+vec3(0,0,t*.8))*2.-1.);
+      if(s<-.9)return 0.;float y=q.y/uFh;vec3 w=q*vec3(9.,3.6,9.)-vec3(0,t*7.5,0);w+=(vec3(vn3(w*1.3+2.),vn3(w*1.3+17.),vn3(w*1.3+31.))-.5)*1.1;float n=vn3(w)*.52+vn3(w*2.2+5.)*.27+vn3(w*4.7+9.)*.14+vn3(w*9.6+4.)*.07;
+      s+=(n-.5)*(.7+1.5*y);if(s<=0.)return 0.;float sheet=1.-abs(vn3(w*.8+vec3(0,0,t*.8))*2.-1.);float s2=1.-abs(vn3(w*vec3(2.1,1.2,2.1)+vec3(7,0,t*1.3))*2.-1.);sheet=mix(sheet,sheet*(.35+1.1*s2*s2*s2),.75);
       float body=smoothstep(0.,.42,s),edge=smoothstep(0.,.10,s)*exp(-s*3.2);return (body*(.10+.86*sheet*sheet)+edge*.55)*smoothstep(1.12,.45,y)*(.45+.55*smoothstep(.0,.16,y));}
     float shadow(vec3 p,vec3 l,float j){vec3 d=l-p;float s=1.;for(int i=0;i<11;i++){float k=(float(i)+j)/11.;k*=k;vec3 q=p+d*k*.5;float g=ht(q.xy)-q.z;s=min(s,1.-smoothstep(-.004,.012,g));}return s;}
     vec3 lit(vec3 p,vec3 n,vec3 v,vec3 alb,float ro,vec3 l,float j){vec3 d=l-p;float D=dot(d,d);d/=sqrt(D);float nl=max(dot(n,d),0.);if(nl<=0.)return vec3(0);
@@ -76,8 +76,8 @@ export default async function(ctx){
       col+=fc*I*.0062*fire*haze*(.5+vn3(ro+rd*1.1+vec3(0,-uTime*.25,0)));
       // flame volume
       {vec2 o=ro.xz-fpos.xz,d=rd.xz;float a=dot(d,d),B=dot(o,d),C=dot(o,o)-.14;float D=B*B-a*C;
-       if(D>0.&&fire>.001){D=sqrt(D);float ta=max((-B-D)/a,0.),tb=min((-B+D)/a,t);if(tb>ta){float ds=(tb-ta)/30.;vec3 em=vec3(0);float T=1.;
-         for(int i=0;i<30;i++){vec3 x=ro+rd*(ta+(float(i)+j)*ds);float f=flame(x,uTime);if(f>.002){float y=x.y-fpos.y;float K=mix(1480.,2320.,pow(min(f,1.),.55))-y*260.;em+=T*blackbody(K)*vec3(1.,.90,.66)*pow(f,1.7)*ds*74.;T*=1.-min(f*ds*2.6,.5);}}
+       if(D>0.&&fire>.001){D=sqrt(D);float ta=max((-B-D)/a,0.),tb=min((-B+D)/a,t);if(tb>ta){float ds=(tb-ta)/42.;vec3 em=vec3(0);float T=1.;
+         for(int i=0;i<42;i++){vec3 x=ro+rd*(ta+(float(i)+j)*ds);float f=flame(x,uTime);if(f>.002){float y=x.y-fpos.y;float K=mix(1480.,2320.,pow(min(f,1.),.55))-y*260.;em+=T*blackbody(K)*vec3(1.,.90,.66)*pow(f,1.7)*ds*74.;T*=1.-min(f*ds*2.6,.5);}}
          col=col*T+em*min(fire,1.4);}}}
       // hero ember, up close: cracked glowing charcoal
       {vec3 o=ro-E;float b2=dot(o,rd),c2=dot(o,o);float dd=c2-b2*b2;vec3 pd=normalize(o-rd*b2);float R=Er*(.66+.55*vn3(pd*1.9+vec3(0,0,uTime*.5))+.10*vn3(pd*9.));
@@ -103,7 +103,7 @@ export default async function(ctx){
     const catchF=smoother(.98,1.75,t);const fl=1+.22*fbm1(t*9,2)+.12*fbm1(t*21,5);
     return{st,fire:catchF*fl*(1+.35*Math.exp(-Math.pow((t-1.35)/.22,2)))};};
   let S;
-  return {spp:24,shutter:.42,
+  return {spp:44,shutter:.42,
     look:t=>({exposure:1.0,bloom:.26,halation:.10,streak:.03,grain:.045,vig:.55,contrast:1.36,sat:1.12,streakC:[1,.6,.3],bloomThr:.9,fade:1}),
     begin(t){S=state(t);},
     draw(t,target,c){
@@ -118,10 +118,10 @@ export default async function(ctx){
       const sh=.006*(1-z);const px=tx+lerp(.16,.0,smoother(1.4,2.6,t))*Math.cos(t*.35)+sh*fbm1(t*1.6,31),py=ty-.05*(1-z)+sh*fbm1(t*1.7,37);
       lookAt(cam,[px,py,tz+dist],[tx,ty,tz],.004*fbm1(t*.9,3)+.05*z);
       const foc=lerp(dist-.0+(tz?0:0),dist,1);const fw=lerp(dist+tz-.05,dist,smoother(1.7,2.3,t));
-      c.lens(cam,Math.max(fw,.008),lerp(.012,.00035,Math.pow(z,.4)));
+      const ap=lerp(.012,.00035,Math.pow(z,.4));c.lens(cam,Math.max(fw,.008),ap);
       pass.cam(cam,target,c).render(r,target);
-      let n=0;const f=pts.material.uniforms;f.uFocus.value=fw;f.uAperture.value=0;f.uPx.value=1/H;
-      for(const p of P){const a=spark(p,t);if(!a)continue;const b=spark(p,t+.012)||a;const col=bb(a[4]);const g=Math.max(a[3],0);pts.setP(n++,a[0],a[1],a[2],a[5],g*col[0],g*col[1],g*col[2],1,b[0]-a[0],b[1]-a[1],b[2]-a[2]);}
+      let n=0;const f=pts.material.uniforms;f.uFocus.value=fw;f.uAperture.value=ap;f.uMaxCoc.value=.06;f.uPx.value=1/H;c.pin(cam);
+      for(const p of P){const a=spark(p,t);if(!a)continue;const b=spark(p,t+.0262/c.n)||a;const col=bb(a[4]);const g=Math.max(a[3],0);pts.setP(n++,a[0],a[1],a[2],a[5],g*col[0],g*col[1],g*col[2],1,b[0]-a[0],b[1]-a[1],b[2]-a[2]);}
       pts.commit(n);r.autoClear=false;r.setRenderTarget(target);r.render(ps,cam);r.autoClear=true;
     }};
 }

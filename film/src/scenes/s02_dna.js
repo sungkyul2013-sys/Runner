@@ -60,7 +60,7 @@ export default async function(ctx){
      gl_FragDepth=1.;O=vec4(c,1);}`,{uL:U.uL,uGlow:U.uGlow});
   const dust=bokehPoints(700),ds=new THREE.Scene();ds.add(dust);const D=[...Array(700)].map(()=>({s:R()*54,a:R()*6.28,d:.5+R()*6,r:.012+R()*.03,g:R(),w:R()*6}));
   const cam=new THREE.PerspectiveCamera(36,ctx.asp,.03,120);
-  return {spp:60,shutter:.40,
+  return {spp:84,shutter:.40,
     look:t=>({exposure:1.12,bloom:.30,halation:.09,streak:.04,streakC:[1,.55,.3],grain:.034,vig:.5,contrast:1.22,sat:1.1,bloomThr:.8}),
     draw(t,target,c){
       const s=key([[-.5,2],[0,3.8],[1.3,10.5],[2.67,19.5],[3.1,24.5]],t);const ang=key([[-.5,-.95],[.6,-.35],[1.6,.35],[2.7,1.05],[3.2,1.3]],t);

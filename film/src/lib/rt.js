@@ -46,8 +46,10 @@ export const RT_GLSL=/*glsl*/`
   // interpolated + geometric normal, material id
   int triInfo(int tri,vec2 bc,out vec3 N,out vec3 G){int q=tri*4;vec4 a=TF(q),b=TF(q+1),c=TF(q+2);G=normalize(cross(b.xyz-a.xyz,c.xyz-a.xyz));vec3 na=unoct(a.w),nb=unoct(b.w),nc=unoct(c.w);N=normalize(na*(1.-bc.x-bc.y)+nb*bc.x+nc*bc.y);if(dot(N,G)<0.)G=-G;return int(TF(q+3).x);}
   // rng + sampling
-  uint rS;void rInit(vec2 p,float s){rS=uint(p.x)*1973u+uint(p.y)*9277u*7919u+uint(s*26699.)+1u;rS^=rS<<13;rS*=1664525u;}
-  float rnd(){rS=rS*747796405u+2891336453u;uint w=((rS>>((rS>>28u)+4u))^rS)*277803737u;w=(w>>22u)^w;return float(w)*2.3283064365386963e-10;}
+  // every pixel walks a Kronecker sequence across the sub-frames (first 16 dimensions), so reflections and shadows converge like 1/n
+  const uint KA[16]=uint[16](1779033703u,3144134277u,1013904243u,2773480763u,1359893119u,2600822925u,528734635u,1541459225u,3418070365u,1654270251u,2438529371u,355462361u,1731405415u,2394180231u,3675008525u,1203062813u);
+  uint rS,rD,rN;void rInit(vec2 p,float s){rN=uint(s+.5);rD=0u;rS=(uint(p.x)+uint(p.y)*4099u)*747796405u+2891336453u;}
+  float rnd(){rS=rS*747796405u+2891336453u;uint k=rS;if(rD>=16u)k+=rN*2654435769u;uint w=((k>>((k>>28u)+4u))^k)*277803737u;w=(w>>22u)^w;if(rD<16u)w+=rN*KA[rD];rD++;return float(w>>8)*5.9604644775390625e-8;}
   void basis(vec3 n,out vec3 t,out vec3 b){float s=n.z>=0.?1.:-1.;float a=-1./(s+n.z),c=n.x*n.y*a;t=vec3(1.+s*n.x*n.x*a,s*c,-s*n.x);b=vec3(c,s+n.y*n.y*a,-n.y);}
   vec3 cosDir(vec3 n){float a=6.2831853*rnd(),r=rnd();vec3 t,b;basis(n,t,b);float s=sqrt(r);return normalize(t*cos(a)*s+b*sin(a)*s+n*sqrt(1.-r));}
   vec3 ggxH(vec3 n,vec3 v,float al){vec3 T,B;basis(n,T,B);vec3 V=normalize(vec3(dot(v,T)*al,dot(v,B)*al,max(dot(v,n),1e-3)));float l=V.x*V.x+V.y*V.y;vec3 t1=l>0.?vec3(-V.y,V.x,0.)/sqrt(l):vec3(1,0,0),t2=cross(V,t1);float r=sqrt(rnd()),p=6.2831853*rnd();float a=r*cos(p),b=r*sin(p);float s=.5*(1.+V.z);b=(1.-s)*sqrt(1.-a*a)+s*b;vec3 h=t1*a+t2*b+V*sqrt(max(0.,1.-a*a-b*b));h=normalize(vec3(h.x*al,h.y*al,max(h.z,1e-4)));return T*h.x+B*h.y+n*h.z;}

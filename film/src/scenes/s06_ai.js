@@ -19,7 +19,7 @@ export default async function(ctx){
   for(const f of [...F,TH]){f.L.forEach((L,j)=>{const id=f.n+j,w=f.w*(1-.07*j),h=w*.98;
       add(id,'dark',new THREE.CylinderGeometry(h*.445,h*.445,w*.80,48),[0,0,0],HX);
       for(const s of[-1,1]){add(id,'steel',new THREE.CylinderGeometry(h*.36,h*.40,.012,48),[s*w*.405,0,0],[0,0,s*-Math.PI/2]);add(id,'dark',new THREE.CylinderGeometry(h*.20,h*.20,.014,32),[s*w*.409,0,0],HX);}
-      const S=phalanx(w,L,j===2),lo=[-w*.62,-w*.62,-L*1.12],hi=[w*.62,w*.62,.02];add(id,'white',netMesh(S.shell,lo,hi,.0074));add(id,'rubber',netMesh(S.pad,lo,hi,.0090));add(id,'dark',netMesh(S.under,lo,hi,.0125));});}
+      const S=phalanx(w,L,j===2),lo=[-w*.62,-w*.62,-L*1.12],hi=[w*.62,w*.62,.02];add(id,'white',netMesh(S.shell,lo,hi,.0050));add(id,'rubber',netMesh(S.pad,lo,hi,.0064));add(id,'dark',netMesh(S.under,lo,hi,.0125));});}
   // ---- palm: sculpted in one piece
   {const Z=palm(F,TH),lo=[-.58,-.24,-.62],hi=[.52,.24,.68];add('h','white',netMesh(Z.shell,lo,hi,.0082));add('h','dark',netMesh(Z.under,lo,hi,.013));const q=hit(Z.under,[.03,.4,-.03],[0,-1,0],1);add('h','led',new THREE.TorusGeometry(.098,.0042,8,96),[.03,q[1]+.006,-.03],[Math.PI/2,0,0]);}
   // ---- wrist to face: the body this hand belongs to

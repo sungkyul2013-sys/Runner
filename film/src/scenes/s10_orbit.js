@@ -10,7 +10,7 @@ export default async function(ctx){
   const rnd=[...Array(420)].map(()=>[R(),R(),R(),R()]);const mk=(x,y,z,rx=0,ry=0,rz=0,s=1)=>new THREE.Matrix4().compose(new THREE.Vector3(x,y,z),new THREE.Quaternion().setFromEuler(new THREE.Euler(rx,ry,rz)),new THREE.Vector3(s,s,s));
   const ring=t=>mk(6,-15,-98,.10,.12+t*.035,-.07);
   const F=t=>[0,1,2].map(i=>{const o=[[0,0,0],[-1.5,-.42,1.5],[1.7,-.30,2.2]][i];const z=key([[-.4,8.6],[.25,-2.6],[.8,-20],[1.35,-58],[2.4,-160]],t);return[key([[-.4,.0],[.6,-.5],[1.3,-3.2],[2.4,-9]],t)+o[0]*(1+.7*sstep(.5,1.8,t)),key([[-.4,.1],[.5,-.25],[1.2,-1.6],[2.4,2]],t)+o[1],z+o[2],key([[-.4,.0],[.45,.22],[1.0,.75],[1.6,.2],[2.4,0]],t-i*.05)];});
-  return{spp:18,shutter:.5,cap:160,denoise:.55,
+  return{spp:44,shutter:.5,cap:160,denoise:.40,
     look:t=>({exposure:lerp(1.35,1.05,sstep(.9,1.4,t)),bloom:.22,halation:.05,streak:.055,streakC:[1,.70,.44],grain:.028,vig:.40,contrast:1.22,sat:1.12,bloomThr:1.1,streakThr:6}),
     draw(t,target,c){
       const sh=.5/24/c.n;const adv=t=>key([[-.4,14],[.4,0],[1.1,-26],[1.8,-44],[2.4,-54]],t);

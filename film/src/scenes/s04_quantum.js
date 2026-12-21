@@ -79,7 +79,7 @@ export default async function(ctx){
         l+=vec3(1.,.46,.16)*.030*exp(-length(cross(rd,vec3(0,.6,.05)-ro))*1.3);l*=.55+.75*exp(-pow(rd.y*1.9+.25,2.));c=mix(c,l*1.25,uL);}O=vec4(c,1);}`,{uL:{value:0}});
   const pt=bokehPoints(260),ps=new THREE.Scene();ps.add(pt);const D=[...Array(240)].map(()=>[(R()-.5)*3.2,R()*3.2-.9,(R()-.5)*3.2,R()*6.28,R()]);
   const cam=new THREE.PerspectiveCamera(40,ctx.asp,.004,40);
-  return {spp:44,shutter:.36,denoise:.4,
+  return {spp:104,shutter:.36,denoise:.32,
     look:t=>({exposure:1.05,bloom:.30,halation:.07,streak:.22,streakC:[1,.72,.42],grain:.032,vig:.5,contrast:1.24,sat:1.08,bloomThr:.8,streakThr:2.2}),
     draw(t,target,c){
       const u=clamp((t+.3)/2.5);const d=Math.exp(key([[-.3,Math.log(.105)],[.55,Math.log(.16)],[1.15,Math.log(.95)],[1.75,Math.log(1.95)],[2.3,Math.log(2.2)]],t));
@@ -87,13 +87,13 @@ export default async function(ctx){
       const ty=key([[-.3,-.355],[.6,-.350],[1.2,-.02],[1.75,.62],[2.3,.86]],t);
       const pos=[Math.sin(a)*Math.cos(el)*d,ty+Math.sin(el)*d*.75,.05+Math.cos(a)*Math.cos(el)*d];
       lookAt(cam,pos,[0,ty,.05*(1-u)],key([[-.3,.35],[.6,.12],[1.4,-.10],[2.3,-.04]],t)+.004*fbm1(t*3,4));cam.fov=key([[-.3,42],[1,44],[2.3,38]],t);
-      c.lens(cam,Math.max(.03,d*lerp(1,.86,sstep(.8,1.6,t))),lerp(.0012,.012,sstep(.5,1.5,t)));
+      const PF=Math.max(.03,d*lerp(1,.86,sstep(.8,1.6,t))),PA=lerp(.0012,.012,sstep(.5,1.5,t));c.lens(cam,PF,PA);
       haze.u.uTime.value=t;haze.u.uL.value=sstep(.45,1.15,t);haze.u.uLens.value.set(Math.max(.03,d*lerp(1,.86,sstep(.8,1.6,t))),lerp(0,.030,sstep(.5,1.4,t)),0);haze.cam(cam,target,c).render(r,target);r.autoClear=false;r.setRenderTarget(target);r.clearDepth();
       qp.intensity=.9*(1+.2*fbm1(t*20,2));die.material.uniforms.t.value=t;die.material.uniforms.g.value=lerp(.10,1.0,sstep(.35,1.0,t));
       const vis=sstep(.15,.75,t);env;for(const k in mats)mats[k].envMapIntensity=vis*1.05;
       r.render(sc,cam);
       psi.u.uTime.value=t+.4;psi.u.amp.value=key([[-.3,.42],[.4,.22],[.9,.30],[2.3,.9]],t);psi.u.mx.value=smoother(-.1,.75,t);psi.u.S.value=key([[-.3,.0052],[.5,.0060],[1.2,.0050],[2.3,.0052]],t);psi.cam(cam,target,c).render(r,target);
       let n=0;for(const k of D){const g=(.2+1.3*k[4]*k[4])*vis;pt.setP(n++,k[0]+Math.sin(t*.5+k[3])*.03,k[1]+t*.02,k[2],.0022+k[4]*.003,g,g*.72,g*.42,1);}
-      pt.material.uniforms.uPx.value=1/H;pt.commit(n);r.render(ps,cam);r.autoClear=true;
+      c.pin(cam);{const u=pt.material.uniforms;u.uPx.value=1/H;u.uFocus.value=PF;u.uAperture.value=PA;u.uMaxCoc.value=.05;}pt.commit(n);r.render(ps,cam);r.autoClear=true;
     }};
 }
