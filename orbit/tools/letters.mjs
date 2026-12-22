@@ -1,0 +1,6 @@
+// node letters.mjs NAME x0,y0,z0 x1,y1,z1 [max size] : small connected pieces inside a box of the converted (game space) model, to find badges and lettering
+import { probe } from './vehicle.mjs'; import { V } from './vehicles.mjs';
+const [name, a, b, mx = '.2'] = process.argv.slice(2), lo = a.split(',').map(Number), hi = b.split(',').map(Number); const { S, pieces, bbox } = await probe(name); const by = new Map();
+for (const s of S) for (const p of pieces(s)) { const [l, h] = bbox([p]); if (Math.max(...h.map((x, i) => x - l[i])) > +mx || !l.every((x, i) => (x + h[i]) / 2 >= lo[i] && (x + h[i]) / 2 <= hi[i])) continue; const k = s.node + ' | ' + (s.mat?.getName() || ''); if (!by.has(k)) by.set(k, []); by.get(k).push([l, h, p.idx.length / 3]); }
+for (const [k, l] of by) { const A = [0, 1, 2].map((i) => Math.min(...l.map((q) => q[0][i]))), B = [0, 1, 2].map((i) => Math.max(...l.map((q) => q[1][i]))); console.log(`${k} | n ${l.length} tris ${l.reduce((x, q) => x + q[2], 0)} | ${A.map((x) => x.toFixed(3))} .. ${B.map((x) => x.toFixed(3))} | ${l.slice(0, 4).map((q) => q[0].map((x, i) => ((x + q[1][i]) / 2).toFixed(2)).join(',') + ' s' + Math.max(...q[1].map((x, i) => x - q[0][i])).toFixed(3) + ' t' + q[2]).join(' ; ')}`); }
+void V;
