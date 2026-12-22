@@ -66,6 +66,6 @@ export default async function(ctx){
       lookAt(cam,ps_,[tg[0]+.10*sstep(.6,1.6,t)*(1-sstep(2.2,2.7,t)),tg[1],tg[2]+.42*sstep(.6,1.6,t)*(1-sstep(2.2,2.7,t))],key([[-.3,.12],[1,.0],[2.67,-.04]],t)+.004*fbm1(t*2,8));
       const camD=Math.hypot(cam.position.x-e[0],cam.position.y-e[1],cam.position.z-e[2]);const foc=lerp(camD,Math.max(.25,camD-S*.35),g);const ap=.020;c.lens(cam,foc,ap);
       bg.u.uTime.value=t;bg.u.C.value.set(...e);bg.u.g.value=I;bg.u.uWake.value=lerp(-60,640,Math.pow(sstep(.75,2.5,t),1.5));bg.u.uLit.value=.95;bg.u.uLens.value.set(foc,.028,0);bg.cam(cam,target,c).render(r,target);r.autoClear=false;r.setRenderTarget(target);r.clearDepth();r.render(sc,cam);
-      MIND.draw(r,cam,target,c,{t,o:e,S:S*1.0,g:G2,I:lerp(.55,1,g),H,foc,ap:.034});r.autoClear=true;
+      MIND.draw(r,cam,target,c,{t,o:e,S:S*1.0,g:G2,I:lerp(.55,1,g),H,foc,ap:.034,fine:sstep(1.17,1.6,t)});r.autoClear=true;
     }};
 }
