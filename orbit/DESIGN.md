@@ -59,6 +59,13 @@ three.js (WebGL2) with own shaders and pipeline. Shared GLSL library: atmosphere
 - Concepts: `manta` blended wing body, `frame` box wing, `sparrow` tiltrotor, `disc` ducted-fan disc, `sunleaf` solar high flyer (72 m span, 12 m/s), `icarus` human-powered.
 - Extreme speed: `raven` Mach 3.3 (ramjet share grows with Mach), `lance` Mach 10 scramjet waverider (works only at 25-75 kPa dynamic pressure above Mach 4.5, skin heats up).
 
+### Sea and rotor (user request)
+- `dart` 12 m fast boat (planing hull, 75 kn), `reef` jet ski, carrier `HANBADA` that the player can sail from the bridge (30 kn, launches and recovers aircraft while moving), harbour boats and ferries as traffic.
+- `heron` light helicopter, `anvil` heavy lifter: collective, cyclic, tail rotor torque, ground effect, translational lift, autorotation.
+- Land, step out, walk to a car and drive off: every craft can be left and entered anywhere, nothing loads in between.
+- Every craft has a finished interior with working instruments (first-person view), including the bridge, the cars and the capsule.
+- From the air the ground keeps a sharp texture at every height (fields, canopy, rock, sand, blocks); water shows waves, shore foam, wakes, depth colour and sun glitter.
+
 ## 6. Story (Korean voice)
 Player: **한이수**, test driver/pilot whose licence was revoked three years ago after a crash nobody would explain. Works nights as a ramp hand at the bay airport.
 A radio burst comes from an abandoned station, **등대**: the voice is the older sister **한이안**, reported dead with the crash. The operator **헬리온** denies the station still has crew.
