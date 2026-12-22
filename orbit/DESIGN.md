@@ -50,6 +50,15 @@ three.js (WebGL2) with own shaders and pipeline. Shared GLSL library: atmosphere
 | rocket | chase, porthole | stage, throttle, pitch program assist, orbit map |
 | parachute / wingsuit | third person | one stick, flare |
 
+### Rare craft (user request, everything obeys physics)
+- Micro: `mite` single-seat jet (4.4 m span, 170 kg), `jetwing` rider with four micro turbines (no gear, parachute landing).
+- Missiles flown by the player: `needle` cruise missile (terrain following, 25 min fuel), `comet` interceptor (9 s motor, then glide; turn costs speed).
+- Lighter than air: `lantern` hot-air balloon (envelope temperature, wind changes with height), `whale` airship (static lift, thrust vectoring).
+- Rockets: `spark` sounding rocket, `ladder` two-stage orbital rocket (mass falls as fuel burns, staging, gravity turn, Isp rises in vacuum).
+- Giants: `titan` 8-engine freighter (118 m span, 1100 t), `leviathan` ground-effect ship-plane (lift grows within half a span of the water), `nest` flying carrier that launches and recovers fighters.
+- Concepts: `manta` blended wing body, `frame` box wing, `sparrow` tiltrotor, `disc` ducted-fan disc, `sunleaf` solar high flyer (72 m span, 12 m/s), `icarus` human-powered.
+- Extreme speed: `raven` Mach 3.3 (ramjet share grows with Mach), `lance` Mach 10 scramjet waverider (works only at 25-75 kPa dynamic pressure above Mach 4.5, skin heats up).
+
 ## 6. Story (Korean voice)
 Player: **한이수**, test driver/pilot whose licence was revoked three years ago after a crash nobody would explain. Works nights as a ramp hand at the bay airport.
 A radio burst comes from an abandoned station, **등대**: the voice is the older sister **한이안**, reported dead with the crash. The operator **헬리온** denies the station still has crew.

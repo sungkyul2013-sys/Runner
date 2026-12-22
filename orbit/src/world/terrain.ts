@@ -200,6 +200,10 @@ export class Terrain {
     if (fine) { const a = Math.round((x0 + HALF) / 16), b = Math.round((z0 + HALF) / 16), M = L.m!; for (let j = 0, k = 0; j < 64; j++) for (let i = 0; i < 64; i++, k++) veg[k] = M[(((b + j) & 511) * 512 + ((a + i) & 511)) * 4 + 2]; } else { const o = { sd: 0, tree: 0, veg: 0 }; for (let j = 0, k = 0; j < 64; j++) for (let i = 0; i < 64; i++, k++) veg[k] = this.mask(x0 + i * 16 + 8, z0 + j * 16 + 8, o).veg * 255; }
     return { h, veg };
   }
+  /** 64x64 tree cover every 16 m from (x0, z0), or null while the data is still on its way */
+  trees(x0: number, z0: number): Uint8Array | null {
+    const L = this.lv[D0]; if (!this.has(x0, z0, x0 + 1023, z0 + 1023)) return null; const a = Math.round((x0 + HALF) / 16), b = Math.round((z0 + HALF) / 16), M = L.m!, o = new Uint8Array(4096); for (let j = 0, k = 0; j < 64; j++) for (let i = 0; i < 64; i++, k++) o[k] = M[(((b + j) & 511) * 512 + ((a + i) & 511)) * 4 + 1]; return o;
+  }
   /** level-3 data present for a rectangle */
   has(x0: number, z0: number, x1: number, z1: number) { const L = this.lv[D0]; for (let tj = Math.floor((z0 + HALF) / L.T); tj <= Math.floor((z1 + HALF) / L.T); tj++) for (let ti = Math.floor((x0 + HALF) / L.T); ti <= Math.floor((x1 + HALF) / L.T); ti++) { const k = ((tj & 3) * 4 + (ti & 3)) * 2; if (L.own[k] !== ti || L.own[k + 1] !== tj) return false; } return true; }
   normal(x: number, z: number, out: THREE.Vector3, e = 3) { return out.set(this.height(x - e, z) - this.height(x + e, z), 2 * e, this.height(x, z - e) - this.height(x, z + e)).normalize(); }

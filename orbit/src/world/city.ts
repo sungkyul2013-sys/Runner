@@ -44,6 +44,8 @@ export class City implements Carver {
       for (let q = 0; q < n - 1; q++) { const a = Math.min(x[q], x[q + 1]) - w, b = Math.max(x[q], x[q + 1]) + w, g = Math.min(z[q], z[q + 1]) - w, h = Math.max(z[q], z[q + 1]) + w; bb[0] = Math.min(bb[0], a); bb[1] = Math.min(bb[1], g); bb[2] = Math.max(bb[2], b); bb[3] = Math.max(bb[3], h); for (let v = Math.floor(g / 32); v <= Math.floor(h / 32); v++) for (let u = Math.floor(a / 32); u <= Math.floor(b / 32); u++) { const k = (v + 64) * 256 + u + 64; let l = grid.get(k); if (!l) grid.set(k, (l = [])); l.push(ei * 1024 + q); } } }
     c.bb = bb; c.grid = grid;
   }
+  /** 0 nothing built in this chunk's cell, 1 still loading, 2 ready */
+  cellState(i: number, j: number): 0 | 1 | 2 { const k = (i >> 3) + '_' + (j >> 3); if (!this.inR.has(k) && !this.inB.has(k)) return 0; const c = this.chunks.get(i + '_' + j); return this.cells.get(k)?.ok && c?.st === 2 && c.full ? 2 : 1; }
   // ------------------------------------------------------------- terrain cuts
   ready(x0: number, z0: number, x1: number, z1: number) { for (let g = Math.floor((z0 + HALF) / CH); g <= Math.floor((z1 + HALF) / CH); g++) for (let i = Math.floor((x0 + HALF) / CH); i <= Math.floor((x1 + HALF) / CH); i++) { if (!this.inR.has((i >> 3) + '_' + (g >> 3))) continue; const c = this.chunks.get(i + '_' + g); if (!c || c.st !== 2 || !c.full) return false; } return true; }
   carvers: ((x0: number, z0: number, s: number, n: number, h: Float32Array) => void)[] = [];
