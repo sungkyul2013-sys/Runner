@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { U } from '../core/shared';
+import { U, tier } from '../core/shared';
 import { CURVE, LIT, PREC } from '../core/glsl';
 /** shared vertex helpers: chunk origin in modelMatrix[3], visible fraction and growth hidden in the unused row */
 const VH = PREC + CURVE + /* glsl */ `
@@ -39,25 +39,26 @@ void bld(out vec3 p, out vec3 n){
 const VMAIN = /* glsl */ `void main(){ vec3 n; bld(vP, n); vN = n; vR = curve(vP, uCamAlt); gl_Position = projectionMatrix*viewMatrix*vec4(vR,1.); }`;
 const DMAIN = /* glsl */ `void main(){ vec3 n; bld(vP, n); vN = n; vR = vP; gl_Position = projectionMatrix*viewMatrix*vec4(vP,1.); }`;
 export const FACADE = /* glsl */ `
-uniform sampler2DArray uFa, uFn;
+uniform sampler2DArray uFa, uFn; uniform vec3 uFw[22]; // photographic skins (rgb, glass), relief (nx, ny, roughness, height), mean wall colour
 const vec3 TNT[12] = vec3[12](vec3(1.,.98,.94), vec3(.93,.9,.84), vec3(.8,.78,.76), vec3(1.08,1.07,1.05), vec3(.72,.62,.5), vec3(.5,.5,.53), vec3(.95,.84,.7), vec3(.62,.67,.72), vec3(1.1,1.08,1.02), vec3(.42,.36,.33), vec3(.85,.8,.68), vec3(1.05,1.,.92));
-/** what a wall is made of. returns layer, bay width, floor height; ground floor layer (or -1) and height in g */
-vec3 kind(float st, float sd, bool lng, float len, float H, out vec2 g, out vec3 tint, out float lit){
-  float a = fract(sd*.618034), b = fract(sd*.324718), c = fract(sd*.7548777); g = vec2(-1.,0.); tint = TNT[int(b*11.99)]; lit = .42;
-  if (st < .5) return vec3(a<.55?0.:1., 2.7, 2.95);
-  if (st < 1.5) return vec3(a<.4?2.:1., 3., 3.1);
-  if (st < 2.5) { tint = mix(vec3(1.), tint, .35); if (a<.25) g = vec2(b<.5?12.:13., 3.3); return vec3(c<.75?3.:2., 2.9, 3.); }
-  if (st < 3.5) { if (a<.3 && len>9.) g = vec2(b<.4?12.:14., 3.6); return lng ? vec3(c<.5?4.:5., 3., 3.) : vec3(17.,3.,3.); }
-  if (st < 4.5) { tint = mix(vec3(1.08,1.07,1.04), tint, .3); return lng ? vec3(6.,3.6,2.9) : vec3(17.,4.,2.9); }
-  if (st < 5.5) { g = vec2(b<.5?12.:13., 3.7); lit = .6; if (!lng && a<.5) return vec3(17.,3.,3.4); return vec3(a<.3?7.:a<.62?8.:a<.82?2.:1., 3.1, 3.5); }
-  if (st < 6.5) { g = vec2(b<.35?12.:14., 4.); lit = .3; return vec3(a<.5?7.:8., 3.2, 3.65); }
-  if (st < 7.5) { g = vec2(14.,5.); tint = mix(vec3(1.),tint,.25); lit = .34; return vec3(a<.6?9.:a<.85?10.:8., a<.6?3.:2.4, 4.); }
-  if (st < 8.5) { g = vec2(14.,6.); tint = vec3(1.); lit = .36; return vec3(a<.4?11.:a<.75?9.:10., 3.1, 4.1); }
-  if (st < 9.5) { lit = .1; tint = mix(vec3(1.),tint*1.1,.7); return vec3(15.,5.,5.); }
-  if (st < 10.5) { lit = .12; tint = mix(vec3(1.),tint,.5); return vec3(16.,4.2,3.7); }
-  lit = 0.; return vec3(a<.5?15.:1., 4., 3.);
+const vec2 FD[22] = vec2[22](vec2(2.7,2.95), vec2(2.7,2.95), vec2(3.,3.1), vec2(2.7,2.95), vec2(2.9,3.), vec2(3.,3.), vec2(3.,3.), vec2(3.1,3.), vec2(3.6,2.9), vec2(3.2,3.65), vec2(3.,3.6), vec2(3.,3.5), vec2(3.6,3.8), vec2(3.2,3.4), vec2(3.,4.), vec2(2.4,4.), vec2(3.,4.), vec2(3.2,4.2), vec2(3.,3.), vec2(3.,3.), vec2(5.,5.), vec2(4.2,3.7));
+/** what a wall is made of: upper skin; street level skin (or -1) and its height in g */
+float kind(float st, float sd, bool lng, float len, float H, out vec2 g, out vec3 tint, out float lit){
+  float a = fract(sd*.618034), b = fract(sd*.324718), c = fract(sd*.7548777); g = vec2(-1.,0.); tint = mix(vec3(1.), TNT[int(b*11.99)], .5); lit = .42; float shop = 22.+floor(fract(b*7.3)*2.999);
+  if (st < .5) return a<.4?0.:a<.72?1.:a<.86?3.:2.;
+  if (st < 1.5) return a<.45?2.:a<.7?3.:1.;
+  if (st < 2.5) { tint = mix(vec3(1.),tint,.6); if (a<.3) g = vec2(shop,3.4); return c<.72?4.:c<.86?1.:2.; }
+  if (st < 3.5) { if (a<.3 && len>9.) g = vec2(b<.65?shop:25.,3.7); return lng ? (c<.34?5.:c<.68?6.:7.) : (c<.6?19.:18.); }
+  if (st < 4.5) { tint = mix(vec3(1.05,1.04,1.02),tint,.3); return lng ? 8. : 18.; }
+  if (st < 5.5) { g = vec2(shop,3.7); lit = .6; if (!lng && a<.4) return c<.5?18.:19.; return a<.4?13.:a<.55?11.:a<.72?9.:a<.88?10.:12.; }
+  if (st < 6.5) { g = vec2(b<.4?shop:25.,4.); lit = .34; return a<.28?9.:a<.52?10.:a<.76?11.:12.; }
+  if (st < 7.5) { g = vec2(25.,5.); tint = mix(vec3(1.),tint,.5); lit = .36; return a<.4?14.:a<.65?15.:a<.85?16.:12.; }
+  if (st < 8.5) { g = vec2(25.,6.); tint = vec3(1.); lit = .38; return a<.38?17.:a<.64?14.:a<.84?15.:16.; }
+  if (st < 9.5) { lit = .1; return 20.; }
+  if (st < 10.5) { lit = .12; return 21.; }
+  lit = 0.; return a<.5?20.:1.;
 }
-vec3 room(vec2 f, vec2 sz, vec3 rd, vec2 id, float seed, float lit, vec3 lc, float day){
+vec3 room(vec2 f, vec2 sz, vec3 rd, vec2 id, float seed, float lit, vec3 lc, vec3 day){
   float h1 = hash12(id+seed), h2 = hash12(id*1.7+seed+9.), D = mix(3.2,6.5,h1); vec3 p = vec3(f*sz,0.), b = vec3(sz,D); rd.z = max(rd.z,.02);
   vec3 t3 = (vec3(rd.x>0.?b.x:0., rd.y>0.?b.y:0., b.z)-p)/(abs(rd)+1e-4)*sign(rd+1e-6); float t = min(abs(t3.x),min(abs(t3.y),t3.z)); vec3 q = p+rd*t; vec3 wall = mix(vec3(.62,.58,.5), vec3(.4,.44,.5), h2), c;
   if (t >= abs(t3.y)-1e-4) c = rd.y>0. ? vec3(.7) : mix(vec3(.24,.15,.08), vec3(.2,.2,.21), step(.5,h1)); else if (t >= t3.z-1e-4) { c = wall; float sh = step(q.y,sz.y*.62)*step(.2,fract(q.x*.7+h1)); c = mix(c, vec3(.16,.12,.09)*(.6+hash12(floor(vec2(q.x*5.,q.y*3.))+id)), sh*step(.35,h2)); } else c = wall*.8;
@@ -65,32 +66,56 @@ vec3 room(vec2 f, vec2 sz, vec3 rd, vec2 id, float seed, float lit, vec3 lc, flo
   vec3 lp = vec3(sz.x*.5, sz.y-.15, D*.45); float ld = distance(q,lp); vec3 e = c*lc*lit*(1.5/(1.+ld*ld*.35)); if (rd.y>0. && t >= abs(t3.y)-1e-4) e += lc*lit*smoothstep(.55,.35,max(abs(q.x-lp.x)*.8,abs(q.z-lp.z)))*2.2;
   return e + c*day*exp(-q.z*.55);
 }
-/** full wall surface; fills s, returns nothing hidden */
+float gGlass = 0.; vec2 wOff; float wSeed, wPerm, wLay;
+/** cell (bay, floor) to texture: every four bays pick one of the four photographed floors, so towers never repeat */
+vec3 cellUV(vec2 q){ float f = floor(q.y), r = wPerm > .5 ? floor(hash12(vec2(floor((q.x+wOff.x)*.25)*7.31+wSeed, f*3.17+wSeed*.7))*4.) : mod(f+wOff.y,4.); return vec3((q.x+wOff.x)*.25, 1.-(clamp(fract(q.y),.002,.998)+r)*.25, wLay); }
+float relief(vec2 q, float l){ return (textureLod(uFn,cellUV(q),l).w*2.-1.)*1.4; }
 void wallSurf(inout Surf s, vec3 N, vec2 uvm, float len, float H, float st, float sd, bool lng, vec3 p, vec3 v, float dist){
-  vec2 g; vec3 tint; float litp; vec3 k = kind(st, sd, lng, len, H, g, tint, litp); if (H < g.y*1.6) { g.x = -1.; g.y = 0.; }
-  float nb = max(1.,floor(len/k.y+.5)), nf = max(1.,floor((H-g.y)/k.z+.5)); bool gr = g.x >= 0. && uvm.y < g.y; float layer = gr ? g.x : k.x; vec2 q = vec2(uvm.x/len*nb, (uvm.y-g.y)/(H-g.y)*nf), sz = vec2(len/nb,(H-g.y)/nf); vec2 off = floor(vec2(hash12(vec2(sd,3.)),hash12(vec2(sd,17.)))*4.);
-  if (gr) { nb = max(1.,floor(len/4.+.5)); q = vec2(uvm.x/len*nb, clamp(uvm.y/g.y,.004,.996)); off.y = floor(hash12(vec2(sd,31.))*4.); sz = vec2(len/nb,g.y); litp = .85; tint = vec3(1.); }
-  if (uvm.y < 0.) { s.alb = vec3(.25); return; }
-  vec2 uv = vec2(q.x+off.x, -(q.y+off.y))*.25, dx = dFdx(q)*.25, dy = dFdy(q)*.25; dx.y = -dx.y; dy.y = -dy.y; vec4 a = textureGrad(uFa, vec3(uv,layer), dx, dy), n4 = textureGrad(uFn, vec3(uv,layer), dx, dy); float glass = smoothstep(.35,.65,a.a); if (dist>500.) glass = a.a;
-  vec3 T = normalize(cross(vec3(0.,1.,0.),N)); vec3 nn = vec3(n4.xy*2.-1., 0.)*(1.-glass); nn.z = sqrt(max(.05,1.-dot(nn.xy,nn.xy))); s.n = normalize(T*nn.x+vec3(0.,1.,0.)*nn.y+N*nn.z);
-  float vv = vnoise(uvm*vec2(.35,.12)+sd)*.16; s.alb = a.rgb*mix(tint*(1.-vv-.22*smoothstep(1.2,0.,uvm.y)), vec3(1.), glass); s.rough = mix(.86,.05,glass); s.spec = mix(.45,.6,glass); s.ao = n4.z*mix(.5,1.,smoothstep(-2.,16.,uvm.y));
-  vec2 id = floor(q)+off; float seed = sd*.37;
+  vec2 g; vec3 tint; float litp; float lay = kind(st, sd, lng, len, H, g, tint, litp); if (H < g.y*1.6) g = vec2(-1.,0.); vec2 k = FD[int(lay)]; bool flat_ = st > .6 && st < 8.6; float pa = flat_ ? min(H*.06,1.05) : 0.;
+  float nb = max(1.,floor(len/k.x+.5)), nf = max(1.,floor((H-g.y-pa)/k.y+.5)); bool gr = g.x >= 0. && uvm.y < g.y; vec2 q = vec2(uvm.x/len*nb, (uvm.y-g.y)/(H-g.y-pa)*nf), sz = vec2(len/nb,(H-g.y-pa)/nf);
+  wOff = floor(vec2(hash12(vec2(sd,3.)),hash12(vec2(sd,17.)))*4.); wSeed = mod(sd,911.); wPerm = nf > 4. ? 1. : 0.; wLay = lay;
+  if (gr) { nb = max(1.,floor(len/4.+.5)); q = vec2(uvm.x/len*nb, clamp(uvm.y/g.y,.004,.996)); wOff.y = floor(hash12(vec2(sd,31.))*4.); wPerm = 0.; wLay = g.x; sz = vec2(len/nb,g.y); litp = .9; tint = vec3(1.); }
+  if (uvm.y < 0.) { s.alb = vec3(.2); return; }
+  vec3 T = normalize(cross(vec3(0.,1.,0.),N)); float streak = vnoise(uvm*vec2(.9,.05)+sd)*vnoise(uvm*vec2(3.1,.11)+sd*1.7), blotch = vnoise(uvm*vec2(.13,.09)+sd*.31);
+  if (uvm.y > H-pa) { // parapet with a coping
+    vec3 w = uFw[int(lay)]*tint; vec4 d = texture(uDet,vec3(uvm*.4,8.)); float cap = smoothstep(H-.16,H-.14,uvm.y); s.alb = mix(w*mix(vec3(1.),d.rgb*2.,.6)*(1.-.5*streak*smoothstep(H-pa,H,uvm.y)), vec3(.4,.395,.38), cap); s.rough = .85; s.spec = .4; s.ao = 1.; return; }
+  vec2 dx = dFdx(q)*vec2(.25,-.25), dy = dFdy(q)*vec2(.25,-.25); float dz = 0., R = max(length(dx),length(dy)), lod = log2(max(R*float(textureSize(uFn,0).x),1e-4)); vec3 rd = vec3(dot(-v,T), -v.y, max(dot(v,N),.05)); lod = clamp(lod-.5,0.,6.);
+#if POM
+  if (dist < 80.) { // look past frames, balcony slabs and railings into their recesses
+    float dm = lay > 4.5 && lay < 7.5 && !gr ? 1.25 : .42, hs = .16, fade = smoothstep(80.,50.,dist), st_ = (dm+hs)/float(POM); vec2 sl = clamp(rd.xy/rd.z,-2.6,2.6)/sz*fade, lo = vec2(.01), hi = vec2(nb,gr?1.:nf)-.01; float z = -hs, z0 = z, e0 = 0.; vec2 qq = q; bool hit = false;
+    for (int i=0;i<=POM;i++) { qq = clamp(q+sl*z,lo,hi); float e = z+relief(qq,lod); if (e >= 0.) { if (i>0) { float w = e/(e-e0+1e-5); z = mix(z,z0,w); qq = clamp(q+sl*z,lo,hi); } hit = true; break; } e0 = e; z0 = z; z += st_; }
+    if (hit) { dz = z; q = qq; } }
+#endif
+  vec3 cuv = cellUV(q); vec4 a = textureGrad(uFa, cuv, dx, dy), n4 = textureGrad(uFn, cuv, dx, dy); float glass = dist > 400. ? a.a : smoothstep(.35,.65,a.a), h0 = (n4.w*2.-1.)*1.4; gGlass = glass;
+  vec3 nn = vec3(n4.xy*2.-1., 0.)*(1.-glass); nn.z = sqrt(max(.05,1.-dot(nn.xy,nn.xy))); s.n = normalize(T*nn.x+vec3(0.,1.,0.)*nn.y+N*nn.z);
+  vec3 al = a.rgb; if (dist < 22.) { float dk = smoothstep(22.,6.,dist)*(1.-glass); vec4 d = texture(uDet,vec3(uvm*.83,8.)); al *= mix(vec3(1.),d.rgb*2.,.55*dk); }
+  s.alb = al*mix(tint*(1.-.34*streak*smoothstep(0.,.5,uvm.y/H))*(.9+.2*blotch)*(1.-.18*smoothstep(1.,0.,uvm.y)), vec3(1.), glass); s.rough = mix(n4.z,.05,glass); s.spec = mix(.45, st > 6.5 ? 1.7 : st > 4.5 ? 1.1 : .8, glass); s.ao = mix(1.,.62,saturate(-h0/1.2)*smoothstep(200.,90.,dist));
+  vec2 id = floor(q)+floor(vec2(hash12(vec2(sd,5.)),hash12(vec2(sd,7.)))*97.); float seed = wSeed*.37;
   // recessed parts catch a real shadow from the parts in front
-  float selfS = 1.; vec3 L = vec3(dot(uSunDir,T), uSunDir.y, dot(uSunDir,N)); if (dist < 260. && L.z > .02) { float h0 = n4.w*2.-1.; vec2 m = L.xy/L.z/sz*.25; for (int i=0;i<3;i++) { float d = i==0?.18:i==1?.45:.95; float hh = textureGrad(uFn, vec3(uv+vec2(m.x,-m.y)*d,layer), dx, dy).w*2.-1.; selfS = min(selfS, 1.-smoothstep(.02,.12,(hh-h0)*1.4-d)); } selfS = mix(1.,selfS,smoothstep(260.,170.,dist)); }
+  float selfS = 1.; vec3 L = vec3(dot(uSunDir,T), uSunDir.y, dot(uSunDir,N)); if (dist < 260. && L.z > .02) { vec2 m = L.xy/L.z/sz; float l2 = max(lod,1.); for (int i=0;i<4;i++) { float t = i==0?.07:i==1?.22:i==2?.55:1.1; selfS = min(selfS, 1.-smoothstep(.02,.1,relief(q+m*t,l2)-h0-t)); } selfS = mix(1.,selfS,smoothstep(260.,170.,dist)); }
   s.metal = selfS; // borrowed below
-  if (glass > .02) {
-    float r = hash12(id*1.31+seed), on = step(1.-litp*uNight, r); vec3 lc = mix(vec3(1.,.72,.42), vec3(.82,.92,1.), step(.62,hash12(id+seed*3.))) ; float res = st<4.5?1.:0.; lc *= .55; if (gr) lc *= 1.6;
-    vec3 day = ambientCube(N)*.5*(1.-uNight); vec3 in_;
-    if (dist < 230.) { vec3 rd = vec3(dot(-v,T), -v.y, dot(-v,-N)); in_ = room(fract(q), sz, normalize(rd), id, seed, on, lc, 1.)*vec3(1.); in_ = in_*mix(day,vec3(1.),on*uNight); float cw = hash12(id+seed+5.)*.62*res, fx = fract(q.x); if (min(fx,1.-fx) < cw*.5) { float fold = .75+.25*sin(fx*sz.x*38.); vec3 cc = mix(vec3(.72,.68,.6),TNT[int(hash12(id+77.)*11.9)],.5)*fold; in_ = cc*(day*.8+lc*on*uNight*.32); } }
-    else in_ = vec3(.18)*day + lc*on*uNight*.4;
-    float pane = (hash12(id+floor(fract(q)*2.)*7.)-.5); s.n = normalize(s.n+(T*pane+vec3(0.,1.,0.)*(hash12(id+3.)-.5))*(st>6.5?.014:.03)); s.emit += in_*glass*(1.-.35*p5(1.-max(dot(N,v),0.))); s.alb = mix(s.alb, s.alb*.35, glass);
+  if (glass > .02 && !gr) {
+    float r = hash12(id*1.31+seed), on = step(1.-litp*uNight, r), u = hash12(id+seed*3.); vec3 lc = u < .55 ? vec3(1.,.7,.4) : u < .8 ? vec3(1.,.86,.66) : vec3(.84,.93,1.); lc *= mix(.5,1.,hash12(id+11.));
+    vec3 day = ambientCube(N)*.42, fab = al*mix(vec3(1.),mix(vec3(.8),TNT[int(hash12(id+77.)*11.9)],.6),st < 4.5 ? .8 : .2), in_ = fab*(day+lc*on*uNight*.34); float open_ = smoothstep(.13,.035,dot(al,vec3(.3,.6,.1)));
+#if ROOMS
+    if (dist < 240. && open_ > .02) in_ = mix(in_, room(fract(q), sz, normalize(rd), id, seed, on*uNight, lc*.5, day), open_*smoothstep(240.,160.,dist)); else
+#endif
+    in_ += lc*on*uNight*.12*open_;
+    vec2 pn = floor(fract(q)*2.); s.n = normalize(s.n+(T*(hash12(id+pn*7.)-.5)+vec3(0.,1.,0.)*(hash12(id+3.+pn)-.5))*(st > 6.5 ? .012 : .022)); s.emit += in_*glass*(1.-.6*p5(1.-max(dot(N,v),0.))); s.alb *= 1.-glass;
   }
-  if (gr && uNight > .01 && q.y > .73 && q.y < .95) s.emit += a.rgb*uNight*.85*step(.25,hash12(id+seed));
+  if (gr && uNight > .01) { float sg = hash12(floor(q)+seed); vec3 e = textureGrad(uFa, vec3(cuv.xy,wLay+10.), dx, dy).rgb; s.emit += e*uNight*mix(.35,1.,step(.22,sg))*1.5; }
 }
-void roofSurf(inout Surf s, vec3 N, vec3 uvm, float st, float sd, bool pitched, float dist, float edge){
-  float a = fract(sd*.618034), b = fract(sd*.324718); float layer = pitched ? (st<.5 && a<.8 ? 20. : 21.) : (b<.3?19.:18.); vec2 uv = pitched ? uvm.xy*vec2(.25,-.25) : (uvm.xy+vec2(floor(a*16.),floor(b*16.)))/16.; vec4 c = texture(uFa,vec3(uv,layer)), n4 = texture(uFn,vec3(uv,layer));
-  vec3 t = vec3(1.); if (pitched) { float k = fract(sd*.7548777); t = st<.5 ? (k<.5?vec3(1.):k<.68?vec3(1.7,1.1,.75):k<.8?vec3(.7,.95,1.35):k<.9?vec3(2.2,1.,.6):vec3(1.5,1.45,1.4)) : TNT[int(k*11.99)]*1.15; } else t = mix(vec3(1.),TNT[int(a*11.99)],.45);
-  s.alb = c.rgb*t; vec3 T = normalize(cross(vec3(0.,1.,0.),abs(N.y)>.999?vec3(0.,0.,1.):N)); vec3 B = cross(N,T); vec2 nn = n4.xy*2.-1.; s.n = normalize(N+(T*nn.x+B*nn.y)*.9); s.rough = pitched?.72:.92; s.ao = n4.z; if (!pitched) s.ao *= mix(.55,1.,smoothstep(0.,1.6,edge));
+void roofSurf(inout Surf s, vec3 N, vec3 uvm, float st, float sd, bool pitched, float dist, vec2 hs){
+  float a = fract(sd*.618034), b = fract(sd*.324718), k = fract(sd*.7548777); vec3 t = vec3(1.); vec4 c, n4; float bump = .9;
+  if (pitched) { float lay = st < .5 ? (a<.62?29.:a<.86?30.:31.) : 31.; vec3 uv = vec3(uvm.xy*vec2(.27,-.27)+vec2(a,b), lay); c = texture(uFa,uv); n4 = texture(uFn,uv); t = lay < 29.5 ? (k<.6?vec3(1.):k<.78?vec3(1.5,1.,.72):k<.9?vec3(.8,.95,1.25):vec3(1.7,.85,.55)) : lay < 30.5 ? (k<.5?vec3(1.):k<.75?vec3(1.25,.95,.75):vec3(.85,1.05,.9)) : (k<.3?vec3(1.):k<.5?vec3(.6,.75,1.05):k<.7?vec3(.62,.86,.7):k<.85?vec3(1.05,.6,.45):vec3(.45)); }
+  else {
+    vec2 L = hs*2.; float mn = min(L.x,L.y), mx = max(L.x,L.y); 
+    if (mn > 4. && mn < 40.) { // a whole photographed roof, repeated along long blocks
+      bool al = L.x > L.y; float n = max(1.,floor(mx/mn+.35)); vec2 e = (uvm.xy+hs)/L; float w = al ? e.x*n : e.y*n, ci = min(floor(w),n-1.); w -= ci; vec2 f = al ? vec2(w,e.y) : vec2(e.x,w); float h1 = hash12(vec2(ci+sd,2.)), h2 = hash12(vec2(ci*3.+sd,9.)); vec2 dx = dFdx(uvm.xy)/L*(al?vec2(n,1.):vec2(1.,n)), dy = dFdy(uvm.xy)/L*(al?vec2(n,1.):vec2(1.,n));
+      if (h1<.5) { f.x = 1.-f.x; dx.x = -dx.x; dy.x = -dy.x; } if (fract(h1*7.)<.5) { f.y = 1.-f.y; dx.y = -dx.y; dy.y = -dy.y; } vec3 uv = vec3((clamp(f,.004,.996)+vec2(step(.5,h2),step(.5,fract(h2*2.))))*.5, mn > 17. ? 28. : a < .5 ? 26. : 27.); c = textureGrad(uFa,uv,dx*.5,dy*.5); n4 = textureGrad(uFn,uv,dx*.5,dy*.5); t = mix(vec3(1.),TNT[int(a*11.99)],.3); }
+    else { vec4 d = texture(uDet,vec3(uvm.xy*.11,8.)), d2 = texture(uDet,vec3(uvm.xy*.017+a,8.)); vec3 base = b<.3 ? vec3(.12,.22,.16) : b<.75 ? vec3(.3,.3,.29) : vec3(.45,.45,.43); vec2 sm = abs(fract(uvm.xy*vec2(.9,.09))-.5); c = vec4(base*mix(vec3(1.),d.rgb*2.,.6)*mix(vec3(1.),d2.rgb*2.,.8)*(1.-.18*smoothstep(.47,.5,max(sm.x,sm.y))*smoothstep(160.,60.,dist)),0.); n4 = vec4(.5,.5,.9,.5); }
+  }
+  s.alb = c.rgb*t*(.86+.28*vnoise(uvm.xy*.21+sd)); vec3 T = normalize(cross(vec3(0.,1.,0.),abs(N.y)>.999?vec3(0.,0.,1.):N)), B = cross(N,T); vec2 nn = n4.xy*2.-1.; s.n = normalize(N+(T*nn.x+B*nn.y)*bump*smoothstep(400.,150.,dist)); s.rough = n4.z; s.ao = 1.;
 }
 `;
 export const BFRAG = LIT + FACADE + /* glsl */ `
@@ -98,11 +123,13 @@ in vec3 vP; in vec3 vR; in vec3 vUV; flat in vec4 vI; flat in vec3 vN; flat in v
 void main(){
   float dist = length(vP); vec3 v = -vP/dist, N = vN; bool ff = dot(N,v) > 0.; Surf s; s.alb=vec3(.4); s.emit=vec3(0.); s.metal=0.; s.spec=.5; s.ao=1.; s.rough=.9; s.n = ff ? N : -N; float self = 1.;
   if (vK.x < .5) { if (ff) { wallSurf(s, N, vUV.xy, vI.x, vI.y, vI.z, vI.w, vK.y>.5, vP, v, dist); self = s.metal; s.metal = 0.; } else { s.alb = vec3(.36,.35,.33); s.ao = .7; } }
-  else if (vK.x < 2.5) { bool pt = vK.x>1.5; float ed = pt ? 9. : vI.x>900. ? 9. : min(vI.x-abs(vUV.x), vK.y-abs(vUV.y)); roofSurf(s, N, vUV, vI.z, vI.w, pt, dist, ed); }
+  else if (vK.x < 2.5) { bool pt = vK.x>1.5; roofSurf(s, N, vUV, vI.z, vI.w, pt, dist, vI.x>900. ? vec2(500.) : vec2(vI.x, vK.y)); }
   else { s.alb = vec3(.3,.27,.23); s.ao = .5; }
   if (uWet>0. && s.n.y>.7) { s.alb *= 1.-.35*uWet; s.rough = mix(s.rough,.25,uWet*.7); }
+  gN = N; if (gGlass > .3 && dist < 700. && uTier > .5) { vec2 m = sunMask(vP); gRefl = cityHit(vP+N*1.6, reflect(-v,s.n), uSunE*transmittance((uCamAlt+vP.y)*.001,uSunDir.y), m.y); gRefl.a *= gGlass*smoothstep(700.,420.,dist); }
   float sh = sunShadow(vP, N)*self; o = vec4(applyAP(shade(s, vP, v, sh), vR), encD(vR));
 }`;
+const HFRAG = `precision highp float; in vec3 vP; uniform float uBase; out vec4 o; void main(){ o = vec4(vP.y-uBase, -9999., 0., 1.); }`;
 const DFRAG = `precision mediump float; out vec4 o; void main(){ o = vec4(1.); }`;
 // ------------------------------------------------------------------ roads
 const ROADV = PREC + CURVE + /* glsl */ `
@@ -147,8 +174,9 @@ void main(){
 }`;
 const mk = (v: string, f: string, u: Record<string, THREE.IUniform>, side: THREE.Side = THREE.DoubleSide) => new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: v, fragmentShader: f, uniforms: u, side });
 export function cityMats() {
-  const u = { ...U, uTallP: { value: new THREE.Vector4(0, 16000, 0, 0) } }, vh = VH + '#define GROW2 modelMatrix[1][0]\n';
-  return { u, box: mk(vh + BOXV + VMAIN, BFRAG, u), boxD: mk(vh + BOXV + DMAIN, DFRAG, u), pol: mk(vh + POLV + VMAIN, BFRAG, u), polD: mk(vh + POLV + DMAIN, DFRAG, u), road: mk(ROADV, ROADF, u), roadD: mk(PREC + 'void main(){ gl_Position = projectionMatrix*viewMatrix*vec4(modelMatrix[3].xyz+position,1.); }', DFRAG, u) };
+  const u: Record<string, THREE.IUniform> = { ...U, uFw: { value: new Float32Array(66).fill(.4) }, uBase: { value: 0 }, uTallP: { value: new THREE.Vector4(0, 16000, 0, 0) } }, hm = (v: string) => { const m = mk(v, HFRAG, u); m.blending = THREE.CustomBlending; m.blendEquation = THREE.MaxEquation; m.blendSrc = m.blendDst = THREE.OneFactor; m.depthTest = m.depthWrite = false; return m; }, vh = VH + '#define GROW2 modelMatrix[1][0]\n';
+  const DF = `#define POM ${{ low: 0, mid: 7, high: 12, ultra: 16 }[tier.name]}\n#define ROOMS ${tier.name === 'low' ? 0 : 1}\n`;
+  return { u, box: mk(vh + BOXV + VMAIN, DF + BFRAG, u), boxD: mk(vh + BOXV + DMAIN, DFRAG, u), boxH: hm(vh + BOXV + DMAIN), polH: hm(vh + POLV + DMAIN), pol: mk(vh + POLV + VMAIN, DF + BFRAG, u), polD: mk(vh + POLV + DMAIN, DFRAG, u), road: mk(ROADV, ROADF, u), roadD: mk(PREC + 'void main(){ gl_Position = projectionMatrix*viewMatrix*vec4(modelMatrix[3].xyz+position,1.); }', DFRAG, u) };
 }
 /** unit building: walls, two roof slopes, two ends, soffit */
 export function boxGeo(): { p: Float32Array; k: Float32Array; i: number[] } {

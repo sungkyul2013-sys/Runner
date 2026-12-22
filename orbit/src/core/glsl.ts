@@ -36,6 +36,8 @@ uniform vec4 uShadowS;         // cascade far distances, texel size
 uniform sampler2D uEnv;        // prefiltered sky probe (octahedral, mips by roughness)
 uniform sampler2D uLampT;      // night light map around the camera
 uniform vec4 uLampP;           // offset xz, 1/size, ground height
+uniform sampler2D uOccH, uOccA, uOccB; // city: roof and ground height, directional sky visibility (new, old)
+uniform vec4 uOccP, uOccQ; uniform float uOccF, uOccN, uTier;
 uniform sampler2DArray uDet;   // ground detail: colour ratio + height, then normal, ao, roughness at +12
 `;
 
@@ -132,7 +134,26 @@ vec3 lamps(vec3 p, vec3 n){
   vec2 uv = (p.xz+uLampP.xy)*uLampP.z+.5, e = abs(uv-.5); float h = p.y+uCamAlt-uLampP.w; float k = smoothstep(17.,5.,h)*smoothstep(-30.,-6.,h)*smoothstep(.5,.44,max(e.x,e.y));
   return textureLod(uLampT, uv, 0.).rgb*k*(.42+.58*n.y)*uNight;
 }
+vec4 occTap(sampler2D t, vec4 P, vec3 p, float w){
+  vec2 uv = (p.xz+P.xy)*P.z+.5, e = abs(uv-.5); float k = smoothstep(.49,.43,max(e.x,e.y)); if (k <= 0.) return vec4(0.,.5,0.,1.);
+  uv = clamp(uv, .5/uOccN, 1.-.5/uOccN); float a = floor(w), b = min(a+1.,7.); vec2 q = vec2(.25,.5);
+  vec4 o = mix(textureLod(t,(uv+vec2(mod(a,4.),floor(a*.25)))*q,0.), textureLod(t,(uv+vec2(mod(b,4.),floor(b*.25)))*q,0.), w-a); o.xyz = o.xyz*2.-1.; return mix(vec4(0.,.5,0.,1.), o, k);
+}
+/** xyz: mean open direction, w: open share of the sky */
+vec4 skyOcc(vec3 p){
+  float g = textureLod(uOccH, (p.xz+uOccP.xy)*uOccP.z+.5, 0.).g+uOccP.w, w = clamp(log2(max(p.y+uCamAlt-g-.6,0.)/1.2+1.)/.97, 0., 7.); vec4 o = occTap(uOccA, uOccP, p, w); if (uOccF < 1.) o = mix(occTap(uOccB, uOccQ, p, w), o, uOccF); return o;
+}
 struct Surf { vec3 alb; vec3 n; float rough; float metal; float ao; vec3 emit; float spec; };
+vec4 gRefl = vec4(0.); vec3 gN = vec3(0.,1.,0.);
+vec3 bounce(vec3 sunC, float V, float cl){ return mix(vec3(.25,.235,.21), vec3(.11,.11,.085), smoothstep(.72,1.,V))*(sunC*max(uSunDir.y,0.)*cl*mix(.10,.8,V*V)/PI+ambientCube(vec3(0.,1.,0.))*V); }
+/** the block across the street as seen in a pane: walks the city height map along r */
+vec4 cityHit(vec3 p, vec3 r, vec3 sunC, float cl){
+  float t = 3., b = uOccP.w; vec3 q; vec2 uv; float h, k = 0.; float tp = 0.;
+  for (int i=0;i<11;i++) { q = p+r*t; uv = (q.xz+uOccP.xy)*uOccP.z+.5; if (max(abs(uv.x-.5),abs(uv.y-.5)) > .5) break; h = textureLod(uOccH,uv,0.).r+b-uCamAlt; if (q.y < h) { k = 1.; break; } tp = t; t = t*1.42+2.; }
+  if (k < .5) return vec4(0.); for (int i=0;i<3;i++) { float m = (tp+t)*.5; q = p+r*m; uv = (q.xz+uOccP.xy)*uOccP.z+.5; h = textureLod(uOccH,uv,0.).r+b-uCamAlt; if (q.y < h) t = m; else tp = m; } q = p+r*t;
+  vec2 id = floor((q.xz+uCamW.xz)/18.); float s = fract(sin(dot(id,vec2(12.9898,78.233)))*43758.5453); vec3 al = mix(vec3(.2,.19,.18), vec3(.46,.43,.38), s); vec3 n = -normalize(vec3(r.x,0.,r.z)+1e-5); float y = q.y+uCamAlt; vec2 f = vec2(fract((abs(r.x)>abs(r.z)?q.z+uCamW.z:q.x+uCamW.x)/3.2), fract(y/3.4)); vec2 fw = vec2(t*.0025+.02); float win = smoothstep(.2-fw.x,.2+fw.x,f.x)*smoothstep(.86+fw.x,.86-fw.x,f.x)*smoothstep(.28-fw.y,.28+fw.y,f.y)*smoothstep(.8+fw.y,.8-fw.y,f.y)*smoothstep(160.,60.,t); al *= mix(1.,.38,win);
+  vec3 c = al*(sunC*max(dot(n,uSunDir),0.)*cl*.62/PI+ambientCube(n)*.62)+win*vec3(1.,.74,.45)*.22*uNight*step(.55,fract(s*7.+floor(y/3.4)*.37+floor(f.x+s*9.)*.61)); return vec4(c, 1.);
+}
 /** full opaque shading: sun + sky. v towards the camera, p camera-relative */
 vec3 shade(Surf s, vec3 p, vec3 v, float shadow){
   float nl = dot(s.n,uSunDir), nv = max(dot(s.n,v),1e-3); vec3 h = normalize(v+uSunDir);
@@ -143,10 +164,10 @@ vec3 shade(Surf s, vec3 p, vec3 v, float shadow){
   vec3 F = F_Schlick(f0,vh);
   vec3 col = vec3(0.);
   if (nl > 0. && sh > 0.) col += (diff*(1.-F)/PI + F*min(D_GGX(saturate(dot(s.n,h)),a)*V_Smith(nv,nl,a), 60.))*nl*sunC*sh;
-  vec3 amb = ambientCube(s.n), r = reflect(-v,s.n);
-  amb = mix(amb, vec3(dot(amb,vec3(.3,.55,.15)))*vec3(1.03,1.,.95), .38) + sunC*max(uSunDir.y,0.)*m.y*.026*(1.-.35*s.n.y); // light bounced off streets and walls
+  vec4 oc = skyOcc(p+gN*1.4); float vis = saturate(.5*oc.w+dot(oc.xyz,s.n)); vec3 r = reflect(-v,s.n), lb = bounce(sunC, oc.w, m.y);
+  vec3 amb = ambientCube(normalize(vec3(s.n.x,abs(s.n.y)+.6,s.n.z))); amb = mix(amb, vec3(dot(amb,vec3(.3,.55,.15)))*vec3(1.02,1.,.97), .22)*vis + lb*(1.-vis);
   float ro = saturate(pow(nv+s.ao, exp2(-16.*s.rough-1.))-1.+s.ao);
-  vec3 envc = envMap(r, s.rough)*mix(1., .35+.65*m.y, .5);
+  vec3 envc = mix(lb, envMap(r, s.rough)*mix(1., .35+.65*m.y, .5), smoothstep(.1,.48,.5*oc.w+dot(oc.xyz,r))); envc = mix(envc, gRefl.rgb, gRefl.a);
   vec3 lm = lamps(p, s.n);
   col += (diff*(amb+lm)*s.ao + (envc+lm*.18*s.rough)*envBRDF(f0,s.rough,nv)*ro);
   return col + s.emit;

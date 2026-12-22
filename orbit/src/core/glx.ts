@@ -33,3 +33,19 @@ export class TexArray {
   }
   allMips() { this.bind(); this.gl.generateMipmap(this.gl.TEXTURE_2D_ARRAY); }
 }
+
+/** draws straight into the layers of a TexArray from ordinary images: no pixel ever passes through the CPU */
+export class LayerPass {
+  private gl: WebGL2RenderingContext; private p: WebGLProgram; private f: WebGLFramebuffer; private vao: WebGLVertexArrayObject; private loc = new Map<string, WebGLUniformLocation | null>();
+  constructor(private r: THREE.WebGLRenderer, frag: string) {
+    const gl = (this.gl = r.getContext() as WebGL2RenderingContext), sh = (t: number, s: string) => { const o = gl.createShader(t)!; gl.shaderSource(o, '#version 300 es\n' + s); gl.compileShader(o); if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) console.error(gl.getShaderInfoLog(o)); return o; };
+    this.p = gl.createProgram()!; gl.attachShader(this.p, sh(gl.VERTEX_SHADER, 'out vec2 vUv; void main(){ vec2 q = vec2(float((gl_VertexID<<1)&2), float(gl_VertexID&2)); vUv = q; gl_Position = vec4(q*2.-1.,0.,1.); }')); gl.attachShader(this.p, sh(gl.FRAGMENT_SHADER, 'precision highp float; in vec2 vUv; out vec4 o; uniform sampler2D a, b; uniform vec4 k;\n' + frag)); gl.linkProgram(this.p); this.f = gl.createFramebuffer()!; this.vao = gl.createVertexArray()!;
+  }
+  image(im: TexImageSource, srgb: boolean) { const gl = this.gl, t = gl.createTexture()!; gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, t); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE); gl.texImage2D(gl.TEXTURE_2D, 0, srgb ? gl.SRGB8_ALPHA8 : gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, im); for (const [q, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, q, v); return t; }
+  draw(to: TexArray, layer: number, a: WebGLTexture, b: WebGLTexture | null, k: [number, number, number, number]) {
+    const gl = this.gl, L = (n: string) => { if (!this.loc.has(n)) this.loc.set(n, gl.getUniformLocation(this.p, n)); return this.loc.get(n)!; }; gl.bindFramebuffer(gl.FRAMEBUFFER, this.f); gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, to.id, 0, layer); gl.viewport(0, 0, to.w, to.h); gl.disable(gl.SCISSOR_TEST); gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE); gl.depthMask(false); gl.colorMask(true, true, true, true); gl.useProgram(this.p); gl.bindVertexArray(this.vao);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, a); gl.uniform1i(L('a'), 0); gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, b || a); gl.uniform1i(L('b'), 1); gl.uniform4f(L('k'), ...k); gl.drawArrays(gl.TRIANGLES, 0, 3); gl.bindVertexArray(null); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  }
+  drop(...t: WebGLTexture[]) { t.forEach((x) => this.gl.deleteTexture(x)); }
+  end() { this.gl.deleteProgram(this.p); this.gl.deleteFramebuffer(this.f); this.gl.deleteVertexArray(this.vao); this.r.state.reset(); }
+}

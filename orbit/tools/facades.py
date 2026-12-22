@@ -40,10 +40,13 @@ class F:
         hb = cv2.GaussianBlur(hw, (0, 0), 1.0); gx = (np.roll(hb, -1, 1)-np.roll(hb, 1, 1))/(2*px); gy = (np.roll(hb, 1, 0)-np.roll(hb, -1, 0))/(2*s.H/S)   # y up
         c = lambda q: q[96:-96, 96:-96]; gx, gy, ao = c(gx), c(gy), c(ao); l = s.t.mean(2); tb = cv2.GaussianBlur(l, (0, 0), .8); gx = gx*.6+(np.roll(tb, -1, 1)-np.roll(tb, 1, 1))*.35*(1-s.g); gy = gy*.6+(np.roll(tb, 1, 0)-np.roll(tb, -1, 0))*.35*(1-s.g)
         gx, gy = np.clip(gx, -2.2, 2.2), np.clip(gy, -2.2, 2.2); q = 1/np.sqrt(1+gx*gx+gy*gy); n = np.stack([-gx*q, -gy*q], 2)
-        al = s.a*s.t*(1-s.dirt[..., None]*np.array([.75, .82, .95])); f = lambda q: cv2.resize(q.astype(np.float32), (Z, Z), interpolation=cv2.INTER_AREA)
+        al = s.a*s.t*(1-s.dirt[..., None]*np.array([.75, .82, .95])); s.guide = np.clip((np.clip(al, 0, 1)*(.4+.6*ao[..., None])*(.8+.5*np.clip(n[..., 1:2], -.6, .6)))**(1/2.2), 0, 1); f = lambda q: cv2.resize(q.astype(np.float32), (Z, Z), interpolation=cv2.INTER_AREA)
         return np.clip(f(al), 0, 1), f(s.g), f(n)*.5+.5, f(ao), np.clip(f(h)/scale*.5+.5, 0, 1)
-L = []; META = []
-def add(name, f, bay, nb, nf, depth=1.4): L.append(f.done(depth)); META.append(dict(name=name, bay=bay, nb=nb, nf=nf, depth=depth)); print(name, end=' ', flush=True)
+L = []; META = []; GD = os.environ.get('GUIDES')
+def add(name, f, bay, nb, nf, depth=1.4):
+    L.append(f.done(depth))
+    if GD: os.makedirs(GD, exist_ok=True); cv2.imwrite(f'{GD}/{name}.png', cv2.cvtColor((f.guide*255).astype(np.uint8), cv2.COLOR_RGB2BGR)); np.savez_compressed(f'{GD}/{name}.npz', h=f.h.astype(np.float16), g=f.g.astype(np.float16))
+    META.append(dict(name=name, bay=bay, nb=nb, nf=nf, depth=depth)); print(name, end=' ', flush=True)
 FH = 3.15
 def ac(f, x, y): f.box(x, y, x+.8, y+.6, h=.5, col=(.62, .62, .58)); f.box(x+.08, y+.06, x+.55, y+.54, h=.47, col=(.2, .2, .2)); [f.box(x+.08, y+.06+i*.06, x+.55, y+.085+i*.06, h=.5, col=(.55, .55, .52)) for i in range(8)]
 def pipe(f, x, c=(.5, .5, .48)): f.box(x-.05, 0, x+.05, f.H, h=.12, col=c); [f.box(x-.08, y, x+.08, y+.06, h=.14, col=np.array(c)*.8) for y in np.arange(.4, f.H, 1.6)]
@@ -200,6 +203,63 @@ f = F(4., 4., (.2, .205, .215), 'grey_roof_tiles_02', 2., 1.); yy, xx = np.mgrid
 f = F(4., 4., (.4, .4, .42), 'box_profile_metal_sheet', 3., .35); 
 for q in range(9): f.box(q*4/9-.02, 0, q*4/9+.02, 4, h=.05, col=(.44, .44, .46))
 add('roof_metal', f, 1., 4, 4, .3)
+# ---- second set: more wall types, every floor line falls on a cell edge so floors can be shuffled
+def cells(f, B, H, fn):
+    for j in range(4):
+        for i in range(4): fn(i*B, j*H, i, j)
+# 22 brown tile mansion with solid parapets
+rng = np.random.default_rng(121); B = 3.1; f = F(4*B, 4*FH, (.26, .16, .11), 'square_tiled_wall', 1.2, .5)
+def c22(x, y, i, j):
+    f.box(x, y+1.15, x+B, y+FH-.12, h=-1.1, col=(.3, .21, .15)); f.window(x+.35, y+.15, x+B-.35, y+2.3, depth=1.22, mull=(1 if rng.random() < .6 else 3,), fc=(.5, .5, .5), sill=False); f.box(x, y, x+B, y+1.15, h=.05, col=(.27, .165, .115)); f.box(x, y+1.1, x+B, y+1.18, h=.12, col=(.6, .58, .54)); f.box(x-.1, y, x+.1, y+FH, h=.08, col=(.25, .15, .1)); f.box(x, y-.12, x+B, y+.02, h=.1, col=(.55, .52, .47))
+cells(f, B, FH, c22); add('mansion_brown', f, B, 4, 4)
+# 23 aluminium panel office, 24 dark tile office with square windows, 25 pale curtain wall
+rng = np.random.default_rng(122); B = 3.6; H = 3.8; f = F(4*B, 4*H, (.6, .62, .64), 'white_plaster_02', 6., .25)
+def c23(x, y, i, j):
+    f.window(x+.06, y+.95, x+B-.06, y+2.9, depth=.12, mull=(2,), fc=(.2, .21, .22), sill=False); [f.box(x+k*1.2-.012, y, x+k*1.2+.012, y+.92, h=-.03, col=(.2, .2, .21)) for k in range(4)]; [f.box(x+k*1.2-.012, y+2.93, x+k*1.2+.012, y+H, h=-.03, col=(.2, .2, .21)) for k in range(4)]; f.box(x, y-.015, x+B, y+.015, h=-.03, col=(.2, .2, .21)); f.box(x, y+2.9, x+B, y+2.98, h=.25, col=(.5, .52, .54))
+cells(f, B, H, c23); add('office_panel', f, B, 4, 4)
+rng = np.random.default_rng(123); B = 3.0; H = 3.5; f = F(4*B, 4*H, (.17, .13, .12), 'square_tiled_wall', 1.1, .5)
+def c24(x, y, i, j):
+    f.window(x+.5, y+.85, x+B-.5, y+2.75, depth=.35, mull=(1,) if (i+j) % 3 else (), fc=(.13, .12, .12), sill=False); f.box(x+.42, y+.75, x+B-.42, y+.85, h=.05, col=(.4, .38, .36)); f.box(x, y-.04, x+B, y+.04, h=.03, col=(.13, .1, .09))
+    if rng.random() < .25: f.box(x+.6, y+.1, x+1.5, y+.72, h=.45, col=(.62, .62, .58)); f.box(x+.7, y+.16, x+1.2, y+.66, h=.42, col=(.2, .2, .2))
+cells(f, B, H, c24); add('office_tile', f, B, 4, 4)
+def pale(seed):
+    f = curtain(seed, 3.0, 4.0, (.7, .72, .73), .9, 0., (.05, .062, .065)); return f
+add('curtain_pale', pale(54), 3., 4, 4)
+# 26 narrow mixed-use block: wide windows, brackets with condensers, film lettering, pipes
+rng = np.random.default_rng(125); B = 3.2; H = 3.3; f = F(4*B, 4*H, (.5, .48, .44), 'concrete_wall_008', 3., .9)
+def c26(x, y, i, j):
+    u = rng.random(); f.window(x+.25, y+.85, x+B-.25, y+2.65, depth=.14, mull=(1 if u < .5 else 3,), fc=(.55, .56, .57) if rng.random() < .6 else (.12, .12, .12)); f.box(x, y-.06, x+B, y+.06, h=.06, col=(.42, .4, .37))
+    if u < .4: ac(f, x+.4+rng.random()*1.4, y+.12)
+    if u > .7: f.box(x+.4, y+.95, x+B-.4, y+1.5, h=-.1, col=np.array([(.6, .1, .08), (.08, .25, .5), (.85, .85, .8), (.1, .4, .25)][rng.integers(4)]), glass=0)
+    if rng.random() < .2: f.box(x+.05, y+2.2, x+.2, y+H, h=.12, col=(.55, .55, .52))
+cells(f, B, H, c26); pipe(f, .1); add('mixed_old', f, B, 4, 4)
+# 27 side wall in tiles, 28 dark siding house, 29 house ground floors, 30 bars and restaurants at street level
+rng = np.random.default_rng(126); B = 3.; f = F(4*B, 4*FH, (.55, .47, .38), 'rounded_square_tiled_wall', 1.4, .8)
+def c27(x, y, i, j):
+    f.box(x, y-.03, x+B, y+.03, h=-.02, col=(.35, .3, .25)); u = rng.random()
+    if u < .4: f.window(x+.9, y+1.3, x+1.6, y+2.3, mull=(), rail=(.5,), fc=(.5, .5, .5))
+    elif u < .55: f.window(x+1.9, y+1.0, x+2.5, y+2.4, mull=(), fc=(.5, .5, .5))
+    elif u < .7: f.box(x+1.2, y+1.95, x+1.45, y+2.2, h=.12, col=(.6, .6, .58))
+cells(f, B, FH, c27); pipe(f, 2.95); pipe(f, 9.1); add('side_tile', f, B, 4, 4)
+f, B = house((.13, .135, .14), 'exterior_wall_cladding_03', 2., (.1, .1, .1), 14); add('house_dark', f, B, 4, 4)
+f = shops(64, ['nnng', 'gnns', 'ncnn', 'nngn']); add('shops_c', f, 4., 4, 4)
+# roofs from above: four different roofs per layer, each fills its quarter exactly
+def roofs(seed, cols, small):
+    global rng; rng = np.random.default_rng(seed); W = 24. if small else 48.; f = F(W, W, (.3, .3, .3), 'concrete_floor_02', 5., 1.); Q = W/2; k = 1. if small else 1.25
+    for n in range(4):
+        X, Y = (n % 2)*Q, (n//2)*Q; f.box(X, Y, X+Q, Y+Q, h=.7, col=(.5, .49, .46)); f.box(X+.35, Y+.35, X+Q-.35, Y+Q-.35, h=0., col=cols[n]); hx, hy = X+1.+rng.random()*(Q*.35), Y+1.+rng.random()*(Q*.4); w, d = (3.2, 4.2) if small else (7., 9.); f.box(hx, hy, hx+w, hy+d, h=2.8, col=(.56, .54, .5)); f.box(hx+.2, hy+.2, hx+w-.2, hy+d-.2, h=2.85, col=np.array(cols[n])*1.1)
+        occ = [(hx, hy, hx+w, hy+d)]; t = 0
+        while t < (7 if small else 16):
+            a, b = X+.9+rng.random()*(Q-3.2), Y+.9+rng.random()*(Q-2.6); m = int(rng.integers(1, 4 if small else 6)); e = (a, b, a+m*1.15*k, b+1.1*k); t += 1
+            if e[2] > X+Q-.7 or e[3] > Y+Q-.7 or any(not (e[2] < o[0] or e[0] > o[2] or e[3] < o[1] or e[1] > o[3]) for o in occ): continue
+            occ.append(e)
+            for q in range(m):
+                xx = a+q*1.15*k; f.box(xx, b, xx+k, b+k, h=1.2, col=(.64, .64, .61)); XX, YY = f.px(xx+.5*k, b+.5*k); r = int(.38*k/W*S); cv2.circle(f.h, (XX, YY), r, .95, -1); cv2.circle(f.a, (XX, YY), r, (.1, .1, .1), -1); cv2.circle(f.a, (XX, YY), max(1, r//4), (.4, .4, .4), -1)
+        if small and rng.random() < .7: c = f.px(X+Q-2.3, Y+Q-2.4); cv2.circle(f.h, c, int(1.1/W*S), 2., -1); cv2.circle(f.a, c, int(1.1/W*S), (.62, .66, .66), -1)
+        f.box(X+.7, Y+Q*.5, X+.85, Y+Q-.8, h=.3, col=(.6, .6, .58)); f.box(X+.7, Y+Q-.9, X+Q*.6, Y+Q-.75, h=.3, col=(.6, .6, .58))
+    return f
+GREY, GREEN, RED, WHITE, DARK = (.36, .36, .35), (.12, .25, .17), (.3, .15, .12), (.6, .6, .58), (.2, .2, .2)
+add('roofs_a', roofs(201, [GREY, GREEN, WHITE, GREY], True), 6., 4, 4, 3.); add('roofs_b', roofs(202, [DARK, GREY, GREEN, RED], True), 6., 4, 4, 3.); add('roofs_c', roofs(203, [GREY, WHITE, GREEN, DARK], False), 12., 4, 4, 3.)
 os.makedirs(OUT, exist_ok=True); A = np.concatenate([q[0] for q in L]); G = np.concatenate([q[1] for q in L]); N = np.concatenate([q[2] for q in L]); O = np.concatenate([q[3] for q in L]); Hh = np.concatenate([q[4] for q in L])
 u8 = lambda a: np.clip(a*255+.5, 0, 255).astype(np.uint8); np.savez(f'{OUT}/facades.npz', a=u8(A**(1/2.2)), g=u8(G), n=u8(N), o=u8(O), h=u8(Hh)); json.dump(META, open(f'{OUT}/facades.json', 'w'))
 n = len(L); c = 8; r = -(-n//c); im = np.zeros((r*256, c*256, 3), np.uint8)
