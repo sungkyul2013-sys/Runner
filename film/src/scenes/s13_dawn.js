@@ -1,58 +1,59 @@
-// XIII. Dawn. The ring becomes the rim of a new world; a hand has thawed a window; down in the dark someone lights the first fire.
+// XIII. Dawn. The accretion disc settles into the rings of a new world; the sun comes round its shoulder;
+// and down in the dark, someone lights the first fire.
 import * as THREE from 'three';
-import { RayPass, bokehPoints, rng, key, sstep, smoother, lerp, fbm1 } from '../lib/util.js';
+import { RayPass, key, sstep, smoother, lerp, fbm1 } from '../lib/util.js';
 import { RT_GLSL } from '../lib/rt.js';
 import { PLANET, planetTex } from '../lib/planet.js';
-import { HAND } from '../lib/glsl.js';
 import { globe } from '../lib/space.js';
 export default async function(ctx){
-  const{renderer:r,H}=ctx;const R=rng(133);const RND=RT_GLSL.slice(RT_GLSL.indexOf('// rng + sampling'),RT_GLSL.indexOf('float g1('));
-  const U={...await planetTex(),uPS:{value:new THREE.Vector3()},uSunC:{value:new THREE.Vector3(1,.80,.58)},uPR:{value:globe(-24,134,40)},uMoon:{value:.5},uAtm:{value:1},uD:{value:3.3},uGl:{value:1},uFr:{value:0},uSunK:{value:1},uFire:{value:0},uBlack:{value:1},uSharp:{value:0},uFireD:{value:new THREE.Vector3()}};
-  const p=new RayPass(PLANET+RND+HAND+/*glsl*/`uniform float uD,uGl,uFr,uSunK,uFire,uBlack,uSharp;uniform vec3 uFireD; // planet distance, glass distance, frost amount
-    const float HS=.215;
-    vec3 bg(vec3 rd){vec3 T;vec3 c=planet(vec3(0,0,uD),rd,rnd(),0.,T);c+=T*(stars(rd)*.45+sunDisk(rd,uSunK));c*=uBlack;float a=acos(clamp(dot(rd,uFireD),-1.,1.));c+=uFire*(vec3(1.,.42,.11)*exp(-pow(a/.0022,2.))*70.+vec3(1.,.36,.09)*exp(-pow(a/.0085,2.))*1.6+vec3(1.,.32,.07)*exp(-a/.020)*.16);return c;}
-    vec2 vor(vec2 p,out vec2 id){vec2 i=floor(p),f=fract(p);float d=9.,e=9.;for(int y=-1;y<2;y++)for(int x=-1;x<2;x++){vec2 g=vec2(x,y);vec2 o=vec2(h31(vec3(i+g,1.)),h31(vec3(i+g,2.)));float D=length(g+o-f);if(D<d){e=d;d=D;id=i+g;}else e=min(e,D);}return vec2(d,e);}
-    // breath on cold glass: a film of micro-droplets, coarser where it has had time to gather, with runs where it grew too heavy
-    float film(vec2 u){vec2 id;vec2 a=vor(u*1050.,id);float r1=.24+.34*h31(vec3(id,3.));float d1=smoothstep(r1,r1*.35,sqrt(a.x));vec2 b=vor(u*2300.+7.,id);float d2=smoothstep(.55,.1,sqrt(b.x));return clamp(d1*.62+d2*.38,0.,1.);}
-    float patch_(vec2 u){return clamp(.5+(fbm2(u*7.+2.,5)-.5)*.85+(fbm2(vec2(u.x*26.,u.y*5.)+9.,4)-.5)*.60,0.,1.);}
-    // a run of water: nearly straight, thinning out where it dries at the top, broken into short lengths, no tidy end
-    float run(vec2 u,float x,float y0,float y1,float w,float k){float cx=x+(vn2(vec2(u.y*17.,k*7.))-.5)*.0075+(vn2(vec2(u.y*70.,k*3.))-.5)*.0016;float v=clamp((y0-u.y)/(y0-y1),0.,1.);float ww=w*mix(.35,1.15,sqrt(v))*(.7+.6*vn2(vec2(u.y*120.,k)));float l=smoothstep(ww,ww*.35,abs(u.x-cx));
-      l*=smoothstep(0.,.12,v)*smoothstep(1.,.985,v);return l*mix(1.,smoothstep(.30,.48,vn2(vec2(u.y*64.,k+3.))),.75*(1.-v));}
-    void main(){vec3 ro,rd;camRay(gl_FragCoord.xy,ro,rd);rInit(gl_FragCoord.xy,uSeed);float tg=uGl/max(-rd.z,1e-3);vec2 u=(ro+rd*tg).xy;vec3 c;
-      if(uFr<=.001){c=bg(rd);}
-      else{vec2 h=u/HS;h+=(vec2(fbm2(h*4.,3),fbm2(h*4.+4.,3))-.5)*.030;float sd=max(handSD(h),-(h.y+.335+.05*sin(h.x*9.)))*HS;float fl=film(u),pa=patch_(u);float edge=length(u*vec2(.62,1.));
-        float wob=(fbm2(u*150.,3)-.5)*.0052;float melt=smoothstep(-.0030,.0042,sd+wob);float runs=0.;
-        for(int i=0;i<3;i++){float f=float(i);runs=max(runs,run(u,(f-1.)*.031+.004+.006*f*f*.5,-.045,-.155-.045*f,.0020+.0003*f,f));}
-        const vec4 RN[7]=vec4[7](vec4(-.243,.24,-.24,.0017),vec4(-.171,.24,-.02,.0021),vec4(-.236,.10,-.24,.0011),vec4(.158,.24,-.24,.0019),vec4(.214,.24,-.09,.0014),vec4(.301,.20,-.24,.0021),vec4(-.334,.20,-.24,.0016));
-        for(int i=0;i<7;i++){vec4 q=RN[i];runs=max(runs,run(u,q.x,q.y,q.z,q.w,float(i)+4.)*.96);}
-        melt*=1.-runs;melt=max(melt,.085*smoothstep(.35,.8,fbm2(u*vec2(60.,38.),4))*(1.-runs)); // a trace of skin left on the glass
-        float th=melt*(.62+.38*smoothstep(.05,.26,edge+(pa-.5)*.10))*uFr;float dens=th*(.55+.45*pa)*(.86+.20*fl);
-        // beads of water: along the outline, a few in the palm, larger ones strewn through the fog
-        vec2 id;vec2 v1=vor(u*300.,id);float rr=.15+.27*h31(vec3(id,4.));float near=smoothstep(.013,.001,abs(sd+.0025))*.42+.025*smoothstep(0.,-.02,sd)+.030;float keep=step(1.-near,h31(vec3(id,8.)));vec2 o2=vec2(h31(vec3(id,1.)),h31(vec3(id,2.)));vec2 dv=(u*300.-id-o2)/rr;float dl=dot(dv,dv);bool bead=dl<1.&&keep>.5&&uSharp>.02;
-        vec2 gr=vec2(film(u+vec2(.00028,0.))-fl,film(u+vec2(0.,.00028))-fl);vec3 d=rd;float ang=acos(clamp(dot(rd,uPS),-1.,1.));
-        vec3 glow=vec3(1.,.55,.23)*(4.6*exp(-ang*8.5)+1.9*exp(-ang*3.3))+vec3(.90,.42,.24)*.20*exp(-ang*1.1);vec3 cold=vec3(.012,.024,.044);
-        float rough=dens*.13;float a=6.2831853*rnd(),q=sqrt(-log(max(1.-rnd(),1e-4)))*rough;d=normalize(rd+vec3(vec2(cos(a),sin(a))*q+gr*dens*.10,0.));vec3 b=min(bg(d),vec3(mix(400.,10.,smoothstep(0.,.12,dens))));
-        vec3 sc=(glow*uSunK+cold)*(.42+.55*pa+.34*(fl-.4)*uSharp)*uBlack;c=mix(b,b*.42+sc,clamp(dens*1.22,0.,.94));
-        // droplets facing the sun catch it
-        c+=uSunC*pow(clamp(fl,0.,1.),4.)*pow(h31(vec3(floor(u*1050.),5.)),9.)*2.2*dens*exp(-ang*4.2)*uSunK*uBlack*uSharp;
-        if(bead){float z=sqrt(1.-dl);vec3 dd=normalize(rd+vec3(-dv*.62*(1.2-z),0.));float rim=smoothstep(1.,.55,dl);vec3 bc=bg(dd)*.92*rim+(glow*uSunK*uBlack)*(.10+.32*max(-dot(dv,normalize(uPS.xy)),0.))+vec3(1.,.86,.66)*pow(max(dot(normalize(vec3(dv,z)),normalize(vec3(uPS.xy*1.7,.55))),0.),60.)*3.*uBlack*exp(-ang*1.4);c=mix(c,bc,uSharp*smoothstep(1.,.85,dl));}
-        // the rim of gathered water where the hand pushed it aside
-        c+=uSunC*smoothstep(.0032,.0,abs(sd+wob-.0012))*(1.-runs)*.55*exp(-ang*3.2)*uSunK*uBlack*uFr;
-        // porthole: gasket, bevelled frame
-        float R0=.232,rad=length(vec2(max(abs(u.x)-.255,0.),u.y));float f=smoothstep(R0-.0015,R0+.0015,rad);if(f>0.){float k=(rad-R0)/.030;vec2 nn=normalize(vec2(sign(u.x)*max(abs(u.x)-.255,0.),u.y)+1e-5);float lit=max(dot(nn,-normalize(uPS.xy)),0.);vec3 fc=vec3(.012)+uSunC*(.55*pow(lit,2.)*smoothstep(.0,.25,k)*smoothstep(1.,.3,k)+.05*lit)*uSunK;c=mix(c,fc*uBlack*.6,f);}
-      }
-      O=vec4(min(c,vec3(260.)),1);gl_FragDepth=1.;}`,U);
-  const cam=new THREE.PerspectiveCamera(38,ctx.asp,.01,100),e=new THREE.Euler();const pt=bokehPoints(260,{soft:1}),ps=new THREE.Scene();ps.add(pt);const mote=[...Array(200)].map(()=>[R()-.5,R()-.5,R(),R(),R()]);
-  return{spp:44,shutter:.5,cap:200,denoise:.42,
-    look:t=>({exposure:lerp(3.2,1.12,sstep(.15,.75,t)),bloom:.26*(1-.4*sstep(2.7,3.2,t)),halation:.07,streak:.16*(1-sstep(2.3,2.9,t)),streakC:[1,.72,.46],grain:.028*(1-.35*sstep(2.9,3.3,t)),vig:.40,contrast:1.20,sat:1.22,bloomThr:1,streakThr:7}),
+  const{renderer:r}=ctx;const RND=RT_GLSL.slice(RT_GLSL.indexOf('// rng + sampling'),RT_GLSL.indexOf('float g1('));
+  const V=()=>new THREE.Vector3();
+  const U={...await planetTex(),uPS:{value:V()},uSunC:{value:new THREE.Vector3(1,.80,.58)},uPR:{value:globe(28,60,40)},uMoon:{value:1},uAtm:{value:1},uD:{value:3.3},uSunK:{value:1},uFire:{value:0},uFireR:{value:1},uBlack:{value:1},uFireD:{value:V()},uN:{value:V()},uRg:{value:1},uM1:{value:V()},uM2:{value:V()}};
+  // coastlines nobody has a map of
+  const WORLD=PLANET.replace('n=uPR*n;','n=uPR*n;n=normalize(n+.62*(vec3(vn3(n*1.55+3.),vn3(n*1.55+11.),vn3(n*1.55+19.))-.5)+.10*(vec3(vn3(n*6.+3.),vn3(n*6.+11.),vn3(n*6.+19.))-.5));');
+  if(WORLD===PLANET)throw Error('planet mapping changed');
+  const p=new RayPass(WORLD+RND+/*glsl*/`uniform float uD,uSunK,uFire,uFireR,uBlack,uRg;uniform vec3 uFireD,uN,uM1,uM2;
+    const float R0=1.34,R1=2.42;
+    float n1(float x,float s){float i=floor(x),f=fract(x);f=f*f*(3.-2.*f);return mix(h31(vec3(i,s,1.)),h31(vec3(i+1.,s,1.)),f);}
+    // optical depth across the rings: broad bands, a clean division, ringlets finer than the eye
+    float tauR(float r){float x=(r-R0)/(R1-R0);if(x<=0.||x>=1.)return 0.;
+      float b=.10+.55*smoothstep(.0,.10,x)*smoothstep(.34,.20,x)*.5+1.55*smoothstep(.24,.31,x)*smoothstep(.62,.56,x)+.62*smoothstep(.655,.675,x)*smoothstep(.985,.93,x);
+      b*=1.-.94*smoothstep(.612,.622,x)*smoothstep(.668,.656,x);b*=1.-.85*smoothstep(.855,.859,x)*smoothstep(.870,.866,x);
+      float w=n1(x*26.,1.)*.40+n1(x*83.,2.)*.32+n1(x*247.,3.)*.28;b*=mix(.42,1.65,w);b*=.72+.56*n1(x*760.,4.);
+      return b*.20*smoothstep(0.,.03,x)*smoothstep(1.,.98,x);}
+    // light scattered through ice: thin rings blaze towards the sun, dense ones go dark
+    vec3 rings(vec3 ro,vec3 rd,out float a,out float t){a=0.;t=1e9;float dn=dot(rd,uN);if(abs(dn)<1e-5)return vec3(0);t=-dot(ro,uN)/dn;if(t<=0.)return vec3(0);vec3 q=ro+rd*t;float r=length(q),tau=tauR(r);if(tau<=0.)return vec3(0);
+      float mu=max(abs(dn),.02),s0=dot(uPS,uN),mu0=max(abs(s0),.03);a=1.-exp(-tau/mu);
+      float b=dot(q,uPS),d2=r*r-b*b;float d=sqrt(max(d2,0.));float sh=b>0.?1.:smoothstep(.994,1.022,d);vec3 red=mix(vec3(1.,.30,.10),vec3(1.),smoothstep(1.004,1.05,b>0.?2.:d)); // the planet's shadow, its edge reddened by the air
+      float cs=dot(rd,uPS),g=.80;float ph=(1.-g*g)/pow(1.+g*g-2.*g*cs,1.5)*.36+.07;
+      float L=s0*-dn>0.?mu0/(mu0+mu)*(1.-exp(-tau*(1./mu0+1./mu))):mu0/max(abs(mu0-mu),1e-3)*abs(exp(-tau/max(mu0,mu))-exp(-tau/min(mu0,mu)));
+      float x=(r-R0)/(R1-R0);vec3 col=mix(vec3(1.,.80,.60),vec3(1.,.90,.78),smoothstep(.25,.6,x));col=mix(col,vec3(.80,.86,1.),.40*n1(x*31.,7.));float w=n1(x*41.,11.)*.42+n1(x*137.,12.)*.33+n1(x*420.,13.)*.25;col*=mix(vec3(.16,.13,.10),vec3(1.30),smoothstep(.22,.74,w)); // each ringlet its own ice and dust
+      return col*red*uSunC*L*ph*sh*.95+col*vec3(.55,.60,.8)*.0040*a;}
+    vec3 moon(vec3 rd,vec3 m,float R,inout vec3 c){float k=dot(rd,m);if(k<.99)return c;vec3 o=rd-m*k;float d=length(o)/R;if(d>1.06)return c;float cov=smoothstep(1.02,.985,d);float z=sqrt(max(1.-d*d,0.));vec3 n=normalize(o/R-m*z);
+      vec3 q=n*3.1+m*9.;n=normalize(n+.34*(vec3(fbm3(q*2.,4),fbm3(q*2.+5.,4),fbm3(q*2.+9.,4))-.5));float l=max(dot(n,uPS),0.);float al=.55+.6*fbm3(q*1.4,4);return mix(c,vec3(1.,.88,.74)*(l*1.5*al+.0035*al),cov);}
+    vec3 bg(vec3 rd){vec3 ro=vec3(0,0,uD),T;vec3 pl=planet(ro,rd,rnd(),0.,T);vec2 g=psph(ro,rd,1.);bool hit=g.x>0.&&g.x<1e8;
+      vec3 sky=stars(rd)*.55;sky=moon(rd,uM1,.0205,sky);sky=moon(rd,uM2,.0068,sky);sky+=sunDisk(rd,uSunK);
+      float a,t;vec3 Lr=rings(ro,rd,a,t)*uRg;a*=uRg;bool front=t<(hit?g.x:max(uD,1.));vec3 c;
+      if(front)c=Lr+(1.-a)*(pl+T*sky);else c=pl+T*(Lr+(1.-a)*sky);
+      c*=uBlack;float an=acos(clamp(dot(rd,uFireD),-1.,1.))/uFireR;c+=uFire*(vec3(1.,.46,.13)*exp(-pow(an/.0017,2.))*85.+vec3(1.,.36,.09)*exp(-pow(an/.0062,2.))*2.0+vec3(1.,.31,.07)*exp(-an/.016)*.22);return c;}
+    void main(){vec3 ro,rd;camRay(gl_FragCoord.xy,ro,rd);rInit(gl_FragCoord.xy,uSeed);O=vec4(min(bg(rd),vec3(260.)),1);gl_FragDepth=1.;}`,U);
+  const cam=new THREE.PerspectiveCamera(38,ctx.asp,.01,100),e=new THREE.Euler(),P=V(),R0=globe(28,60,40),Q=new THREE.Matrix4(),R3=new THREE.Matrix3(),ax=V(),d=V();
+  const A=.70,Dist=t=>lerp(3.80,2.22,smoother(.35,2.9,t))-.05*(t+.4);
+  // the sun is always just coming round the shoulder of the world; the ground turns with it as we fly
+  const El=t=>Math.asin(1/Dist(t))+key([[-.4,-.16],[.25,-.055],[.62,-.004],[.95,.012],[1.6,.030],[2.4,.050],[3.4,.064]],t);
+  ax.set(Math.cos(A),-Math.sin(A),0);
+  const hearth=V().set(-.112,.112,1).normalize().applyAxisAngle(ax,-(El(2.25)-.29)); // a headland, just above the shore
+  return{spp:40,shutter:.5,cap:200,denoise:0,
+    look:t=>({exposure:lerp(2.6,1.15,sstep(.30,.95,t)),bloom:.26*(1-.4*sstep(2.7,3.2,t)),halation:.07,streak:.07*(1-sstep(2.3,2.9,t)),streakC:[1,.72,.46],grain:.028*(1-.35*sstep(2.9,3.3,t)),vig:.36,contrast:1.18,sat:1.16,bloomThr:1,streakThr:7}),
     draw(t,target,c){
-      U.uD.value=lerp(3.85,3.60,(t+.4)/3.7);const A=.66,el=key([[-.4,.05],[.1,.16],[.45,.248],[.8,.283],[1.6,.318],[2.6,.345],[3.4,.355]],t);U.uPS.value.set(Math.sin(el)*Math.sin(A),Math.sin(el)*Math.cos(A),-Math.cos(el)).normalize();
-      const pull=smoother(.75,2.2,t);U.uGl.value=lerp(.045,.60,pull)+.05*sstep(2.0,3.4,t);U.uFr.value=sstep(.72,1.25,t);const bl=1-sstep(2.42,3.10,t);U.uBlack.value=bl*bl;U.uSunK.value=lerp(.35,1.0,sstep(.2,.9,t))*.62;
-      U.uAtm.value=lerp(7,2.2,sstep(.3,1.0,t));U.uFire.value=sstep(1.98,2.45,t)*(1+.22*fbm1(t*9,4)+.10*fbm1(t*23,6))*(1-.0*t);U.uFireD.value.set(-.012,-.040,-1).normalize();
-      cam.position.set(.004*fbm1(t*1.1,1),.004*fbm1(t*1.0,2),0);cam.quaternion.setFromEuler(e.set(key([[-.4,0],[1.2,.012],[3.4,-.012]],t)+.002*fbm1(t*1.3,3),key([[-.4,0],[1.3,.02],[3.4,.0]],t),key([[-.4,.05],[3.4,-.01]],t)));cam.fov=key([[-.4,38],[1.4,41],[3.4,36]],t);cam.updateMatrixWorld(true);
-      const pf=sstep(1.05,1.55,t)*(1-sstep(2.25,2.75,t));U.uSharp.value=pf;const foc=1/lerp(1/60,1/U.uGl.value,sstep(1.05,1.55,t)*(1-sstep(2.25,2.75,t)*.86));c.lens(cam,foc,.0034);
-      p.u.uTime.value=t;p.cam(cam,target,c).render(r,target);r.autoClear=false;r.setRenderTarget(target);
-      let n=0;const vis=sstep(1.2,1.9,t)*bl*bl;if(vis>.01)for(const m of mote){const z=-.12-m[2]*.42;if(z<-U.uGl.value+.02)continue;const s=-z;const x=(m[0]*1.9+.02*Math.sin(t*.6+m[3]*6))*s,y=(m[1]*.85+.02*t*(m[4]-.3))*s;const g=Math.exp(-Math.hypot(x/s-.20,y/s-.27)*3.2);const b=vis*g*(.4+m[3])*2.2;pt.setP(n++,x,y,z,.00035+.0004*m[4],b,b*.74,b*.48,1);}
-      const u=pt.material.uniforms;u.uPx.value=1/H;u.uFocus.value=foc;u.uAperture.value=.0034;u.uMaxCoc.value=.03;pt.commit(n);r.render(ps,cam);r.autoClear=true;
+      const D=Dist(t);U.uD.value=D;const el=El(t);U.uPS.value.set(Math.sin(el)*Math.sin(A),Math.sin(el)*Math.cos(A),-Math.cos(el)).normalize();
+      R3.setFromMatrix4(Q.makeRotationAxis(ax,-(el-.29)));U.uPR.value.copy(R0).multiply(R3);P.copy(hearth).applyAxisAngle(ax,el-.29);
+      const inc=.150,roll=.165;U.uN.value.set(Math.sin(roll)*Math.cos(inc),Math.cos(roll)*Math.cos(inc),Math.sin(inc)).normalize();
+      U.uM1.value.set(-.335,.300,-1).normalize();U.uM2.value.set(-.17,.392,-1).normalize();
+      const bl=1-sstep(2.40,3.12,t);U.uBlack.value=bl*bl;U.uSunK.value=lerp(.30,.62,sstep(.4,.95,t));U.uAtm.value=lerp(5,2.6,sstep(.3,1.0,t));U.uMoon.value=1.6;
+      U.uFire.value=sstep(1.98,2.45,t)*(1+.22*fbm1(t*9,4)+.10*fbm1(t*23,6));U.uFireR.value=lerp(1,1.7,smoother(2.1,3.35,t));
+      d.copy(P);d.z-=D;d.normalize();U.uFireD.value.copy(d);const fy=Math.atan2(d.x,1)*-1,fx=Math.atan2(d.y,1);const aim=smoother(1.9,3.5,t)*.62,up=smoother(.4,2.3,t);
+      cam.position.set(0,0,0);cam.quaternion.setFromEuler(e.set(lerp(lerp(-.035,.155,up),fx,aim)+.0016*fbm1(t*1.3,3),lerp(lerp(0,-.06,up),fy,aim)+.0016*fbm1(t*1.1,5),key([[-.4,.03],[3.4,-.02]],t)));cam.fov=key([[-.4,38],[1.8,42],[3.4,37]],t);cam.updateMatrixWorld(true);c.lens(cam,60,0);
+      p.u.uTime.value=t;p.cam(cam,target,c).render(r,target);
     }};
 }
