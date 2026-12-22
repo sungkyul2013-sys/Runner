@@ -4,3 +4,4 @@ out
 frames
 *.wav
 *.log
+tail

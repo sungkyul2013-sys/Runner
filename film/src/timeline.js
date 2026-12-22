@@ -21,5 +21,5 @@ export function at(frame){ // -> {a,b,p,tr}
   for(let i=0;i<SHOTS.length;i++){const s=SHOTS[i],n=SHOTS[i+1];
     if(s.tr&&frame>=s.start&&frame<s.start+s.tr.post){const p=(frame-s.start+s.tr.pre+.5)/(s.tr.pre+s.tr.post);return{a:SHOTS[i-1],b:s,p,tr:s.tr};}
     if(n&&frame>=n.start-n.tr.pre&&frame<n.start){const p=(frame-n.start+n.tr.pre+.5)/(n.tr.pre+n.tr.post);return{a:s,b:n,p,tr:n.tr};}
-    if(frame>=s.start&&frame<s.end)return{a:s};}
+    if(frame>=s.start&&(frame<s.end||s===SHOTS[SHOTS.length-1]))return{a:s};}
 }

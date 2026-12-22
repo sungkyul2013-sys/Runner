@@ -51,7 +51,7 @@ export default async function(ctx){
       const inc=.150,roll=.165;U.uN.value.set(Math.sin(roll)*Math.cos(inc),Math.cos(roll)*Math.cos(inc),Math.sin(inc)).normalize();
       U.uM1.value.set(-.335,.300,-1).normalize();U.uM2.value.set(-.17,.392,-1).normalize();
       const bl=1-sstep(2.40,3.12,t);U.uBlack.value=bl*bl;U.uSunK.value=lerp(.30,.62,sstep(.4,.95,t));U.uAtm.value=lerp(5,2.6,sstep(.3,1.0,t));U.uMoon.value=1.6;
-      U.uFire.value=sstep(1.98,2.45,t)*(1+.22*fbm1(t*9,4)+.10*fbm1(t*23,6));U.uFireR.value=lerp(1,1.7,smoother(2.1,3.35,t));
+      U.uFire.value=sstep(1.98,2.45,t)*(1-sstep(3.7,4.75,t))*(1+.22*fbm1(t*9,4)+.10*fbm1(t*23,6));U.uFireR.value=lerp(1,1.7,smoother(2.1,3.35,t));
       d.copy(P);d.z-=D;d.normalize();U.uFireD.value.copy(d);const fy=Math.atan2(d.x,1)*-1,fx=Math.atan2(d.y,1);const aim=smoother(1.9,3.5,t)*.62,up=smoother(.4,2.3,t);
       cam.position.set(0,0,0);cam.quaternion.setFromEuler(e.set(lerp(lerp(-.035,.155,up),fx,aim)+.0016*fbm1(t*1.3,3),lerp(lerp(0,-.06,up),fy,aim)+.0016*fbm1(t*1.1,5),key([[-.4,.03],[3.4,-.02]],t)));cam.fov=key([[-.4,38],[1.8,42],[3.4,37]],t);cam.updateMatrixWorld(true);c.lens(cam,60,0);
       p.u.uTime.value=t;p.cam(cam,target,c).render(r,target);
