@@ -4,7 +4,8 @@ from scipy.interpolate import PchipInterpolator, CubicSpline
 from scipy.spatial import cKDTree
 sys.path.insert(0, os.path.dirname(__file__))
 import headmesh as hm, fields as F
-from actor import Z, G, nodes, kabsch
+from actor import Z, G, nodes, kabsch, set_attr
+import groom
 
 C0 = np.array([0., 310., 15.])
 nrm = lambda v: v / np.maximum(np.linalg.norm(v, axis=-1, keepdims=True), 1e-9)
@@ -37,7 +38,7 @@ class Bound:
 
 class Hair:
     def __init__(s, H, cfg, coll=None):
-        rng = np.random.default_rng(cfg.get('seed', 3)); s.H = H; S0 = H.S0 * 1000; N0 = H.N0; q = H.q; tri = np.r_[q[:, [0, 1, 2]], q[:, [0, 2, 3]]]; s.tri = tri; T3 = S0[tri]; tc = T3.mean(1); tn = N0[tri[:, 0]]
+        rng = np.random.default_rng(cfg.get('seed', 3)); s.H = H; S0 = H.S0 * 1000; canon = H.M @ np.load(cfg['canon'])['V'].astype(np.float64) * 1000; N0 = H.N0; q = H.q; tri = np.r_[q[:, [0, 1, 2]], q[:, [0, 2, 3]]]; s.tri = tri; T3 = S0[tri]; tc = T3.mean(1); tn = N0[tri[:, 0]]
         gv = lambda n: H.M @ H.g[n]; ear = gv('ears')[tri].mean(1) > .3; sock = (gv('mouth_sock') + gv('eye_sockets'))[tri].mean(1) > .2; lips = (gv('upper_lip') + gv('lower_lip'))[tri].mean(1) > .3; s.items = []; D = cfg.get('density', 1.)
         black = hair_material('hair', cfg.get('melanin', .93), cfg.get('redness', .35)); browm = hair_material('brow', .90, .35, .35); fuzz = hair_material('fuzz', .10, .3, .45, .5, .2)
         # ------ surface lookup in front view
@@ -47,7 +48,7 @@ class Hair:
             """Bind strands to the nearest front triangle of their root."""
             _, i = tt.query(P[:, 0, :2]); t = tri[tf[i]]; a, b, c = (S0[t[:, k]] for k in range(3)); v0, v1, v2 = b - a, c - a, P[:, 0] - a; d00, d01, d11, d20, d21 = (np.einsum('ij,ij->i', x, y) for x, y in ((v0, v0), (v0, v1), (v1, v1), (v2, v0), (v2, v1))); de = d00 * d11 - d01 ** 2; v = (d11 * d20 - d01 * d21) / de; w = (d00 * d21 - d01 * d20) / de; return Bound(H, t, np.c_[1 - v - w, v, w], P, S0)
         # ------ eyebrows
-        bx = np.array([[8.5, 311.6], [17, 315.8], [29.5, 318.6], [42.5, 316.6], [54.5, 309.6]]) + np.array(cfg.get('brow_shift', [0, 0])); L = np.r_[0, np.cumsum(np.linalg.norm(np.diff(bx, axis=0), axis=1))]; L /= L[-1]; cx, cy = CubicSpline(L, bx[:, 0]), CubicSpline(L, bx[:, 1]); half = PchipInterpolator([0, .12, .45, .72, 1], np.array([2.6, 3.9, 3.7, 2.4, .7]) * cfg.get('brow_thick', 1.))
+        bx = np.array([[8.5, 311.6], [17, 315.8], [29.5, 318.6], [42.5, 316.6], [54.5, 309.6]]) + np.array(cfg.get('brow_shift', [0, 0])); fc = cKDTree(canon[fk][:, :2]); bi = fc.query(bx, k=6)[1]; bx = bx + (S0[fk][bi] - canon[fk][bi]).mean(1)[:, :2] + np.array(cfg.get('brow_lift', [[0, 0]] * 5)); L = np.r_[0, np.cumsum(np.linalg.norm(np.diff(bx, axis=0), axis=1))]; L /= L[-1]; cx, cy = CubicSpline(L, bx[:, 0]), CubicSpline(L, bx[:, 1]); half = PchipInterpolator([0, .12, .45, .72, 1], np.array([2.6, 3.9, 3.7, 2.4, .7]) * cfg.get('brow_thick', 1.))
         P = []
         for sg in (1, -1):
             n = int(430 * cfg.get('brow_density', 1.)); u = np.clip(rng.beta(1.12, 1.18, n), .003, .997); v = np.clip(rng.normal(0, .47, n), -1.15, 1.15); tx, ty = cx(u, 1), cy(u, 1); tl = np.hypot(tx, ty); tx, ty = tx / tl, ty / tl; x, y = cx(u) - ty * v * half(u), cy(u) + tx * v * half(u)
@@ -66,7 +67,8 @@ class Hair:
         for a in H.q: pass
         s._lids(rng, browm, coll, cfg)
         # ------ scalp hair
-        if cfg.get('style', 'tied') == 'tied': s._tied(rng, black, coll, cfg, S0, N0, tri, T3, tc, tn, ear, D)
+        st = cfg.get('style', 'lowtie'); sc = s.scalp = groom.Scalp(S0, N0, canon, tri, ear, sock, groom.LINES[st]); set_attr(H.skin, 'scalp', sc.vdens); s.head = [(Strands(nm, P_, r_, black, tp, coll), P_) for nm, P_, r_, tp in groom.STYLES[st](sc, cfg, rng)]
+        s.ref = np.unique(tri[sc.ok & (sc.edge > 8)])[::7]
     def add(s, name, b, P, r, mat, taper, coll): s.items.append((Strands(name, P, r, mat, taper, coll), b))
     # ---------------- lashes
     def _lids(s, rng, mat, coll, cfg):
@@ -99,36 +101,6 @@ class Hair:
                 if m.sum() > 1: P[m] += (P[m].mean(0, keepdims=True) - P[m]) * (cl * np.linspace(0, 1, K) ** 1.3)[None, :, None]
             out.append(P)
         return np.concatenate(out)
-    # ---------------- hair tied low at the back, parted on her left
-    def _tied(s, rng, mat, coll, cfg, S0, N0, tri, T3, tc, tn, ear, D):
-        al = lambda d: np.degrees(np.arctan2(d[..., 0], d[..., 2])); el = lambda d: np.degrees(np.arcsin(np.clip(d[..., 1], -1, 1)))
-        line = PchipInterpolator([0, 20, 35, 48, 60, 70, 78, 86, 100, 115, 135, 180], np.array([30, 27.5, 23, 15.5, 4, -13, -15, -4, -4, -20, -33, -40]) + cfg.get('hairline', 0.)); sk = (~ear) & (tc[:, 1] > 215); dt = nrm(tc - C0); edge = el(dt) - line(np.abs(al(dt))) ; w = np.where(sk, ss(-.8, 5.5, edge), 0.)
-        vs = np.unique(tri[sk & (edge > -14)]); dv = S0[vs] - C0; rv = np.linalg.norm(dv, axis=1); kt = cKDTree(dv / rv[:, None])
-        def rad(d): dd, i = kt.query(d, k=6, workers=4); ww = 1 / (dd + 1e-3) ** 2; return (rv[i] * ww).sum(-1) / ww.sum(-1)
-        n_target = int(cfg.get('scalp', 42000) * D); area = (np.linalg.norm(np.cross(T3[:, 1] - T3[:, 0], T3[:, 2] - T3[:, 0]), axis=1) / 2 * w).sum(); pts, ti, _ = F.blue_points(T3, w, math.sqrt(area / n_target) * 1.05, rng, 3.); d0 = nrm(pts - C0); n = len(pts); a0, e0 = al(d0), el(d0); hl = el(d0) - line(np.abs(a0)); K = 26; u = np.linspace(0, 1, K)
-        part = cfg.get('part', 9.); sg = np.where(pts[:, 0] > part, 1., -1.); back = ss(75, 135, np.abs(a0))[:, None]; T = nrm(np.array([[0, -.36, -.93]])); w1 = nrm(np.c_[sg * .93, np.full(n, .20), np.full(n, .22)]); w2 = nrm(np.c_[sg * .70, np.full(n, -.12), np.full(n, -.70)])
-        lowf = ss(15, -12, e0)[:, None] * (1 - back); d1 = nrm(d0 * (.95 - .45 * lowf) + w1 * (.55 - .10 * back) * (1 - .55 * back) + np.array([0, .22, 0]) * lowf); d2 = nrm(d0 * .25 + w2 * (1 - .75 * back) + T * .75 * back)
-        b = np.stack([(1 - u) ** 3, 3 * (1 - u) ** 2 * u, 3 * (1 - u) * u ** 2, u ** 3], 1); dr = b[None, :, 0:1] * d0[:, None] + b[None, :, 1:2] * d1[:, None] + b[None, :, 2:3] * d2[:, None] + b[None, :, 3:4] * T[:, None]; dr = nrm(dr)
-        # locks: neighbours share direction noise and lean together
-        for cnt, amp, pull in ((170, .040, .30), (900, .020, .38), (4200, .008, .30)):
-            ci = rng.choice(n, min(cnt, n // 3), replace=False); _, k = cKDTree(d0[ci]).query(d0); f = (u ** .8)[None, :, None]; dr = dr + (dr[ci][k] - dr) * pull * f; ph = rng.normal(0, 1, (len(ci), 3, 3)); wv = sum(ph[:, j][:, None] * np.sin((j + 1) * 2.1 * u + rng.uniform(0, 6, (len(ci), 1)))[..., None] for j in range(3)); dr = dr + wv[k] * amp * (u * (1 - .55 * u))[None, :, None]
-        dr = nrm(dr + rng.normal(0, .0035, (n, 1, 3)) * u[None, :, None]); R = rad(dr.reshape(-1, 3)).reshape(n, K); vol = cfg.get('volume', 1.); ex = rng.exponential(1., n); lift = (1.2 + 5.5 * np.sin(np.pi * np.clip(u * 1.05, 0, 1)) ** .8)[None] * vol + (np.clip(ex, 0, 4) * 1.5)[:, None] * np.sin(np.pi * u)[None]; near = ss(9, 0, hl)[:, None]; lift = lift * (1 - .45 * near) * ss(0, .16, u)[None] + .1
-        P = C0 + dr * (R + lift)[..., None]; P[:, 0] = pts - N0[tri[ti, 0]] * .6; s.head_items = [('scalp', P, rng.uniform(.036, .050, n) * cfg.get('thick', 1.) * (1 - .35 * near[:, 0]), .55)]
-        # baby hairs along the hairline
-        nb = int(1500 * D); wb = np.where(sk, np.exp(-((edge - 1.0) / 3.4) ** 2), 0) * (np.abs(al(dt)) < 84); bp, bi, _ = F.blue_points(T3, wb, 1.0, rng, 3.); bi = bi[:nb * 3]; bp = bp[:nb * 3]; sel = rng.random(len(bp)) < min(1, nb / len(bp)); bp, bi = bp[sel], bi[sel]; m = len(bp); near_i = cKDTree(d0).query(nrm(bp - C0))[1]; flow = nrm(P[near_i, 6] - P[near_i, 0]); nn = N0[tri[bi, 0]]; flow = nrm(flow + rng.normal(0, .33, (m, 3)) + np.array([0, .10, 0])); flow = nrm(flow - nn * (np.einsum('ij,ij->i', flow, nn)[:, None] - .10)); ln = rng.gamma(2.6, 4.2, m).clip(3, 34); kk = 10; uu = np.linspace(0, 1, kk); side = np.cross(nn, flow); bend = rng.normal(0, .55, m)
-        B = bp[:, None] + flow[:, None] * (uu[None, :, None] * ln[:, None, None]) + side[:, None] * ((uu ** 2)[None] * (bend * ln)[:, None] * .45)[..., None] + nn[:, None] * ((uu * (1 - .4 * uu))[None] * (ln * rng.uniform(.03, .20, m))[:, None])[..., None]; s.head_items.append(('baby', B, rng.uniform(.018, .034, m), .85))
-        # flyaways
-        nf = int(420 * D); i = rng.choice(np.nonzero(hl > 3)[0], nf); Pf = P[i].copy(); amp = rng.gamma(1.6, 3.6, nf).clip(1, 26); nd = nrm(rng.normal(0, 1, (nf, 3)) + d0[i] * 1.8); wob = np.sin(np.outer(rng.uniform(1.5, 4.5, nf), u) + rng.uniform(0, 6, (nf, 1))); Pf = Pf + nd[:, None] * (amp[:, None] * np.sin(np.pi * u ** .8)[None] * (.75 + .35 * wob))[..., None]; Pf[:, 0] = P[i][:, 0]; s.head_items.append(('fly', Pf, rng.uniform(.024, .036, nf), .7))
-        # loose locks that fell out of the tie, in front of the ears
-        LK = []; LR = []
-        for sd, a_, ln, cnt, fw, cu in cfg.get('locks', [(1, 50, 150, 70, 6, .8), (1, 57, 118, 34, 3, -.5), (-1, 52, 168, 85, 7, 1.), (-1, 44, 120, 22, 11, .6), (-1, 62, 95, 26, 1, -.4)]):
-            e_ = float(line(a_)) + 5.; c = nrm(np.array([math.sin(math.radians(a_)) * sd * math.cos(math.radians(e_)), math.sin(math.radians(e_)), math.cos(math.radians(a_)) * math.cos(math.radians(e_))])); dd = nrm(c + rng.normal(0, .022, (cnt, 3))); r0 = C0 + dd * rad(dd)[:, None]; kk = 26; uu = np.linspace(0, 1, kk); lnn = ln * rng.uniform(.70, 1.06, cnt)
-            outv = np.array([sd * 1., 0, .35]); path = np.stack([outv[0] * (13 * np.sin(np.pi * uu * .62) - 5 * uu ** 2 + cu * 5 * np.sin(uu * 7.) * uu), -(uu ** 1.12), .35 * 13 * np.sin(np.pi * uu * .6) + fw * uu + cu * 4 * np.sin(uu * 5.2 + 1.) * uu], 1); p = r0[:, None] + np.stack([np.broadcast_to(path[:, 0], (cnt, kk)), path[:, 1][None] * lnn[:, None], np.broadcast_to(path[:, 2], (cnt, kk))], -1); p[:, :, 0] -= sd * 0; mid = p.mean(0, keepdims=True); pull = (.62 * uu ** .7)[None, :, None]; p = p + (mid - p) * pull; ph = rng.uniform(0, 6, (cnt, 3)); am = rng.gamma(1.5, 1.1, (cnt, 3)); p = p + (np.sin(uu[None, :, None] * rng.uniform(3, 9, (cnt, 1, 3)) + ph[:, None]) * am[:, None] * (uu ** 1.2)[None, :, None])
-            # keep clear of the cheek
-            dq = p.reshape(-1, 3) - C0; LK.append(p); LR.append(rng.uniform(.034, .048, cnt))
-        sv = np.nonzero(S0[:, 1] > 180)[0]; st = cKDTree(S0[sv]); p = np.concatenate(LK); f = p.reshape(-1, 3)
-        for _ in range(3): dd, i = st.query(f); dep = np.einsum('ij,ij->i', f - S0[sv[i]], N0[sv[i]]); push = np.clip(1.2 - dep, 0, 12); f = f + N0[sv[i]] * push[:, None]
-        p2 = f.reshape(p.shape); p2[:, 0] = p[:, 0]; s.head_items.append(('locks', p2, np.concatenate(LR), .6)); s.ref = np.unique(tri[sk & (edge > 8)])[::7]; s.head = [(Strands(nm, P_, r_, mat, tp, coll), P_) for nm, P_, r_, tp in s.head_items]
     def pose(s, V, wet=None):
         S = s.H.M @ V * 1000
         for st, b in s.items: st.set(b.pose(S))

@@ -62,9 +62,10 @@ def set_attr(o, name, x):
 
 def skin_material(maps, sss=.0026, uv='UVMap'):
     m, t, out = nodes('skin'); g = G(t); al = g.img(maps + '/albedo.png'); rb = g.img(maps + '/rough_blood_lip.png', True); sp = g.new('SeparateColor'); g.set(sp, 0, rb.outputs[0]); rough, blood, lip = sp.outputs
-    flush, cmpr, wet = (g.attr(n).outputs['Fac'] for n in ('flush', 'compress', 'wet'))
+    flush, cmpr, wet, scalp = (g.attr(n).outputs['Fac'] for n in ('flush', 'compress', 'wet', 'scalp'))
     # crying pushes blood into lids, nose and cheeks
     col = g.mix(g.m('MULTIPLY', flush, blood, clamp=True), al.outputs[0], g.mix(1., al.outputs[0], (.97, .60, .60, 1), 'MULTIPLY'))
+    col = g.mix(g.m('MULTIPLY', scalp, .72), col, (.045, .030, .024, 1))      # hair roots shade the scalp
     h = g.img(maps + '/height.png', True); w = g.img(maps + '/wrinkle.png', True)
     mm = lambda n: g.m('MULTIPLY', g.m('SUBTRACT', n.outputs[0], .5), .002)          # map value -> metres
     H = g.m('ADD', mm(h), g.m('MULTIPLY', mm(w), cmpr)); bump = g.new('Bump', Strength=1., Distance=1., Height=H)
@@ -91,7 +92,7 @@ def flesh_material(name, col, rough=.3, sss=.0015, coat=.3, noise=0.):
 
 class Eye:
     """Layered eyeball in its own frame (mm, +Z = gaze): inner sclera/iris bowl and an outer wet cornea."""
-    R, RHO, LIMB, IRIS = 14.62, 8.7, 6.35, 6.05
+    R, RHO, LIMB, IRIS = 14.62, 8.7, 6.25, 5.95
     def __init__(s, side, tex, coll):
         th = np.r_[np.linspace(0, .62, 60), np.linspace(.62, 1.75, 40)[1:]]; ph = np.linspace(0, 2 * np.pi, 129)[:-1]; T, P = np.meshgrid(th, ph, indexing='ij'); nT, nP = T.shape
         cz = math.sqrt(s.R ** 2 - s.LIMB ** 2) - math.sqrt(s.RHO ** 2 - s.LIMB ** 2)
@@ -115,9 +116,10 @@ def eye_texture(path, res=2048, seed=5, red=.35):
     """Iris and sclera painted in polar layout; radius 0..1 = iris, 1..2 = sclera."""
     import cv2, fields as F
     if os.path.exists(path): return
+    print('painting eye', path)
     y, x = np.mgrid[0:res, 0:res].astype(np.float32); x = (x + .5) / res * 2 - 1; y = 1 - (y + .5) / res * 2; r = np.hypot(x, y) * 2; a = np.arctan2(y, x); P = lambda fr, fa, z=0.: np.stack([np.cos(a) * fa, np.sin(a) * fa, r * fr + z], -1).reshape(-1, 3).astype(np.float32)
     n = lambda p, f, o, s: F.fbm(p, f, o, s).reshape(res, res); warp = .05 * n(P(3, 2), 1., 2, 1); fib = np.abs(n(P(.9, 15), 1., 3, seed)); fib2 = n(P(2.2, 38), 1., 2, seed + 1); cry = n(P(5, 5), 1., 3, seed + 2); ss = lambda a_, b_, t: np.clip((t - a_) / (b_ - a_), 0, 1) ** 2 * (3 - 2 * np.clip((t - a_) / (b_ - a_), 0, 1))
-    q = r + warp; dark, mid, lit = np.array([.018, .0085, .0045]), np.array([.060, .027, .0115]), np.array([.135, .064, .026]); w1 = ss(.95, .62, q)[..., None]; w2 = (np.exp(-((q - .50) / .15) ** 2))[..., None]
+    q = r + warp; dark, mid, lit = np.array([.009, .0048, .0032]), np.array([.026, .0125, .0065]), np.array([.066, .031, .0145]); w1 = ss(.95, .62, q)[..., None]; w2 = (np.exp(-((q - .50) / .15) ** 2))[..., None]
     iris = dark * (1 - w1) + mid * w1; iris = iris * (1 - .75 * w2) + lit * .75 * w2; iris = iris * (1 + .85 * (fib - .25) + .35 * fib2)[..., None] * (1 - .45 * ss(.1, .6, cry) * ss(.35, .6, q) * ss(.98, .75, q))[..., None]; iris = np.clip(iris, .002, 1)
     s = np.array([.80, .745, .69]) * (1 + .03 * n(P(6, 6), 1., 3, 9))[..., None]; can = np.abs(np.cos(a)); s = s * (1 - (.10 * ss(1.15, 2, r) * (.4 + can))[..., None] * np.array([.4, 1., 1.]))
     vein = np.zeros((res, res), np.float32); rng = np.random.default_rng(seed)
@@ -153,7 +155,7 @@ class Head:
         for _ in range(level): A, q, u, _p = hm.subdivide(q, len(s.V0) if M is None else M.shape[0], u); M = A if M is None else A @ M
         s.q, s.u, s.ids = hm.compact(q, u, np.ones(len(q), bool)); s.M = M[s.ids].tocsr(); s.back = np.full(M.shape[0], -1); s.back[s.ids] = np.arange(len(s.ids)); s.S0 = s.M @ s.V0; s.N0 = hm.normals(s.S0, s.q)
         s.skin = mesh_obj('skin', Z(s.S0), s.q, skin_material(maps), s.u, coll); s.area0 = s._area(s.S0)
-        for n in ('flush', 'compress', 'wet'): set_attr(s.skin, n, np.zeros(len(s.S0)))
+        for n in ('flush', 'compress', 'wet', 'scalp'): set_attr(s.skin, n, np.zeros(len(s.S0)))
         # mouth interior
         s.mouth = []
         for tl, nm, mat in ((1006, 'teeth', None), (1007, 'tongue', flesh_material('tongue', (.42, .13, .12), .35, .002, .5, 300.))):

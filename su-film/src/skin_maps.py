@@ -49,7 +49,7 @@ def main(cfg):
     add(both([(17, 293), (23.5, 288.3), (31.5, 286.2), (39.5, 287.6)]), .13 * age, .12, .9)
     add(both([(27, 290.6), (33, 289.4), (39, 290.4)]), .05 * age, .08, .22); add(both([(22, 291.2), (28, 288.6), (35, 287.8)]), .045 * age, .07, .2)
     for e, s, q in (((57, 306), .07, .26), ((59.5, 301), .09, .30), ((58, 295.5), .08, .28), ((54, 291), .05, .2)): add(both([(47.5, 300 + (e[1] - 300) * .15), ((47.5 + e[0]) / 2, 300 + (e[1] - 300) * .65), e]), s * age, q, .32)
-    add(both([(16.5, 262.5), (21.5, 255), (26.3, 246), (29.6, 237.5)]), .20 * age, .25, .85); add(both([(25.8, 228), (27.6, 221), (28.2, 213.5)]), .09 * age, .12, .8)
+    add(both([(16.5, 262.5), (21.5, 255), (26.8, 246), (30.6, 236.5)]), .11 * age, .26, 1.7); add(both([(26.6, 228), (28.4, 221), (28.8, 213.5)]), .05 * age, .10, 1.4)
     for y, w in ((327.5, .55), (335, .6), (342.5, .6), (349, .5)):
         x = np.linspace(-37, 37, 9); add([onto(np.c_[x, y + 2.2 * np.cos(x / 19) + rng.normal(0, .7, 9)])], .055 * age, .42, w)
     add(both([(4.2, 311.5), (5.0, 317), (6.0, 323)]), .05 * age, .45, .55); add(both([(8.3, 313.5), (9.6, 318.5)]), .02 * age, .25, .5); add(both([(6.5, 301), (9.5, 297.5), (11.5, 293)]), .015, .16, .4)
@@ -64,19 +64,19 @@ def main(cfg):
     k = np.nonzero(cov.reshape(-1))[0]; X = img.reshape(-1, 6)[k]; P = X[:, :3]; lw, ew, sw = X[:, 3], X[:, 4], X[:, 5]; z = zones(P); n = lambda f, o, s: F.fbm(P, f, o, s)
     n8, n3, n1, nf = n(1 / 14, 3, 11), n(1 / 5, 3, 23), n(1 / 1.7, 3, 37), n(1 / .5, 2, 51)
     lip = ss(.42, .60, lw + .05 * n3 + .03 * n1); H = .10 + .03 * n8 + .040 * n3 + .030 * n1 + .012 * nf; Me = .05 + .05 * n8 + .030 * n3 + .022 * n1 + .012 * nf
-    H += .17 * z['cheek'] * (1 + .5 * n3) + .15 * z['cheek_in'] + .27 * z['nose'] * (1 + .35 * n1) + .13 * z['chin'] + .16 * z['lid'] + .17 * z['inner'] + .13 * z['under'] + .08 * z['perioral'] - .05 * z['fore']
-    Me += (.10 + .08 * age) * z['under'] + .10 * z['lid'] + .16 * z['inner'] + .05 * z['fore'] + .07 * z['perioral'] + .05 * z['neck'] + .05 * z['cheek'] * age
+    H += .15 * z['cheek'] * (1 + .5 * n3) + .10 * z['cheek_in'] + .17 * z['nose'] * (1 + .35 * n1) + .13 * z['chin'] + .16 * z['lid'] + .17 * z['inner'] + .13 * z['under'] + .08 * z['perioral'] - .05 * z['fore']
+    Me += (.03 + .09 * age) * z['under'] + .10 * z['lid'] + .10 * z['inner'] + .03 * z['fore'] + .07 * z['perioral'] + .05 * z['neck'] + .05 * z['cheek'] * age
     H += .38 * np.clip(ew, 0, 1); H += .22 * ss(5, 0, np.abs(np.abs(P[:, 0]) - 8.5)) * ss(4, 0, np.abs(P[:, 1] - 254.5)) * (P[:, 2] > 116)
     # capillaries around the nose wings and cheeks
     v = np.abs(F.fbm(P, 1 / 3.1, 3, 77)); H += .16 * ss(.045, 0, v) * np.clip(z['nose'] * .8 + z['cheek_in'] + .5 * z['cheek'], 0, 1) * ss(-.1, .5, F.fbm(P, 1 / 9., 2, 78))
     # freckles, age spots, moles
     tw = np.clip((V2[tri[:, 0], 2] - 55) / 40, 0, 1) * (sock[tri[:, 0]] < .3); tr3 = V2[tri]
-    for sp, lo, hi, dep, frac, sd in ((5.5, .25, .55, .22, .55, 1), (16, .7, 1.9, .16 * age, .6, 2), (47, .45, .95, .9, .35, 3)):
+    for sp, lo, hi, dep, frac, sd in ((5.5, .22, .50, .16 * cfg['spots'], .5, 1), (16, .7, 1.7, .10 * cfg['spots'], .5, 2), (52, .40, .80, .8, .30 * cfg['spots'], 3)):
         fp, _, _ = F.blue_points(tr3, tw, sp, np.random.default_rng(cfg['seed'] * 10 + sd)); fp = fp[rng.random(len(fp)) < frac]; r = rng.uniform(lo, hi, len(fp)); a = dep * rng.uniform(.4, 1.1, len(fp)); cs = hi * 3
         d1, _, ix = F.nearest2(P.astype(np.float64), fp, cs, *F.grid_build(fp, cs), np.ones(3)); ok = ix >= 0; q = np.zeros(len(P), np.float32); q[ok] = a[ix[ok]] * ss(1.25, .55, d1[ok] / r[ix[ok]] + .25 * n1[ok]); Me += q * (1 - lip)
-    H = H * (1 - lip) + lip * (.70 + .10 * n3 + .06 * n1 - .10 * ss(236, 240, P[:, 1])); Me = Me * (1 - lip) + lip * (.12 + .05 * n3)
+    edge = np.clip(4 * lip * (1 - lip), 0, 1); H, Me = H * (1 - lip), Me * (1 - lip) + .03 * edge; LC = lip * (cfg['lip'] * (.92 + .16 * n3 + .10 * n1) + .10 * ss(232, 228, P[:, 1]) * 0 + .12 * np.exp(-((P[:, 1] - 232.5) / 2.2) ** 2))
     hair = ss(337, 352, P[:, 1] - .00 * P[:, 0]) + ss(66, 74, np.abs(P[:, 0])) * ss(292, 304, P[:, 1]); Me += .10 * np.clip(hair, 0, 1)
-    ab, am = np.array([.10, .86, .72]), np.array([.42, .82, 1.12]); C = np.array(cfg['tone'])[None] * np.exp(-np.clip(H, 0, 3)[:, None] * ab - np.clip(Me, 0, 3)[:, None] * am)
+    ab, am = np.array([.10, .86, .72]), np.array([.42, .82, 1.12]); C = np.array(cfg['tone'])[None] * np.exp(-np.clip(H, 0, 3)[:, None] * ab - np.clip(Me, 0, 3)[:, None] * am - np.clip(LC, 0, 3)[:, None] * np.array(cfg['lip_tint']))
     C = np.where(sw[:, None] > .5, C * [1, .62, .58], C); srgb = np.where(C <= .0031308, C * 12.92, 1.055 * np.clip(C, 1e-6, 1) ** (1 / 2.4) - .055)
     def bleed(im, cv):   # pad islands so filtering never reads the background
         for _ in range(6): b = cv2.blur(np.where(cv[..., None] > 0, im, 0).astype(np.float32), (5, 5)); c = cv2.blur((cv > 0).astype(np.float32), (5, 5)); f = (cv == 0) & (c > 0); im = im.astype(np.float32); im[f] = b[f] / c[f][:, None] if im.shape[2] > 1 else (b[f] / c[f])[:, None]; cv = (cv > 0) | f
