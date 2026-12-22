@@ -1,0 +1,229 @@
+import * as THREE from 'three';
+import { TexArray } from '../core/glx';
+import { U, cam, tier } from '../core/shared';
+import { CURVE, LIT, PREC } from '../core/glsl';
+import { loadTiles, TileData } from './loader';
+
+/**
+ * Streaming clipmap. Geometry levels g=0..8 have vertex spacing 4·2^g m; g>=3 are backed by data tiles (l=g-3),
+ * g<3 are synthesised near the player (road cuts, micro relief). Each level is a toroidal 4x4 window of 64-cell tiles.
+ */
+export const HALF = 131072, G = 9, D0 = 3, NL = G - D0;
+const N = 64, W = 256, SEA: [number, number, number, number] = [.02, .045, .058, 1];
+export interface Carver { carve(x0: number, z0: number, s: number, n: number, h: Float32Array): void; ready(x0: number, z0: number, x1: number, z1: number): boolean }
+interface Level { s: number; T: number; h: Float32Array; m: Uint8Array | null; own: Int32Array; ti: number; tj: number; fade: number; on: boolean; dirty: boolean }
+type Tile = { h: Float32Array | null; d: TileData | null; key: string };
+const tmpN = new Uint8Array((N + 2) * (N + 2) * 4);
+
+const VERT = PREC + CURVE + /* glsl */ `
+in vec4 aBlk; // cell x, cell z, level
+uniform highp sampler2DArray uH; uniform sampler2D uTrans;
+uniform ivec2 uCell[9]; uniform vec2 uFrac[9]; uniform float uFade[9]; uniform float uStep; uniform vec3 uCamW; uniform float uCamAlt;
+out vec3 vP; out vec3 vR; out float vM; flat out int vG;
+float H(int g, ivec2 c){ return texelFetch(uH, ivec3(c & 255, g), 0).r; }
+void main(){
+  int g = int(aBlk.z); int st = int(uStep); ivec2 gi = ivec2(position.xz); ivec2 c = ivec2(aBlk.xy) + gi*st;
+  float s = 4.*exp2(float(g)); vec2 rel = vec2(c-uCell[g])*s - uFrac[g];
+  float h = H(g,c), T = 64.*s, d = max(abs(rel.x),abs(rel.y)), m = max(smoothstep(1.2,1.44,d/T), 1.-uFade[g]);
+  if (g>=8) m = 0.;
+  if (m>0.) { ivec2 q = c/st; if (c.x<0) q.x = (c.x-st+1)/st; if (c.y<0) q.y = (c.y-st+1)/st; ivec2 o = (q&1)*st, b = (q>>1)*st; h = mix(h, .5*(H(g+1,b)+H(g+1,b+o)), m); }
+  vP = vec3(rel.x, h-uCamAlt, rel.y); vR = curve(vP, uCamAlt); vM = m; vG = g;
+  gl_Position = projectionMatrix * viewMatrix * vec4(vR,1.);
+}`;
+
+const FRAG = LIT + /* glsl */ `
+in vec3 vP; in vec3 vR; in float vM; flat in int vG; layout(location=0) out vec4 o;
+uniform sampler2DArray uImg, uMask, uNrm, uDet, uWave; uniform vec2 uImgO[6], uNrmO[9]; uniform float uFade[9]; uniform vec2 uWind; uniform float uWaveT, uDetOn;
+uniform vec4 uCrater[8]; uniform vec3 uDeep;
+vec3 nrm(int g){ vec2 uv = (vP.xz+uNrmO[g])/(1024.*exp2(float(g))) + .5/256.; vec3 a = texture(uNrm, vec3(uv, float(g))).xyz*2.-1.; return vec3(a.x, a.z, a.y); }
+vec3 waves(vec2 p, float dist, out float var){
+  // baked ocean spectrum, 32 frames, three scales
+  float f = fract(uWaveT)*32., f0 = floor(f), k = f-f0; float f1 = mod(f0+1.,32.);
+  vec2 a = p/64., b = vec2(p.x*.8+p.y*.6, p.y*.8-p.x*.6)/19.2+vec2(.37,.11), c = vec2(p.x*.6-p.y*.8, p.y*.6+p.x*.8)/301.;
+  vec4 s1 = mix(texture(uWave,vec3(a,f0)), texture(uWave,vec3(a,f1)), k), s2 = mix(texture(uWave,vec3(b,f0)), texture(uWave,vec3(b,f1)), k), s3 = mix(texture(uWave,vec3(c,f0)), texture(uWave,vec3(c,f1)), k);
+  vec2 sl = (s1.xy*2.-1.)*.55 + (s2.xy*2.-1.)*.42 + (s3.xy*2.-1.)*.35; float fd = smoothstep(4500.,150.,dist);
+  var = mix(.035, .004, fd) + .02*smoothstep(60.,900.,dist); return normalize(vec3(-sl.x*mix(.22,1.,fd)*.42, 1., -sl.y*mix(.22,1.,fd)*.42));
+}
+void main(){
+  int g = vG, l = max(g-3,0); float dist = length(vP), m = g>=3 ? vM : 1.-uFade[3];
+  vec2 uv = (vP.xz+uImgO[l])/(8192.*exp2(float(l))); vec3 alb = texture(uImg, vec3(uv,float(l))).rgb, msk = texture(uMask, vec3(uv,float(l))).rgb; float sd = (msk.r*255.-128.)*.75*exp2(float(l));
+  if (m>0. && l<5) { vec2 u2 = (vP.xz+uImgO[l+1])/(8192.*exp2(float(l+1))); alb = mix(alb, texture(uImg, vec3(u2,float(l+1))).rgb, m); vec3 m2 = texture(uMask, vec3(u2,float(l+1))).rgb; sd = mix(sd,(m2.r*255.-128.)*.75*exp2(float(l+1)),m); msk = mix(msk,m2,m); }
+  alb /= 1.25;
+  vec3 n = nrm(g); if (vM>0. && g<8) n = mix(n, nrm(g+1), vM); n = normalize(n);
+  vec3 v = -normalize(vP); vec2 w = vP.xz+uCamW.xz; float shadow = sunShadow(vP, n); vec3 col;
+  float shoreN = (vnoise(w*.07)+vnoise(w*.31)*.5-.75)*5.; float land = smoothstep(-1.2, 1.2, sd+shoreN*smoothstep(3000.,300.,dist));
+  if (land < .999) {
+    float var; vec3 wn = waves(w, dist, var); float depth = max(-sd,0.);
+    vec3 body = mix(alb*1.15, uDeep, smoothstep(30.,700.,depth)*.8); body = mix(alb*1.6+vec3(.01,.02,.018), body, smoothstep(0.,26.,depth));
+    float nv = clamp(dot(wn,v),.02,1.); vec3 r = reflect(-v,wn); r.y = abs(r.y)*.98+.02; float F = .02+.98*p5(1.-nv)*(1.-.45*smoothstep(300.,6000.,dist));
+    float rough = sqrt(var)*1.35; vec3 refl = envMap(normalize(r), clamp(rough,0.,.6)); vec2 sm = sunMask(vP); float sh = shadow*sm.x*sm.y;
+    vec3 sunC = uSunE*transmittance(.001,uSunDir.y); vec3 h = normalize(v+uSunDir); float a = clamp(var*2.4+.004,.004,.3);
+    float spec = min(D_GGX(saturate(dot(wn,h)), sqrt(a))*V_Smith(nv,max(uSunDir.y,.02),sqrt(a)), 900.)*max(uSunDir.y,.02);
+    vec3 wc = body*(ambientCube(vec3(0,1,0))+sunC*max(uSunDir.y,0.)/PI*sh)*(1.-F) + refl*F + sunC*spec*F_Schlick(vec3(.02),saturate(dot(v,h)))*sh;
+    // foam: shoreline swash and a few whitecaps
+    float sw = sin(depth*.42-uTime*.9+vnoise(w*.05)*6.)*.5+.5; float foam = smoothstep(9.,0.,depth)*smoothstep(.55,.95,sw*vnoise(w*.9+uTime*.1)*1.5)*smoothstep(900.,60.,dist);
+    foam += smoothstep(.86,.97,vnoise(w*.16+uWind*uTime*.02)*vnoise(w*.9-uWind*uTime*.05)*1.35)*.6*smoothstep(1800.,200.,dist)*smoothstep(80.,400.,depth);
+    wc = mix(wc, .75*(ambientCube(vec3(0,1,0))+sunC*max(uSunDir.y,0.)/PI*sh), saturate(foam)*.85); col = wc;
+  }
+  if (land > .001) {
+    float veg = msk.b, tree = msk.g, slope = 1.-n.y; Surf s; s.metal=0.; s.emit=vec3(0.); s.ao=1.; s.rough=.95; s.spec=.35; s.n=n; s.alb=alb;
+    float lum = dot(alb,vec3(.3,.6,.1)); float beach = smoothstep(26.,4.,sd)*(1.-smoothstep(.05,.2,slope))*step(uCamAlt+vP.y,6.);
+    if (dist < 1400. && uDetOn>.5) {
+      float k = smoothstep(1400.,250.,dist), k2 = smoothstep(150.,30.,dist);
+      // layers: 0 grass, 1 forest floor, 2 soil, 3 rock, 4 sand, 5 concrete/asphalt ground
+      float rock = smoothstep(.18,.38,slope+vnoise(w*.05)*.08), grass = smoothstep(.55,.85,veg)*(1.-tree)*(1.-rock), forest = tree*(1.-rock), paved = smoothstep(.42,.12,veg)*(1.-rock)*(1.-tree), soil = saturate(1.-rock-grass-forest-paved);
+      float W5[6]; W5[0]=grass; W5[1]=forest; W5[2]=soil*(1.-beach); W5[3]=rock; W5[4]=beach; W5[5]=paved*(1.-beach);
+      vec4 dc = vec4(0.); vec3 dn = vec3(0.); float sum = 1e-4, dr = 0.;
+      for (int i=0;i<6;i++) if (W5[i]>.02) {
+        float sc = i==3 ? .125 : i==5 ? .25 : .5; vec3 q = vec3(w*sc,float(i)); vec4 a = texture(uDet,q), b = texture(uDet,vec3(w*sc*.125+.3,float(i))); vec4 e = texture(uDet, q+vec3(0,0,6));
+        float ww = W5[i]*(.35+a.a); dc += vec4(mix(b.rgb, a.rgb*b.rgb*2., .8), a.a)*ww; dn += (e.xyz*2.-1.)*ww; dr += e.w*ww; sum += ww;
+      }
+      dc /= sum; dn /= sum; dr /= sum; s.alb = mix(alb, alb*dc.rgb*2., k); // detail is stored around mid grey
+      if (beach>.01) s.alb = mix(s.alb, vec3(.34,.285,.205)*dc.rgb*2., beach*k*.8);
+      s.rough = mix(.95, clamp(dr,.35,1.), k); s.n = normalize(n + vec3(dn.x,0.,dn.y)*k*(.35+.65*k2)*.9);
+      s.ao = mix(1., .55+.6*dc.a, k*.8);
+    } else if (tree>.05) { // canopy breaks up the light from the air
+      float cn = vnoise(w*.12)+vnoise(w*.31)*.6; s.ao = mix(1.,.72+.28*cn,tree*smoothstep(9000.,1500.,dist)); s.n = normalize(n+vec3(vnoise(w*.13+7.)-.5,0.,vnoise(w*.13+31.)-.5)*tree*.8*smoothstep(9000.,1500.,dist));
+    }
+    if (uWet>0.) { float pud = smoothstep(.55,.75,vnoise(w*.12)*.6+vnoise(w*.5)*.4)*(1.-veg)*uWet; s.alb *= mix(1.,.62,uWet*(1.-tree*.5)); s.rough = mix(s.rough, .5, uWet*.5); s.rough = mix(s.rough,.06,pud*step(.985,n.y)); s.n = mix(s.n, vec3(0,1,0), pud); s.spec=.5; }
+    float snow = smoothstep(.5,.62,lum); if (snow>0.) { s.rough = mix(s.rough,.55,snow); s.spec = .5; }
+    // city glow at night when there is no geometry for it
+    if (uNight>.01) { float city = smoothstep(.45,.1,msk.b)*smoothstep(1500.,6000.,dist); if (city>0.) { vec2 cc = floor(w/38.); float hh = hash12(cc); vec2 cf = fract(w/38.)-.5; s.emit += mix(vec3(1.,.62,.28),vec3(.85,.92,1.),step(.72,hash12(cc+7.)))*city*uNight*(.012+step(.55,hh)*exp(-dot(cf,cf)*26.)*.55); } }
+    vec3 lc = shade(s, vP, v, shadow); col = land>.999 ? lc : mix(col, lc, land);
+  }
+  o = vec4(applyAP(max(col,vec3(0.)), vR), encD(vR));
+}`;
+
+export class Terrain {
+  lv: Level[] = []; hTex: TexArray; nTex: TexArray; iTex: TexArray; mTex: TexArray; mesh: THREE.Mesh; mat: THREE.ShaderMaterial; geo: THREE.InstancedBufferGeometry;
+  private blk = new Float32Array(1024 * 4); private aBlk: THREE.InstancedBufferAttribute; private store = new Map<string, TileData | null>(); private packs = new Map<string, Promise<void>>(); private packT = new Map<string, number>();
+  private idx = { near: new Set<string>(), mid: new Set<string>() }; carver: Carver | null = null; gmin = 0; frustum = new THREE.Frustum(); private box = new THREE.Box3();
+  u: Record<string, THREE.IUniform>; ready = 0; private rows = new Uint8Array(N * N * 4);
+  constructor(private r: THREE.WebGLRenderer, idx: { near: number[][]; mid: number[][] }) {
+    const gl = r.getContext() as WebGL2RenderingContext;
+    idx.near.forEach(([a, b]) => this.idx.near.add(a + '_' + b)); idx.mid.forEach(([a, b]) => this.idx.mid.add(a + '_' + b));
+    this.hTex = new TexArray(r, W, W, G, gl.R32F, gl.RED, gl.FLOAT, 1, false); this.nTex = new TexArray(r, W, W, G, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE);
+    this.iTex = new TexArray(r, 1024, 1024, NL, gl.SRGB8_ALPHA8, gl.RGBA, gl.UNSIGNED_BYTE, 6, true, 8); this.mTex = new TexArray(r, 512, 512, NL, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE);
+    for (let l = 0; l < NL; l++) { this.iTex.fill(l, SEA); this.mTex.fill(l, [0, 0, .3, 1]); }
+    for (let g = 0; g < G; g++) { this.lv.push({ s: 4 * 2 ** g, T: 256 * 2 ** g, h: new Float32Array(W * W), m: g >= D0 ? new Uint8Array(512 * 512 * 4) : null, own: new Int32Array(32).fill(-1e9), ti: 1e9, tj: 1e9, fade: 0, on: g >= D0, dirty: false }); this.hTex.put(0, 0, g, W, W, this.lv[g].h); this.nTex.fill(g, [.5, .5, 1, 1]); }
+    this.geo = new THREE.InstancedBufferGeometry(); this.aBlk = new THREE.InstancedBufferAttribute(this.blk, 4); this.aBlk.setUsage(THREE.DynamicDrawUsage); this.geo.setAttribute('aBlk', this.aBlk); this.grid();
+    this.u = { ...U, uH: { value: this.hTex.tex }, uNrm: { value: this.nTex.tex }, uImg: { value: this.iTex.tex }, uMask: { value: this.mTex.tex }, uDet: { value: null }, uWave: { value: null }, uWaveT: { value: 0 }, uDetOn: { value: 1 }, uDeep: { value: new THREE.Vector3(.004, .017, .026) },
+      uCell: { value: new Int32Array(18) }, uFrac: { value: new Float32Array(18) }, uFade: { value: new Float32Array(9) }, uStep: { value: tier.terrainHalf ? 2 : 1 }, uImgO: { value: new Float32Array(12) }, uNrmO: { value: new Float32Array(18) }, uCrater: { value: Array.from({ length: 8 }, () => new THREE.Vector4(0, 0, 0, 0)) } };
+    this.mat = new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: VERT, fragmentShader: FRAG, uniforms: this.u, side: THREE.FrontSide });
+    this.mesh = new THREE.Mesh(this.geo, this.mat); this.mesh.frustumCulled = false; this.mesh.matrixAutoUpdate = false;
+  }
+  private grid() {
+    const st = tier.terrainHalf ? 2 : 1, n = 32 / st, p: number[] = [], ix: number[] = [];
+    for (let z = 0; z <= n; z++) for (let x = 0; x <= n; x++) p.push(x, 0, z);
+    for (let z = 0; z < n; z++) for (let x = 0; x < n; x++) { const a = z * (n + 1) + x, b = a + 1, c = a + n + 1, d = c + 1; ix.push(a, d, b, a, c, d); }
+    this.geo.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); this.geo.setIndex(ix);
+  }
+  // ---------------- streaming
+  private need(l: number, i: number, j: number, prio: () => number): TileData | null | undefined {
+    const n = 128 >> l; if (i < 0 || j < 0 || i >= n || j >= n) return null;
+    const k = l + '_' + i + '_' + j; const t = this.store.get(k); if (t !== undefined) return t;
+    let f: string, id: string;
+    if (l >= 3) { f = 'w.json'; id = 'w'; } else if (l === 2) { const a = i >> 2, b = j >> 2; id = a + '_' + b; if (!this.idx.mid.has(id)) return null; f = `m_${id}.json`; id = 'm' + id; }
+    else { const sh = 2 - l, a = i >> sh, b = j >> sh; id = a + '_' + b; if (!this.idx.near.has(id)) return null; f = `n_${id}.json`; id = 'n' + id; }
+    this.packT.set(id, performance.now());
+    if (!this.packs.has(id)) this.packs.set(id, loadTiles(f, prio).then((ts) => { for (const t of ts) this.store.set(t.l + '_' + t.i + '_' + t.j, t); this.fillHoles(id); }).catch((e) => { console.warn('tiles', f, String(e)); setTimeout(() => this.packs.delete(id), 5000); }));
+    return undefined;
+  }
+  private fillHoles(id: string) {
+    const set = (l: number, i: number, j: number) => { const k = l + '_' + i + '_' + j; if (!this.store.has(k)) this.store.set(k, null); };
+    if (id === 'w') { for (let l = 3; l < 6; l++) for (let j = 0; j < 128 >> l; j++) for (let i = 0; i < 128 >> l; i++) set(l, i, j); return; }
+    const [a, b] = id.slice(1).split('_').map(Number);
+    if (id[0] === 'm') for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) set(2, a * 4 + i, b * 4 + j);
+    else { for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) set(0, a * 4 + i, b * 4 + j); for (let j = 0; j < 2; j++) for (let i = 0; i < 2; i++) set(1, a * 2 + i, b * 2 + j); }
+  }
+  private evict() { const now = performance.now(); for (const [id, t] of this.packT) if (id !== 'w' && now - t > 60000 && this.packs.has(id) && this.packs.size > 40) { const [a, b] = id.slice(1).split('_').map(Number); const del = (l: number, i: number, j: number) => { const k = l + '_' + i + '_' + j, d = this.store.get(k); if (d && 'close' in d.bmp) d.bmp.close(); this.store.delete(k); };
+      if (id[0] === 'm') for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) del(2, a * 4 + i, b * 4 + j); else { for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) del(0, a * 4 + i, b * 4 + j); for (let j = 0; j < 2; j++) for (let i = 0; i < 2; i++) del(1, a * 2 + i, b * 2 + j); } this.packs.delete(id); this.packT.delete(id); } }
+  private place(g: number, i: number, j: number, h: Float32Array | null, d: TileData | null) {
+    const L = this.lv[g], sx = (i & 3) * N, sz = (j & 3) * N;
+    for (let y = 0; y < N; y++) { const o = (sz + y) * W + sx; if (h) L.h.set(h.subarray(y * N, y * N + N), o); else L.h.fill(0, o, o + N); }
+    this.hTex.put(sx, sz, g, N, N, h ?? new Float32Array(N * N)); L.dirty = true;
+    if (g >= D0) {
+      const l = g - D0, mx = (i & 3) * 128, mz = (j & 3) * 128, M = L.m!;
+      const m = d?.m ?? null; for (let y = 0; y < 128; y++) { const o = ((mz + y) * 512 + mx) * 4; if (m) M.set(m.subarray(y * 512, y * 512 + 512), o); else for (let x = 0; x < 128; x++) { M[o + x * 4] = 0; M[o + x * 4 + 1] = 0; M[o + x * 4 + 2] = 76; M[o + x * 4 + 3] = 255; } }
+      this.mTex.put(mx, mz, l, 128, 128, m ?? seaMask); const ix = (i & 3) * 256, iz = (j & 3) * 256;
+      if (d) this.iTex.putImage(ix, iz, l, d.bmp as TexImageSource, 256, 256); else this.iTex.put(ix, iz, l, 256, 256, seaImg); this.iTex.mips(ix, iz, l, 256, 6);
+    }
+    L.own[((j & 3) * 4 + (i & 3)) * 2] = i; L.own[((j & 3) * 4 + (i & 3)) * 2 + 1] = j;
+  }
+  private normals(g: number) {
+    const L = this.lv[g], h = L.h, s = L.s, out = new Uint8Array(W * W * 4);
+    for (let z = 0, k = 0; z < W; z++) { const zm = ((z - 1) & 255) * W, zp = ((z + 1) & 255) * W, z0 = z * W; for (let x = 0; x < W; x++, k += 4) {
+      const dx = (h[z0 + ((x + 1) & 255)] - h[z0 + ((x - 1) & 255)]) / (2 * s), dz = (h[zp + x] - h[zm + x]) / (2 * s), q = 1 / Math.sqrt(1 + dx * dx + dz * dz);
+      out[k] = (-dx * q * .5 + .5) * 255 + .5; out[k + 1] = (-dz * q * .5 + .5) * 255 + .5; out[k + 2] = (q * .5 + .5) * 255 + .5; out[k + 3] = 255; } }
+    this.nTex.put(0, 0, g, W, W, out);
+  }
+  /** synthesised tile: smooth interpolation of the 32 m data + micro relief + roads */
+  private synth(g: number, i: number, j: number): Float32Array | null {
+    const L = this.lv[g], s = L.s, x0 = -HALF + i * L.T, z0 = -HALF + j * L.T, D = this.lv[D0], out = new Float32Array(N * N); if (this.carver && !this.carver.ready(x0 - 40, z0 - 40, x0 + L.T + 40, z0 + L.T + 40)) return null;
+    for (let y = 0, k = 0; y < N; y++) for (let x = 0; x < N; x++, k++) out[k] = this.cubic(D, x0 + x * s, z0 + y * s);
+    this.carver?.carve(x0, z0, s, N, out); return out;
+  }
+  private cubic(L: Level, x: number, z: number) {
+    const u = (x + HALF) / L.s, v = (z + HALF) / L.s, i = Math.floor(u), j = Math.floor(v), f = u - i, t = v - j, h = L.h; let r = 0;
+    const a0 = f * (-.5 + f * (1 - .5 * f)), a1 = 1 + f * f * (-2.5 + 1.5 * f), a2 = f * (.5 + f * (2 - 1.5 * f)), a3 = f * f * (-.5 + .5 * f), b0 = t * (-.5 + t * (1 - .5 * t)), b1 = 1 + t * t * (-2.5 + 1.5 * t), b2 = t * (.5 + t * (2 - 1.5 * t)), b3 = t * t * (-.5 + .5 * t);
+    for (let q = 0; q < 4; q++) { const o = ((j - 1 + q) & 255) * W, w = q === 0 ? b0 : q === 1 ? b1 : q === 2 ? b2 : b3; r += w * (a0 * h[o + ((i - 1) & 255)] + a1 * h[o + (i & 255)] + a2 * h[o + ((i + 1) & 255)] + a3 * h[o + ((i + 2) & 255)]); }
+    return r;
+  }
+  invalidateSynth() { for (let g = 0; g < D0; g++) this.lv[g].own.fill(-1e9); }
+  // ---------------- queries
+  /** ground height from the finest loaded level */
+  height(x: number, z: number): number {
+    for (let g = 0; g < G; g++) { const L = this.lv[g]; if (L.fade < .99 && g < G - 1) continue; const u = (x + HALF) / L.s, v = (z + HALF) / L.s, i = Math.floor(u), j = Math.floor(v), ti = Math.floor(i / N), tj = Math.floor(j / N), k = ((tj & 3) * 4 + (ti & 3)) * 2;
+      if (L.own[k] !== ti || L.own[k + 1] !== tj) continue; const ii = Math.floor((i + 1) / N), jj = Math.floor((j + 1) / N), k2 = ((jj & 3) * 4 + (ii & 3)) * 2; if (L.own[k2] !== ii || L.own[k2 + 1] !== jj) continue;
+      const f = u - i, t = v - j, h = L.h, a = h[(j & 255) * W + (i & 255)], b = h[(j & 255) * W + ((i + 1) & 255)], c = h[((j + 1) & 255) * W + (i & 255)], d = h[((j + 1) & 255) * W + ((i + 1) & 255)];
+      return f > t ? a + (b - a) * f + (d - b) * t : a + (d - c) * f + (c - a) * t; }
+    return 0;
+  }
+  normal(x: number, z: number, out: THREE.Vector3, e = 3) { return out.set(this.height(x - e, z) - this.height(x + e, z), 2 * e, this.height(x, z - e) - this.height(x, z + e)).normalize(); }
+  /** mask at a point: r water distance (m, positive land), g trees 0..1, b vegetation 0..1 */
+  mask(x: number, z: number, out: { sd: number; tree: number; veg: number }) {
+    for (let l = 0; l < NL; l++) { const L = this.lv[l + D0], ti = Math.floor((x + HALF) / L.T), tj = Math.floor((z + HALF) / L.T), k = ((tj & 3) * 4 + (ti & 3)) * 2; if (L.own[k] !== ti || L.own[k + 1] !== tj) continue;
+      const u = (x + HALF) / L.T * 128 - .5, v = (z + HALF) / L.T * 128 - .5, i = Math.floor(u), j = Math.floor(v), f = u - i, t = v - j, M = L.m!, q = (a: number, b: number, c: number) => M[((b & 511) * 512 + (a & 511)) * 4 + c], bl = (c: number) => (q(i, j, c) * (1 - f) + q(i + 1, j, c) * f) * (1 - t) + (q(i, j + 1, c) * (1 - f) + q(i + 1, j + 1, c) * f) * t;
+      out.sd = (bl(0) - 128) * .75 * 2 ** l; out.tree = bl(1) / 255; out.veg = bl(2) / 255; return out; }
+    out.sd = -500; out.tree = 0; out.veg = .3; return out;
+  }
+  // ---------------- per frame
+  instant = false;
+  update(dt: number, camera: THREE.PerspectiveCamera, speed: number) {
+    const agl = cam.y - this.height(cam.x, cam.z); this.gmin = agl > 5000 ? 4 : agl > 1500 || speed > 420 ? 3 : agl > 500 || speed > 200 ? 2 : agl > 180 ? 1 : 0; let budget = this.instant ? 999 : 6, waiting = 0; if (this.instant) dt = 9;
+    for (let g = G - 1; g >= 0; g--) {
+      const L = this.lv[g], ci = Math.floor((cam.x + HALF) / L.T + .5), cj = Math.floor((cam.z + HALF) / L.T + .5); let ok = true;
+      if (g < this.gmin && g < D0) { L.fade = Math.max(0, L.fade - dt * 2); if (L.fade <= 0) continue; }
+      if (g < D0 && (this.lv[D0].fade < 1 || !this.carver)) { L.fade = 0; continue; }
+      const order: [number, number, number][] = []; for (let j = cj - 2; j < cj + 2; j++) for (let i = ci - 2; i < ci + 2; i++) { const k = ((j & 3) * 4 + (i & 3)) * 2; if (L.own[k] !== i || L.own[k + 1] !== j) { const cx = (i + .5) * L.T - HALF - cam.x, cz = (j + .5) * L.T - HALF - cam.z; order.push([Math.max(Math.abs(cx), Math.abs(cz)) / L.T, i, j]); } }
+      order.sort((a, b) => a[0] - b[0]);
+      for (const [d, i, j] of order) {
+        const inner = d < 1.95; // needed now
+        if (g >= D0) { const t = this.need(g - D0, i, j, () => (g > D0 + 2 ? -9 : (g - D0) * .6) + Math.hypot((i + .5) * L.T - HALF - cam.x, (j + .5) * L.T - HALF - cam.z) / L.T); if (t === undefined) { waiting++; if (inner) ok = false; continue; } if (budget <= 0) { if (inner) ok = false; continue; } budget -= t ? 1 : .2; this.place(g, i, j, t ? t.h : null, t); }
+        else { if (budget <= 0) { if (inner) ok = false; continue; } budget -= .7; const h = this.synth(g, i, j); if (!h) { if (inner) ok = false; continue; } this.place(g, i, j, h, null); }
+      }
+      if (L.dirty) { L.dirty = false; this.normals(g); if (g === D0) for (let q = 0; q < D0; q++) { /* finer levels keep their own copies */ } }
+      if (g >= this.gmin || g >= D0) L.fade = ok ? Math.min(1, L.fade + dt * 1.6) : Math.max(0, L.fade - dt * 5);
+      if (g === G - 1 && ok) L.fade = 1;
+    }
+    this.ready = waiting; if (Math.random() < .01) this.evict(); this.blocks(camera); const uC = this.u.uCell.value as Int32Array, uF = this.u.uFrac.value as Float32Array, fd = this.u.uFade.value as Float32Array, io = this.u.uImgO.value as Float32Array, no = this.u.uNrmO.value as Float32Array;
+    for (let g = 0; g < G; g++) { const s = this.lv[g].s, a = (cam.x + HALF) / s, b = (cam.z + HALF) / s; uC[g * 2] = Math.floor(a); uC[g * 2 + 1] = Math.floor(b); uF[g * 2] = (a - Math.floor(a)) * s; uF[g * 2 + 1] = (b - Math.floor(b)) * s; fd[g] = this.lv[g].fade; const w = s * W; no[g * 2] = (cam.x + HALF) % w; no[g * 2 + 1] = (cam.z + HALF) % w; if (g >= D0) { io[(g - D0) * 2] = no[g * 2]; io[(g - D0) * 2 + 1] = no[g * 2 + 1]; } }
+  }
+  private blocks(camera: THREE.PerspectiveCamera) {
+    let n = 0; const M = new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); this.frustum.setFromProjectionMatrix(M); const box = this.box, out = this.blk;
+    const drop = (d: number) => d * d * 7.86e-8;
+    const emit = (g: number, cx: number, cz: number) => { // 32-cell block, cell coords
+      const s = this.lv[g].s, x0 = cx * s - HALF - cam.x, z0 = cz * s - HALF - cam.z, w = 32 * s; const nx = Math.max(0, x0, -(x0 + w)), nz = Math.max(0, z0, -(z0 + w)), fd = Math.hypot(Math.max(Math.abs(x0), Math.abs(x0 + w)), Math.max(Math.abs(z0), Math.abs(z0 + w))); let lo = 1e9, hi = -1e9; const L = this.lv[g].h, st = g > 5 ? 2 : 4;
+      for (let z = 0; z <= 32; z += st) for (let x = 0; x <= 32; x += st) { const h = L[((cz + z) & 255) * W + ((cx + x) & 255)]; if (h < lo) lo = h; if (h > hi) hi = h; }
+      const e = Math.min(60, s * .6) + 4; box.min.set(x0, lo - e - cam.y - drop(fd), z0); box.max.set(x0 + w, hi + e - cam.y - drop(Math.hypot(nx, nz)), z0 + w); if (!this.frustum.intersectsBox(box) || n >= 1000) return;
+      out[n * 4] = cx; out[n * 4 + 1] = cz; out[n * 4 + 2] = g; out[n * 4 + 3] = 0; n++; };
+    const visit = (g: number, i: number, j: number) => { // tile of 64 cells at level g -> four 32-cell quadrants
+      for (let q = 0; q < 4; q++) { const a = i * 2 + (q & 1), b = j * 2 + (q >> 1); if (g > 0 && this.lv[g - 1].fade > 0) { const T = this.lv[g - 1].T, x0 = a * T - HALF - cam.x, z0 = b * T - HALF - cam.z, d = Math.max(Math.max(0, x0, -(x0 + T)), Math.max(0, z0, -(z0 + T))); if (d < 1.45 * T) { visit(g - 1, a, b); continue; } } emit(g, a * 32, b * 32); } };
+    for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) visit(G - 1, i, j);
+    this.geo.instanceCount = n; this.aBlk.needsUpdate = true; this.aBlk.clearUpdateRanges(); this.aBlk.addUpdateRange(0, n * 4);
+  }
+  get loaded() { return this.lv.slice(Math.max(this.gmin, D0)).every((l) => l.fade > .98); }
+}
+const seaImg = (() => { const a = new Uint8Array(256 * 256 * 4); for (let i = 0; i < a.length; i += 4) { a[i] = 39; a[i + 1] = 59; a[i + 2] = 67; a[i + 3] = 255; } return a; })();
+const seaMask = (() => { const a = new Uint8Array(128 * 128 * 4); for (let i = 0; i < a.length; i += 4) { a[i + 2] = 76; a[i + 3] = 255; } return a; })();
+void tmpN;

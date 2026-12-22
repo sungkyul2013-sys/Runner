@@ -1,0 +1,16 @@
+import * as THREE from 'three';
+/** Uniform objects shared by reference between all materials */
+export const U = {
+  uSunDir: { value: new THREE.Vector3(.5, .5, .5).normalize() }, uSunE: { value: new THREE.Vector3(1, 1, 1) },
+  uCamW: { value: new THREE.Vector3() }, uCamAlt: { value: 2 }, uTime: { value: 0 }, uNight: { value: 0 }, uWet: { value: 0 },
+  uTrans: { value: null as THREE.Texture | null }, uSkyView: { value: null as THREE.Texture | null }, uAmbient: { value: null as THREE.Texture | null },
+  uAP: { value: null as THREE.Texture | null }, uAPp: { value: new THREE.Vector4(100000, 0, 1, 0) }, uViewR: { value: new THREE.Matrix3() }, uProjT: { value: new THREE.Vector2(1, 1) },
+  uSunMask: { value: null as THREE.Texture | null }, uSunMaskP: { value: new THREE.Vector4(0, 0, 1 / 64000, 0) },
+  uShadow: { value: null as THREE.Texture | null }, uShadowM: { value: [new THREE.Matrix4(), new THREE.Matrix4(), new THREE.Matrix4()] }, uShadowS: { value: new THREE.Vector4(40, 160, 700, 1 / 2048) },
+  uEnv: { value: null as THREE.Texture | null }, uWind: { value: new THREE.Vector2(6, 2) },
+};
+export type Shared = typeof U;
+/** world position of the camera in doubles; all meshes are placed relative to it */
+export const cam = { x: 0, y: 10, z: 0 };
+export const tier = { name: 'high' as 'low' | 'mid' | 'high' | 'ultra', msaa: 4, cloudScale: .5, cloudSteps: 40, shadow: 2048, terrainHalf: false, buildingR: 1500, treeR: 900, scale: 1 };
+export const isTouch = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches;

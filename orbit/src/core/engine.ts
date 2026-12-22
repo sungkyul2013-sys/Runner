@@ -1,0 +1,57 @@
+import * as THREE from 'three';
+import { U, cam, tier, isTouch } from './shared';
+import { Atmosphere } from '../sky/atmosphere';
+import { Clouds, CLOUD_U } from '../sky/clouds';
+import { SkyDome, SunMask, Probe } from '../sky/sky';
+import { Shadows } from './shadows';
+import { Post } from './post';
+import { Terrain } from '../world/terrain';
+
+export const TIERS = {
+  low: { msaa: 0, cloudScale: .22, cloudSteps: 18, shadow: 1024, terrainHalf: true, buildingR: 900, treeR: 420, scale: .72 },
+  mid: { msaa: 2, cloudScale: .28, cloudSteps: 24, shadow: 1024, terrainHalf: false, buildingR: 1300, treeR: 700, scale: .85 },
+  high: { msaa: 4, cloudScale: .33, cloudSteps: 32, shadow: 1536, terrainHalf: false, buildingR: 1700, treeR: 1000, scale: 1 },
+  ultra: { msaa: 4, cloudScale: .5, cloudSteps: 44, shadow: 2048, terrainHalf: false, buildingR: 2300, treeR: 1500, scale: 1 },
+};
+export function setTier(n: keyof typeof TIERS) { Object.assign(tier, TIERS[n], { name: n }); }
+
+export class Engine {
+  r: THREE.WebGLRenderer; scene = new THREE.Scene(); fx = new THREE.Scene(); camera = new THREE.PerspectiveCamera(60, 1, .3, 400000); hdr!: THREE.WebGLRenderTarget; atmo: Atmosphere; clouds: Clouds; sky: SkyDome; mask: SunMask; probe: Probe; shadows: Shadows; post: Post; terrain: Terrain;
+  w = 0; h = 0; dpr = 1; dyn = 1; time = 10.5; dayRate = 0; deep = { value: new THREE.Vector3(.004, .017, .026) }; realSun = new THREE.Vector3(); moon = new THREE.Vector3(); frame = 0; onShadow: ((c: number, cam: THREE.OrthographicCamera, R: number) => void)[] = []; speed = 0; private ft = 16; private hold = 0; fixedScale = 0; maxPx = 0;
+  constructor(public canvas: HTMLCanvasElement, idx: any) {
+    const r = (this.r = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, depth: false, stencil: false, powerPreference: 'high-performance', preserveDrawingBuffer: !!(window as any).__SHOT }));
+    r.autoClear = false; r.toneMapping = THREE.NoToneMapping; r.outputColorSpace = THREE.LinearSRGBColorSpace; r.info.autoReset = false; r.shadowMap.enabled = false; THREE.ColorManagement.enabled = false; r.getContext().getExtension('EXT_color_buffer_float'); r.getContext().getExtension('OES_texture_float_linear');
+    this.scene.matrixWorldAutoUpdate = true; this.camera.matrixAutoUpdate = true;
+    this.atmo = new Atmosphere(); this.clouds = new Clouds(r); this.shadows = new Shadows(); this.terrain = new Terrain(r, idx); this.terrain.u.uDeep = this.deep; this.terrain.mat.uniforms.uDeep = this.deep; this.sky = new SkyDome(this.deep); this.mask = new SunMask(this.terrain.hTex.tex); this.probe = new Probe(r); this.post = new Post(); this.scene.add(this.terrain.mesh, this.sky.mesh); this.resize();
+  }
+  resize() {
+    const cw = Math.max(1, this.canvas.clientWidth || innerWidth), ch = Math.max(1, this.canvas.clientHeight || innerHeight); const want = Math.min(devicePixelRatio || 1, isTouch ? 2.2 : 2) * tier.scale * this.dyn; const cap = Math.sqrt((this.maxPx || (isTouch ? 1.9e6 : 3.2e6)) / (cw * ch)); this.dpr = this.fixedScale || Math.min(want, cap);
+    const w = Math.max(16, Math.round(cw * this.dpr / 2) * 2), h = Math.max(16, Math.round(ch * this.dpr / 2) * 2); this.camera.aspect = cw / ch; if (w === this.w && h === this.h) return; this.w = w; this.h = h; this.r.setPixelRatio(1); this.r.setSize(w, h, false); this.hdr?.dispose();
+    this.hdr = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples: tier.msaa, depthBuffer: true, stencilBuffer: false, magFilter: THREE.LinearFilter, minFilter: THREE.LinearFilter }); this.clouds.size(Math.round(w * tier.cloudScale), Math.round(h * tier.cloudScale)); this.post.size(w, h);
+  }
+  /** hours 0..24 -> sun, moon, light levels */
+  light() {
+    const la = 35.5 * Math.PI / 180, de = 9 * Math.PI / 180, ha = (this.time - 11.75) / 12 * Math.PI, s = this.realSun; const sy = Math.sin(la) * Math.sin(de) + Math.cos(la) * Math.cos(de) * Math.cos(ha), sx = -Math.cos(de) * Math.sin(ha), sz = Math.cos(la) * Math.sin(de) - Math.sin(la) * Math.cos(de) * Math.cos(ha); s.set(sx, sy, -sz).normalize();
+    const hm = ha + Math.PI * .93, dm = -4 * Math.PI / 180; this.moon.set(-Math.cos(dm) * Math.sin(hm), Math.sin(la) * Math.sin(dm) + Math.cos(la) * Math.cos(dm) * Math.cos(hm), -(Math.cos(la) * Math.sin(dm) - Math.sin(la) * Math.cos(dm) * Math.cos(hm))).normalize();
+    const elev = Math.asin(s.y) * 57.3, night = THREE.MathUtils.smoothstep(-elev, 1.5, 9); U.uNight.value = night; const useMoon = elev < -11; const m = U.uSunDir.value; if (useMoon) { m.copy(this.moon); if (m.y < .12) { m.y = .12; m.normalize(); } } else m.copy(s); const st = CLOUD_U.uStorm.value;
+    if (useMoon) { const k = THREE.MathUtils.smoothstep(-elev, 11, 15) * .035; U.uSunE.value.set(.62 * k, .78 * k, 1.05 * k); } else U.uSunE.value.set(24, 23.2, 22.2).multiplyScalar(1 - st * .35);
+    this.atmo.u.uMoonAmb.value.set(.0022, .0031, .0052).multiplyScalar(night); this.sky.u.uMoonDir.value.copy(this.moon); this.sky.u.uRealSun.value.copy(s); const alt = U.uCamAlt.value; this.sky.u.uStars.value = Math.max(THREE.MathUtils.smoothstep(-elev, 5, 13), THREE.MathUtils.smoothstep(alt, 26000, 70000)) * .16; this.sky.u.uSunDisc.value = useMoon ? 0 : 1; const a = ha; (this.sky.u.uStarR.value as THREE.Matrix3).set(Math.cos(a), 0, Math.sin(a), 0, 1, 0, -Math.sin(a), 0, Math.cos(a));
+    const cc = CLOUD_U.uCov.value, w = THREE.MathUtils.smoothstep(cc, .35, .95); const up = Math.max(m.y, .02) * U.uSunE.value.x / Math.PI * .24; this.atmo.u.uCloudAmb.value.set(up, up * 1.0, up * 1.02, w * .85);
+    this.post.ex.mat.uniforms.uMin.value = .03; this.post.ex.mat.uniforms.uMax.value = 9; this.post.ex.mat.uniforms.uBias.value = THREE.MathUtils.lerp(1.12, .42, night);
+  }
+  render(dt: number) {
+    const r = this.r, C = this.camera; this.frame++; U.uTime.value += dt; this.time = (this.time + this.dayRate * dt + 24) % 24; this.adapt(dt); r.info.reset();
+    C.position.set(0, 0, 0); C.updateMatrixWorld(true); C.updateProjectionMatrix(); const m4 = C.matrixWorldInverse.elements; U.uViewR.value.set(m4[0], m4[4], m4[8], m4[1], m4[5], m4[9], m4[2], m4[6], m4[10]); const t = Math.tan(C.fov * Math.PI / 360); U.uProjT.value.set(t * C.aspect, t);
+    U.uCamW.value.set(((cam.x % 4096) + 4096) % 4096, cam.y, ((cam.z % 4096) + 4096) % 4096); U.uCamAlt.value = Math.max(cam.y, .5); this.light(); this.clouds.drift(dt); this.atmo.update(r); this.terrain.update(dt, C, this.speed); this.mask.update(r, cam, dt, this.frame < 4); this.probe.update(this.frame < 3 || this.frame % 240 === 0);
+    const f = C.getWorldDirection(new THREE.Vector3()); this.shadows.update(r, U.uSunDir.value, f, (c, k, R) => this.onShadow.forEach((q) => q(c, k, R)));
+    r.setRenderTarget(this.hdr); r.clear(true, true, false); r.render(this.scene, C); if (this.fx.children.length) r.render(this.fx, C); this.clouds.render(r, this.hdr.texture);
+    // sun position for flares
+    const s = this.realSun.clone().applyMatrix3(U.uViewR.value); const S = this.post.u.uSunS.value as THREE.Vector3; if (s.z < -.1) { S.set(s.x / -s.z / U.uProjT.value.x * .5 + .5, s.y / -s.z / U.uProjT.value.y * .5 + .5, 0); const e = Math.max(Math.abs(S.x - .5), Math.abs(S.y - .5)); S.z = this.flare * THREE.MathUtils.smoothstep(.62 - e, 0, .15) * Math.max(0, Math.min(1, this.realSun.y * 8)) * 5; } else S.z = 0;
+    this.post.render(r, this.hdr.texture, this.clouds.tex, this.out, dt);
+  }
+  flare = .6; out: THREE.WebGLRenderTarget | null = null;
+  private adapt(dt: number) { // resolution follows the frame time, slowly and in small steps
+    if (this.fixedScale || document.hidden) return; const ms = dt * 1000; if (ms > 250) return; this.ft += (ms - this.ft) * .04; this.hold -= dt; if (this.hold > 0) return; const goal = 1000 / 58;
+    if (this.ft > goal * 1.28 && this.dyn > .55) { this.dyn = Math.max(.55, this.dyn - .06); this.hold = 1.6; this.resize(); } else if (this.ft < goal * 1.03 && this.dyn < 1) { this.dyn = Math.min(1, this.dyn + .04); this.hold = 5; this.resize(); }
+  }
+}
