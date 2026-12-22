@@ -133,7 +133,10 @@ def sample(x0, z0, n, res, margin=48):
         if d.max() < -1500: continue
         l = p.read('lc', ax, az, res)[0]; c = p.read('s2', ax, az, res, cv2.INTER_CUBIC if res < 12 else cv2.INTER_LINEAR).transpose(1, 2, 0)/1e4
         h = p.read('dtm', ax, az, res)[0]
-        sw = signed_edt((l == 80) | (l == 0), res)
+        wm = ((l == 80) | (l == 0)).astype(np.uint8)
+        if res <= 20:                                        # bridges and ships are not land
+            k = 2*int(round(30/res))+1; wm = cv2.morphologyEx(wm, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k)))
+        sw = signed_edt(wm > 0, res)
         s = np.minimum(sw, d) if p.name != 'oshima' else sw
         m = d > best; best = np.where(m, d, best)
         rgb[m] = np.clip(c, 0, 1)[m]; lc[m] = l[m].astype(np.uint8); pi[m] = i
@@ -156,6 +159,13 @@ def sample(x0, z0, n, res, margin=48):
     deep = np.array([.016, .036, .046], np.float32)
     wk = np.where(cut, 1, smooth(120, 1100, -sdf))[..., None]*(sdf <= 0)[..., None]
     rgb = rgb*(1-wk)+deep*wk
+    # calm water: only a slow tint survives, pulled towards teal
+    w_ = (sdf < 0).astype(np.float32)
+    if w_.any():
+        sg = min(170/res, 20.0) if res > 2 else 20.0; sg = max(sg, 1.2)
+        core = cv2.erode(w_, np.ones((3, 3), np.uint8)) if res <= 20 else w_; core = core+1e-4*w_
+        den = cv2.GaussianBlur(core, (0, 0), sg)+1e-6; t = np.stack([cv2.GaussianBlur(rgb[..., c]*core, (0, 0), sg)/den for c in range(3)], -1)
+        lu = t.mean(-1, keepdims=True); t = t*.5+lu*np.array([.45, 1.02, 1.12], np.float32)*.5; rgb = np.where(w_[..., None] > 0, t, rgb)
     # haze removal, then a little more life in the vegetation
     rgb = np.clip(rgb-np.array([.004, .009, .014], np.float32), .003, 1)
     lum = rgb@np.array([.25, .62, .13], np.float32); rgb = np.clip(lum[..., None]+(rgb-lum[..., None])*1.22, .003, 1)

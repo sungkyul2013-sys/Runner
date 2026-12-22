@@ -30,6 +30,11 @@ def main():
             elif c == 'terminal' and 'Polygon' in g.geom_type:
                 for pg in (g.geoms if g.geom_type.startswith('Multi') else [g]):
                     f['term'].append(np.round(np.array(pg.simplify(.5).exterior.coords), 1).tolist()); shapes.append(pg.buffer(40))
+        if fid == 'oshima':                                     # not in the extract: 1800 m strip, heading 025
+            cx, cz = p.xz(lon, lat); u = np.array([np.sin(np.radians(25)), -np.cos(np.radians(25))]); v = np.array([-u[1], u[0]]); c0 = np.array([cx, cz])
+            L = lambda *q: np.round(np.array([c0+u*a+v*b for a, b in q]), 1).tolist()
+            f['runways'].append(dict(name='Oshima', type='LineString', w=None, pts=L((-900, 0), (900, 0)))); f['taxi'].append(dict(c='taxiway', w=None, pts=L((-250, 0), (-250, 150)))); f['taxi'].append(dict(c='taxiway', w=None, pts=L((60, 0), (60, 150))))
+            f['apron'].append(L((-330, 120), (140, 120), (140, 230), (-330, 230), (-330, 120))); f['pad'].append(L((-1040, -150), (1040, -150), (1040, 260), (-1040, 260), (-1040, -150)))
         if shapes:
             u = unary_union(shapes).buffer(80).buffer(-80).simplify(8)
             f['pad'] = [np.round(np.array(pg.exterior.coords), 1).tolist() for pg in (u.geoms if u.geom_type.startswith('Multi') else [u]) if pg.area > 2e4]
