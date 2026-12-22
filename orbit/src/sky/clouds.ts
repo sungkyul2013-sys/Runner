@@ -5,7 +5,7 @@ import { U, cam, tier } from '../core/shared';
 
 /** Volumetric cumulus between CB and CT, a thin cirrus sheet above, all reprojected over time. */
 export const CLOUD_U = {
-  uNoise3: { value: null as THREE.Texture | null }, uWeather: { value: null as THREE.Texture | null }, uCov: { value: .42 }, uDens: { value: 1 }, uCB: { value: 1350 }, uCT: { value: 3300 },
+  uNoise3: { value: null as THREE.Texture | null }, uWeather: { value: null as THREE.Texture | null }, uCov: { value: .6 }, uDens: { value: 1 }, uCB: { value: 1350 }, uCT: { value: 3300 },
   uCloudO: { value: new THREE.Vector3() }, uCirrus: { value: .5 }, uStorm: { value: 0 },
 };
 const HASH = /* glsl */ `

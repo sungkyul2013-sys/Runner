@@ -6,6 +6,9 @@ import { SkyDome, SunMask, Probe } from '../sky/sky';
 import { Shadows } from './shadows';
 import { Post } from './post';
 import { Terrain } from '../world/terrain';
+import { Lamps } from './lamps';
+import { City } from '../world/city';
+import { Textures } from '../world/textures';
 
 export const TIERS = {
   low: { msaa: 0, cloudScale: .22, cloudSteps: 18, shadow: 1024, terrainHalf: true, buildingR: 900, treeR: 420, scale: .72 },
@@ -16,14 +19,15 @@ export const TIERS = {
 export function setTier(n: keyof typeof TIERS) { Object.assign(tier, TIERS[n], { name: n }); }
 
 export class Engine {
-  r: THREE.WebGLRenderer; scene = new THREE.Scene(); fx = new THREE.Scene(); camera = new THREE.PerspectiveCamera(60, 1, .3, 400000); hdr!: THREE.WebGLRenderTarget; atmo: Atmosphere; clouds: Clouds; sky: SkyDome; mask: SunMask; probe: Probe; shadows: Shadows; post: Post; terrain: Terrain;
-  w = 0; h = 0; dpr = 1; dyn = 1; time = 10.5; dayRate = 0; deep = { value: new THREE.Vector3(.004, .017, .026) }; realSun = new THREE.Vector3(); moon = new THREE.Vector3(); frame = 0; onShadow: ((c: number, cam: THREE.OrthographicCamera, R: number) => void)[] = []; speed = 0; private ft = 16; private hold = 0; fixedScale = 0; maxPx = 0;
+  r: THREE.WebGLRenderer; scene = new THREE.Scene(); fx = new THREE.Scene(); camera = new THREE.PerspectiveCamera(60, 1, .3, 400000); hdr!: THREE.WebGLRenderTarget; atmo: Atmosphere; clouds: Clouds; sky: SkyDome; mask: SunMask; probe: Probe; shadows: Shadows; post: Post; terrain: Terrain; lamps = new Lamps(); city: City; tex: Textures; onLamps: ((l: Lamps) => void)[] = []; onUpdate: ((dt: number) => void)[] = [];
+  w = 0; h = 0; dpr = 1; dyn = 1; time = 10.5; dayRate = 0; deep = { value: new THREE.Vector3(.004, .017, .026) }; realSun = new THREE.Vector3(); moon = new THREE.Vector3(); frame = 0; onShadow: ((c: number, cam: THREE.OrthographicCamera, R: number) => void)[] = []; speed = 0; private lastT = -9; private ft = 16; private hold = 0; fixedScale = 0; maxPx = 0;
   constructor(public canvas: HTMLCanvasElement, idx: any) {
     const r = (this.r = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, depth: false, stencil: false, powerPreference: 'high-performance', preserveDrawingBuffer: !!(window as any).__SHOT }));
     r.autoClear = false; r.toneMapping = THREE.NoToneMapping; r.outputColorSpace = THREE.LinearSRGBColorSpace; r.info.autoReset = false; r.shadowMap.enabled = false; THREE.ColorManagement.enabled = false; r.getContext().getExtension('EXT_color_buffer_float'); r.getContext().getExtension('OES_texture_float_linear');
     this.scene.matrixWorldAutoUpdate = true; this.camera.matrixAutoUpdate = true;
-    this.atmo = new Atmosphere(); this.clouds = new Clouds(r); this.shadows = new Shadows(); this.terrain = new Terrain(r, idx); this.terrain.u.uDeep = this.deep; this.terrain.mat.uniforms.uDeep = this.deep; this.sky = new SkyDome(this.deep); this.mask = new SunMask(this.terrain.hTex.tex); this.probe = new Probe(r); this.post = new Post(); this.scene.add(this.terrain.mesh, this.sky.mesh); this.resize();
+    this.atmo = new Atmosphere(); this.clouds = new Clouds(r); this.shadows = new Shadows(); this.terrain = new Terrain(r, idx); this.terrain.u.uDeep = this.deep; this.terrain.mat.uniforms.uDeep = this.deep; this.sky = new SkyDome(this.deep); this.mask = new SunMask(this.terrain.hTex.tex); this.probe = new Probe(r); this.post = new Post(); this.scene.add(this.terrain.mesh, this.sky.mesh); this.city = new City(this, idx); this.tex = new Textures(r); this.resize();
   }
+  async load() { const t = this.tex; await t.load(); U.uFa.value = t.fa.tex; U.uFn.value = t.fn.tex; U.uDet.value = t.det.tex; this.terrain.mat.uniforms.uWave.value = t.wave.tex; this.terrain.mat.uniforms.uDetOn.value = 1; }
   resize() {
     const cw = Math.max(1, this.canvas.clientWidth || innerWidth), ch = Math.max(1, this.canvas.clientHeight || innerHeight); const want = Math.min(devicePixelRatio || 1, isTouch ? 2.2 : 2) * tier.scale * this.dyn; const cap = Math.sqrt((this.maxPx || (isTouch ? 1.9e6 : 3.2e6)) / (cw * ch)); this.dpr = this.fixedScale || Math.min(want, cap);
     const w = Math.max(16, Math.round(cw * this.dpr / 2) * 2), h = Math.max(16, Math.round(ch * this.dpr / 2) * 2); this.camera.aspect = cw / ch; if (w === this.w && h === this.h) return; this.w = w; this.h = h; this.r.setPixelRatio(1); this.r.setSize(w, h, false); this.hdr?.dispose();
@@ -37,19 +41,19 @@ export class Engine {
     if (useMoon) { const k = THREE.MathUtils.smoothstep(-elev, 11, 15) * .035; U.uSunE.value.set(.62 * k, .78 * k, 1.05 * k); } else U.uSunE.value.set(24, 23.2, 22.2).multiplyScalar(1 - st * .35);
     this.atmo.u.uMoonAmb.value.set(.0022, .0031, .0052).multiplyScalar(night); this.sky.u.uMoonDir.value.copy(this.moon); this.sky.u.uRealSun.value.copy(s); const alt = U.uCamAlt.value; this.sky.u.uStars.value = Math.max(THREE.MathUtils.smoothstep(-elev, 5, 13), THREE.MathUtils.smoothstep(alt, 26000, 70000)) * .16; this.sky.u.uSunDisc.value = useMoon ? 0 : 1; const a = ha; (this.sky.u.uStarR.value as THREE.Matrix3).set(Math.cos(a), 0, Math.sin(a), 0, 1, 0, -Math.sin(a), 0, Math.cos(a));
     const cc = CLOUD_U.uCov.value, w = THREE.MathUtils.smoothstep(cc, .35, .95); const up = Math.max(m.y, .02) * U.uSunE.value.x / Math.PI * .24; this.atmo.u.uCloudAmb.value.set(up, up * 1.0, up * 1.02, w * .85);
-    this.post.ex.mat.uniforms.uMin.value = .03; this.post.ex.mat.uniforms.uMax.value = 9; this.post.ex.mat.uniforms.uBias.value = THREE.MathUtils.lerp(1.12, .42, night);
+    this.post.ex.mat.uniforms.uMin.value = .03; this.post.ex.mat.uniforms.uMax.value = 9; this.post.ex.mat.uniforms.uBias.value = THREE.MathUtils.lerp(this.grade.bias, this.grade.night, night); this.post.u.uSat.value = this.grade.sat; this.post.u.uCon.value = this.grade.con;
   }
   render(dt: number) {
     const r = this.r, C = this.camera; this.frame++; U.uTime.value += dt; this.time = (this.time + this.dayRate * dt + 24) % 24; this.adapt(dt); r.info.reset();
     C.position.set(0, 0, 0); C.updateMatrixWorld(true); C.updateProjectionMatrix(); const m4 = C.matrixWorldInverse.elements; U.uViewR.value.set(m4[0], m4[4], m4[8], m4[1], m4[5], m4[9], m4[2], m4[6], m4[10]); const t = Math.tan(C.fov * Math.PI / 360); U.uProjT.value.set(t * C.aspect, t);
-    U.uCamW.value.set(((cam.x % 4096) + 4096) % 4096, cam.y, ((cam.z % 4096) + 4096) % 4096); U.uCamAlt.value = Math.max(cam.y, .5); this.light(); this.clouds.drift(dt); this.atmo.update(r); this.terrain.update(dt, C, this.speed); this.mask.update(r, cam, dt, this.frame < 4); this.probe.update(this.frame < 3 || this.frame % 240 === 0);
+    U.uCamW.value.set(((cam.x % 4096) + 4096) % 4096, cam.y, ((cam.z % 4096) + 4096) % 4096); U.uCamAlt.value = Math.max(cam.y, .5); this.light(); this.clouds.drift(dt); this.atmo.update(r); this.terrain.update(dt, C, this.speed); this.terrain.mat.uniforms.uWaveT.value = (U.uTime.value / 9.6) % 1; this.city.update(dt, C, this.speed); this.onUpdate.forEach((f) => f(dt)); if (U.uNight.value > .02) { this.lamps.begin(); this.onLamps.forEach((f) => f(this.lamps)); this.lamps.render(r, this.terrain.height(cam.x, cam.z)); } this.mask.update(r, cam, dt, this.frame < 4); const jumpT = Math.abs(this.time - this.lastT) > .2 && Math.abs(this.time - this.lastT) < 23; this.lastT = this.time; this.probe.update(this.frame < 3 || jumpT);
     const f = C.getWorldDirection(new THREE.Vector3()); this.shadows.update(r, U.uSunDir.value, f, (c, k, R) => this.onShadow.forEach((q) => q(c, k, R)));
     r.setRenderTarget(this.hdr); r.clear(true, true, false); r.render(this.scene, C); if (this.fx.children.length) r.render(this.fx, C); this.clouds.render(r, this.hdr.texture);
     // sun position for flares
     const s = this.realSun.clone().applyMatrix3(U.uViewR.value); const S = this.post.u.uSunS.value as THREE.Vector3; if (s.z < -.1) { S.set(s.x / -s.z / U.uProjT.value.x * .5 + .5, s.y / -s.z / U.uProjT.value.y * .5 + .5, 0); const e = Math.max(Math.abs(S.x - .5), Math.abs(S.y - .5)); S.z = this.flare * THREE.MathUtils.smoothstep(.62 - e, 0, .15) * Math.max(0, Math.min(1, this.realSun.y * 8)) * 5; } else S.z = 0;
     this.post.render(r, this.hdr.texture, this.clouds.tex, this.out, dt);
   }
-  flare = .6; out: THREE.WebGLRenderTarget | null = null;
+  grade = { bias: 1.75, night: .55, sat: 1.32, con: 1.24 }; flare = .6; out: THREE.WebGLRenderTarget | null = null;
   private adapt(dt: number) { // resolution follows the frame time, slowly and in small steps
     if (this.fixedScale || document.hidden) return; const ms = dt * 1000; if (ms > 250) return; this.ft += (ms - this.ft) * .04; this.hold -= dt; if (this.hold > 0) return; const goal = 1000 / 58;
     if (this.ft > goal * 1.28 && this.dyn > .55) { this.dyn = Math.max(.55, this.dyn - .06); this.hold = 1.6; this.resize(); } else if (this.ft < goal * 1.03 && this.dyn < 1) { this.dyn = Math.min(1, this.dyn + .04); this.hold = 5; this.resize(); }

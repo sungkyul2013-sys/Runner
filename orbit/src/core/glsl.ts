@@ -34,6 +34,9 @@ uniform sampler2DShadow uShadow;
 uniform mat4 uShadowM[3];
 uniform vec4 uShadowS;         // cascade far distances, texel size
 uniform sampler2D uEnv;        // prefiltered sky probe (octahedral, mips by roughness)
+uniform sampler2D uLampT;      // night light map around the camera
+uniform vec4 uLampP;           // offset xz, 1/size, ground height
+uniform sampler2DArray uDet;   // ground detail: colour ratio + height, then normal, ao, roughness at +12
 `;
 
 export const CURVE = /* glsl */ `
@@ -123,6 +126,12 @@ vec3 envBRDF(vec3 f0, float rough, float nv){
   vec4 r = rough*vec4(-1.,-.0275,-.572,.022)+vec4(1.,.0425,1.04,-.04); float a = min(r.x*r.x, exp2(-9.28*nv))*r.x+r.y;
   vec2 ab = vec2(-1.04,1.04)*a+r.zw; return f0*ab.x+ab.y*saturate(50.*f0.g);
 }
+/** street lights, headlights, floodlights. y is metres above sea level */
+vec3 lamps(vec3 p, vec3 n){
+  if (uNight < .02) return vec3(0.);
+  vec2 uv = (p.xz+uLampP.xy)*uLampP.z+.5, e = abs(uv-.5); float h = p.y+uCamAlt-uLampP.w; float k = smoothstep(17.,5.,h)*smoothstep(-30.,-6.,h)*smoothstep(.5,.44,max(e.x,e.y));
+  return textureLod(uLampT, uv, 0.).rgb*k*(.42+.58*n.y)*uNight;
+}
 struct Surf { vec3 alb; vec3 n; float rough; float metal; float ao; vec3 emit; float spec; };
 /** full opaque shading: sun + sky. v towards the camera, p camera-relative */
 vec3 shade(Surf s, vec3 p, vec3 v, float shadow){
@@ -135,9 +144,11 @@ vec3 shade(Surf s, vec3 p, vec3 v, float shadow){
   vec3 col = vec3(0.);
   if (nl > 0. && sh > 0.) col += (diff*(1.-F)/PI + F*min(D_GGX(saturate(dot(s.n,h)),a)*V_Smith(nv,nl,a), 60.))*nl*sunC*sh;
   vec3 amb = ambientCube(s.n), r = reflect(-v,s.n);
+  amb = mix(amb, vec3(dot(amb,vec3(.3,.55,.15)))*vec3(1.03,1.,.95), .38) + sunC*max(uSunDir.y,0.)*m.y*.026*(1.-.35*s.n.y); // light bounced off streets and walls
   float ro = saturate(pow(nv+s.ao, exp2(-16.*s.rough-1.))-1.+s.ao);
   vec3 envc = envMap(r, s.rough)*mix(1., .35+.65*m.y, .5);
-  col += (diff*amb*s.ao + envc*envBRDF(f0,s.rough,nv)*ro);
+  vec3 lm = lamps(p, s.n);
+  col += (diff*(amb+lm)*s.ao + (envc+lm*.18*s.rough)*envBRDF(f0,s.rough,nv)*ro);
   return col + s.emit;
 }
 `;

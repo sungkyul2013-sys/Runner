@@ -7,7 +7,7 @@ export const U = {
   uAP: { value: null as THREE.Texture | null }, uAPp: { value: new THREE.Vector4(100000, 0, 1, 0) }, uViewR: { value: new THREE.Matrix3() }, uProjT: { value: new THREE.Vector2(1, 1) },
   uSunMask: { value: null as THREE.Texture | null }, uSunMaskP: { value: new THREE.Vector4(0, 0, 1 / 64000, 0) },
   uShadow: { value: null as THREE.Texture | null }, uShadowM: { value: [new THREE.Matrix4(), new THREE.Matrix4(), new THREE.Matrix4()] }, uShadowS: { value: new THREE.Vector4(40, 160, 700, 1 / 2048) },
-  uEnv: { value: null as THREE.Texture | null }, uWind: { value: new THREE.Vector2(6, 2) },
+  uEnv: { value: null as THREE.Texture | null }, uWind: { value: new THREE.Vector2(6, 2) }, uLampT: { value: null as THREE.Texture | null }, uLampP: { value: new THREE.Vector4(0, 0, 1 / 640, 0) }, uDet: { value: null as THREE.Texture | null }, uFa: { value: null as THREE.Texture | null }, uFn: { value: null as THREE.Texture | null },
 };
 export type Shared = typeof U;
 /** world position of the camera in doubles; all meshes are placed relative to it */

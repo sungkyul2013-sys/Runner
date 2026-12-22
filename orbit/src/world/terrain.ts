@@ -33,7 +33,7 @@ void main(){
 
 const FRAG = LIT + /* glsl */ `
 in vec3 vP; in vec3 vR; in float vM; flat in int vG; layout(location=0) out vec4 o;
-uniform sampler2DArray uImg, uMask, uNrm, uDet, uWave; uniform vec2 uImgO[6], uNrmO[9]; uniform float uFade[9]; uniform vec2 uWind; uniform float uWaveT, uDetOn;
+uniform sampler2DArray uImg, uMask, uNrm, uWave; uniform vec2 uImgO[6], uNrmO[9]; uniform float uFade[9]; uniform vec2 uWind; uniform float uWaveT, uDetOn;
 uniform vec4 uCrater[8]; uniform vec3 uDeep;
 vec3 nrm(int g){ vec2 uv = (vP.xz+uNrmO[g])/(1024.*exp2(float(g))) + .5/256.; vec3 a = texture(uNrm, vec3(uv, float(g))).xyz*2.-1.; return vec3(a.x, a.z, a.y); }
 vec3 waves(vec2 p, float dist, out float var){
@@ -75,10 +75,11 @@ void main(){
       float W5[6]; W5[0]=grass; W5[1]=forest; W5[2]=soil*(1.-beach); W5[3]=rock; W5[4]=beach; W5[5]=paved*(1.-beach);
       vec4 dc = vec4(0.); vec3 dn = vec3(0.); float sum = 1e-4, dr = 0.;
       for (int i=0;i<6;i++) if (W5[i]>.02) {
-        float sc = i==3 ? .125 : i==5 ? .25 : .5; vec3 q = vec3(w*sc,float(i)); vec4 a = texture(uDet,q), b = texture(uDet,vec3(w*sc*.125+.3,float(i))); vec4 e = texture(uDet, q+vec3(0,0,6));
+        float sc = i==3 ? .125 : i==5 ? .25 : .5; vec3 q = vec3(w*sc,float(i)); vec4 a = texture(uDet,q), b = texture(uDet,vec3(w*sc*.125+.3,float(i))); vec4 e = texture(uDet, q+vec3(0,0,12));
         float ww = W5[i]*(.35+a.a); dc += vec4(mix(b.rgb, a.rgb*b.rgb*2., .8), a.a)*ww; dn += (e.xyz*2.-1.)*ww; dr += e.w*ww; sum += ww;
       }
-      dc /= sum; dn /= sum; dr /= sum; s.alb = mix(alb, alb*dc.rgb*2., k); // detail is stored around mid grey
+      dc /= sum; dn /= sum; dr /= sum; vec3 base = (vec3(.058,.085,.026)*grass+vec3(.045,.05,.022)*forest+vec3(.16,.12,.08)*soil+vec3(.2,.18,.155)*rock+vec3(.23,.222,.205)*paved)/max(grass+forest+soil+rock+paved,.001);
+      base *= clamp(lum/max(dot(base,vec3(.3,.6,.1)),.01),.6,1.5); base *= .8+.4*vnoise(w*.045); alb = mix(alb, base, .72*smoothstep(520.,90.,dist)*(1.-beach)); s.alb = mix(alb, alb*dc.rgb*2., k); // detail is stored around mid grey
       if (beach>.01) s.alb = mix(s.alb, vec3(.34,.285,.205)*dc.rgb*2., beach*k*.8);
       s.rough = mix(.95, clamp(dr,.35,1.), k); s.n = normalize(n + vec3(dn.x,0.,dn.y)*k*(.35+.65*k2)*.9);
       s.ao = mix(1., .55+.6*dc.a, k*.8);
@@ -107,7 +108,7 @@ export class Terrain {
     for (let l = 0; l < NL; l++) { this.iTex.fill(l, SEA); this.mTex.fill(l, [0, 0, .3, 1]); }
     for (let g = 0; g < G; g++) { this.lv.push({ s: 4 * 2 ** g, T: 256 * 2 ** g, h: new Float32Array(W * W), m: g >= D0 ? new Uint8Array(512 * 512 * 4) : null, own: new Int32Array(32).fill(-1e9), ti: 1e9, tj: 1e9, fade: 0, on: g >= D0, dirty: false }); this.hTex.put(0, 0, g, W, W, this.lv[g].h); this.nTex.fill(g, [.5, .5, 1, 1]); }
     this.geo = new THREE.InstancedBufferGeometry(); this.aBlk = new THREE.InstancedBufferAttribute(this.blk, 4); this.aBlk.setUsage(THREE.DynamicDrawUsage); this.geo.setAttribute('aBlk', this.aBlk); this.grid();
-    this.u = { ...U, uH: { value: this.hTex.tex }, uNrm: { value: this.nTex.tex }, uImg: { value: this.iTex.tex }, uMask: { value: this.mTex.tex }, uDet: { value: null }, uWave: { value: null }, uWaveT: { value: 0 }, uDetOn: { value: 1 }, uDeep: { value: new THREE.Vector3(.004, .017, .026) },
+    this.u = { ...U, uH: { value: this.hTex.tex }, uNrm: { value: this.nTex.tex }, uImg: { value: this.iTex.tex }, uMask: { value: this.mTex.tex }, uWave: { value: null }, uWaveT: { value: 0 }, uDetOn: { value: 0 }, uDeep: { value: new THREE.Vector3(.004, .017, .026) },
       uCell: { value: new Int32Array(18) }, uFrac: { value: new Float32Array(18) }, uFade: { value: new Float32Array(9) }, uStep: { value: tier.terrainHalf ? 2 : 1 }, uImgO: { value: new Float32Array(12) }, uNrmO: { value: new Float32Array(18) }, uCrater: { value: Array.from({ length: 8 }, () => new THREE.Vector4(0, 0, 0, 0)) } };
     this.mat = new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: VERT, fragmentShader: FRAG, uniforms: this.u, side: THREE.FrontSide });
     this.mesh = new THREE.Mesh(this.geo, this.mat); this.mesh.frustumCulled = false; this.mesh.matrixAutoUpdate = false;
@@ -179,6 +180,20 @@ export class Terrain {
       return f > t ? a + (b - a) * f + (d - b) * t : a + (d - c) * f + (c - a) * t; }
     return 0;
   }
+  /** natural ground from the data levels only */
+  raw(x: number, z: number): number {
+    for (let g = D0; g < G; g++) { const L = this.lv[g], u = (x + HALF) / L.s, v = (z + HALF) / L.s, i = Math.floor(u), j = Math.floor(v); let ok = true; for (const [a, b] of [[i - 1, j - 1], [i + 2, j - 1], [i - 1, j + 2], [i + 2, j + 2]]) { const ti = Math.floor(a / N), tj = Math.floor(b / N), k = ((tj & 3) * 4 + (ti & 3)) * 2; if (L.own[k] !== ti || L.own[k + 1] !== tj) { ok = false; break; } } if (ok) return this.cubic(L, x, z); }
+    return 0;
+  }
+  /** 67x67 heights every 32 m from (x0-512, z0-512) and 64x64 vegetation every 16 m from (x0, z0) */
+  block(x0: number, z0: number): { h: Float32Array; veg: Uint8Array } {
+    const n = 67, h = new Float32Array(n * n), veg = new Uint8Array(4096), L = this.lv[D0], fine = this.has(x0 - 512, z0 - 512, x0 + 1632, z0 + 1632); const i0 = Math.round((x0 - 512 + HALF) / 32), j0 = Math.round((z0 - 512 + HALF) / 32);
+    for (let j = 0, k = 0; j < n; j++) for (let i = 0; i < n; i++, k++) h[k] = fine ? L.h[((j0 + j) & 255) * W + ((i0 + i) & 255)] : this.raw(x0 - 512 + i * 32, z0 - 512 + j * 32);
+    if (fine) { const a = Math.round((x0 + HALF) / 16), b = Math.round((z0 + HALF) / 16), M = L.m!; for (let j = 0, k = 0; j < 64; j++) for (let i = 0; i < 64; i++, k++) veg[k] = M[(((b + j) & 511) * 512 + ((a + i) & 511)) * 4 + 2]; } else { const o = { sd: 0, tree: 0, veg: 0 }; for (let j = 0, k = 0; j < 64; j++) for (let i = 0; i < 64; i++, k++) veg[k] = this.mask(x0 + i * 16 + 8, z0 + j * 16 + 8, o).veg * 255; }
+    return { h, veg };
+  }
+  /** level-3 data present for a rectangle */
+  has(x0: number, z0: number, x1: number, z1: number) { const L = this.lv[D0]; for (let tj = Math.floor((z0 + HALF) / L.T); tj <= Math.floor((z1 + HALF) / L.T); tj++) for (let ti = Math.floor((x0 + HALF) / L.T); ti <= Math.floor((x1 + HALF) / L.T); ti++) { const k = ((tj & 3) * 4 + (ti & 3)) * 2; if (L.own[k] !== ti || L.own[k + 1] !== tj) return false; } return true; }
   normal(x: number, z: number, out: THREE.Vector3, e = 3) { return out.set(this.height(x - e, z) - this.height(x + e, z), 2 * e, this.height(x, z - e) - this.height(x, z + e)).normalize(); }
   /** mask at a point: r water distance (m, positive land), g trees 0..1, b vegetation 0..1 */
   mask(x: number, z: number, out: { sd: number; tree: number; veg: number }) {
