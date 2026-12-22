@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import { Engine, setTier } from './core/engine';
-import { cam } from './core/shared';
+import { cam, tier } from './core/shared';
 import { BASE } from './world/loader';
 const Q = new URLSearchParams((window as any).__Q ?? location.search);
 (async () => {
-  const idx = await (await fetch(BASE + 'idx.json')).json(); setTier((Q.get('tier') as any) || 'high'); const T0 = performance.now(), tm: any = ((window as any).__t = {}); const mark = (k: string) => { tm[k] = Math.round(performance.now() - T0); }; const e = new Engine(document.getElementById('c') as HTMLCanvasElement, idx); mark('engine'); await e.load(); mark('load'); if (Q.get('s')) { e.fixedScale = +Q.get('s')!; e.resize(); }
+  const idx = await (await fetch(BASE + 'idx.json')).json(); setTier((Q.get('tier') as any) || 'high'); if (Q.get('fq')) (tier as any).fq = +Q.get('fq')!; const T0 = performance.now(), tm: any = ((window as any).__t = {}); const mark = (k: string) => { tm[k] = Math.round(performance.now() - T0); }; const e = new Engine(document.getElementById('c') as HTMLCanvasElement, idx); mark('engine'); await e.load(); mark('load'); if (Q.get('s')) { e.fixedScale = +Q.get('s')!; e.resize(); }
   const w = window as any; w.E = e; w.cam = cam; w.THREE_ = THREE; e.camera.rotation.order = 'YXZ'; let agl = -1, last = performance.now(); addEventListener('resize', () => e.resize());
   const ground = () => { if (agl >= 0) cam.y = Math.max(0, e.terrain.height(cam.x, cam.z)) + agl; };
   /** x,y,z,yaw,pitch,fov,time[,agl] */

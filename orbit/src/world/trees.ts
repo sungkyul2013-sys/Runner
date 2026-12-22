@@ -6,6 +6,8 @@ import { CURVE, LIT, PREC } from '../core/glsl';
 import { LayerPass, TexArray } from '../core/glx';
 import { BASE, job } from './loader';
 import { HALF, PR } from './build';
+import { Canopy } from './canopy';
+import { ATLAS, DITH, HEMI, LEAF, N6 } from './treeglsl';
 import { SPEC_T, ball, growTree, opFlora } from './flora';
 /** Trees: grown meshes near the player, baked pictures of the same trees further out, and a canopy placed by the GPU to the horizon. */
 const CH = 1024, NS = 8, NF = 8;
@@ -15,20 +17,9 @@ export const SEASONS: Record<string, number[][]> = { // layer, colour of one tre
   summer: [[0, 1, 1, 1, .85, .95, 1], [1, .22, .42, .7, .2, .36, .6], [0, .8, .85, .9, .7, .8, .9], [3, 1, 1, 1, 1.1, 1.05, 1], [4, 1, 1, 1, 1.2, 1.1, 1], [5, 1, 1, 1, 1.1, 1.05, 1], [6, 1, 1, 1, .9, 1, 1], [7, .28, 2.3, 1.4, .24, 2, 1.3]],
   spring: [[0, 1.2, 1.35, .9, 1.4, 1.5, .9], [1, .32, .6, .7, .36, .66, .7], [2, 1, 1, 1, 1.05, .93, .95], [3, 1.5, 1.35, .9, 1.1, 1.1, 1], [4, 1, 1, 1, 1.2, 1.1, 1], [5, 1.1, 1.15, 1, 1.1, 1.05, 1], [6, 1.5, 1.6, 1, 1.2, 1.3, 1], [7, .5, 3.2, 1.4, 1, .9, 1]],
 };
-const HEMI = /* glsl */ `
-vec2 hemiEnc(vec3 d){ d.y = max(d.y,0.); d /= abs(d.x)+d.y+abs(d.z); return vec2(d.x+d.z, d.x-d.z)*.5+.5; }
-vec3 hemiDec(vec2 u){ u = u*2.-1.; vec2 p = vec2(u.x+u.y, u.x-u.y)*.5; return normalize(vec3(p.x, 1.-abs(p.x)-abs(p.y)+1e-4, p.y)); }
-void hemiBasis(vec3 d, out vec3 r, out vec3 u){ r = d.y > .999 ? vec3(1.,0.,0.) : normalize(cross(vec3(0.,1.,0.),d)); u = cross(d,r); }
-vec3 rotY(vec3 q, float a){ float c = cos(a), s = sin(a); return vec3(q.x*c+q.z*s, q.y, -q.x*s+q.z*c); }`;
+/** mean colour of each leaf picture, set by tools/leaves.py */
+export const MEAN = [[.082, .118, .03], [.42, .29, .035], [.74, .53, .57], [.052, .086, .022], [.034, .052, .022], [.05, .072, .03], [.066, .094, .026], [.3, .05, .022]];
 /** light on leaves: wrapped sun, light shining through, sky with crown shading */
-const LEAF = LIT + /* glsl */ `
-vec3 leafLight(vec3 alb, vec3 n, vec3 p, vec3 v, float ao, float sh, float thru, float rough){
-  vec2 m = sunMask(p); sh *= m.x*m.y; vec3 sunC = uSunE*transmittance((uCamAlt+p.y)*.001, uSunDir.y); float nl = dot(n,uSunDir);
-  float front = saturate((nl+.3)/1.3), back = saturate(-nl*.8+.25)*thru*pow(saturate(dot(-v,uSunDir)*.5+.62),2.); vec3 h = normalize(v+uSunDir); float a = rough*rough, nv = max(dot(n,v),.05);
-  vec3 c = alb/PI*sunC*sh*(front*mix(1.,ao,.55)) + alb*vec3(1.35,1.2,.5)/PI*sunC*sh*back*1.15 + vec3(.04)*sunC*sh*min(D_GGX(saturate(dot(n,h)),a)*V_Smith(nv,max(nl,.05),a),6.)*saturate(nl)*thru*.6;
-  vec4 oc = skyOcc(p+vec3(0.,1.5,0.)); float vis = saturate(.5*oc.w+dot(oc.xyz,n)); vec3 lb = bounce(sunC, oc.w, m.y); vec3 amb = ambientCube(normalize(vec3(n.x,abs(n.y)*.7+.5,n.z)))*vis+lb*(1.-vis)*.8; vec3 am2 = ambientCube(vec3(0.,1.,0.))*vis*.28*thru;
-  return c + alb*(amb*ao+am2*ao*ao+lamps(p,n)*(.6+.4*ao));
-}`;
 const INST = /* glsl */ `
 in vec4 iA; in vec4 iB; uniform float uCamAlt, uTime; uniform vec2 uWind; // place+turn; scale, tint, fade, species`;
 const MV = PREC + 'invariant gl_Position;' + CURVE + INST + HEMI + /* glsl */ `
@@ -36,20 +27,17 @@ in vec4 aT; in vec4 aX; out vec3 vP; out vec3 vR; out vec3 vN; out vec3 vT; out 
 void main(){
   vec3 q = position*iB.x; float ph = iA.x*.13+iA.z*.17+iB.y*6.; vec2 wd = uWind*.11; float gust = sin(uTime*.7+ph)*.5+sin(uTime*1.37+ph*1.7)*.3+.6; vec3 p = rotY(q,iA.w); p.xz += wd*aX.y*gust*(.16*iB.x+.1); float fl = aX.z*(.018+.022*length(wd)); p += vec3(sin(uTime*3.1+aT.w*40.+ph),sin(uTime*3.7+aT.w*70.)*.7,cos(uTime*2.7+aT.w*50.+ph))*fl;
   vP = modelMatrix[3].xyz+iA.xyz+p; vN = rotY(normal,iA.w); vT = aT.xyz; vX = vec3(aX.x,iB.y,aX.z); vF = iB.z; vR = curve(vP,uCamAlt); gl_Position = projectionMatrix*viewMatrix*vec4(vR,1.); }`;
-const DITH = `float ign(vec2 p){ return fract(52.9829189*fract(dot(p,vec2(.06711056,.00583715)))); }
-void fade(float f){ float d = ign(floor(gl_FragCoord.xy)); if (f >= 0. ? d > f : d < -f) discard; }`;
 const MF = LEAF + DITH + /* glsl */ `
 uniform sampler2DArray uLf; uniform vec4 uLeaf; uniform vec3 uLeafB; uniform float uBark, uA2; in vec3 vP; in vec3 vR; in vec3 vN; in vec3 vT; in vec3 vX; flat in float vF; layout(location=0) out vec4 o;
 void main(){
   if (vF < 1. && vF > -1.) fade(vF); float dist = length(vP), cov = 1.; vec3 v = -vP/dist, n = normalize(vN), alb; float sh = sunShadow(vP, n*.6), thru, r;
-  if (vT.z < .5) { vec3 uv = vec3(vT.x,1.-vT.y,uLeaf.x); vec2 dx = dFdx(vT.xy)*vec2(textureSize(uLf,0).xy), dy = dFdy(vT.xy)*vec2(textureSize(uLf,0).xy); float lod = max(0.,.5*log2(max(dot(dx,dx),dot(dy,dy)))-.6); vec4 c = textureLod(uLf, uv, lod); cov = c.a*(1.+min(lod,4.)*.1); cov = saturate((cov-.42)/clamp(fwidth(cov),.04,.7)+.5); if (cov < mix(.5,.12,uA2)) discard;
+  if (vT.z < .5) { vec3 uv = vec3(vT.x,1.-vT.y,uLeaf.x); vec2 dx = dFdx(vT.xy)*vec2(textureSize(uLf,0).xy), dy = dFdy(vT.xy)*vec2(textureSize(uLf,0).xy); float lod = max(0.,.5*log2(max(dot(dx,dx),dot(dy,dy)))-.6); vec4 c = textureLod(uLf, uv, lod); cov = c.a*(1.+min(lod,4.)*.1); float eg = abs(dot(normalize(cross(dFdx(vP),dFdy(vP))),v)); cov *= smoothstep(.04,.26,eg); cov = saturate((cov-.42)/clamp(fwidth(cov),.04,.7)+.5); if (cov < mix(.5,.12,uA2)) discard;
     alb = c.rgb*mix(uLeaf.yzw,uLeafB,smoothstep(.25,.9,fract(vX.y*7.31)))*mix(vec3(.82,.88,.84),vec3(1.15,1.07,1.02),vX.y); thru = 1.; r = .5; if (dot(n,v) < -.35) n = -n; }
   else { vec4 c = texture(uLf, vec3(vT.xy,8.+uBark)); alb = c.rgb*mix(.8,1.1,vX.y); alb = mix(alb, vec3(.05,.065,.025), smoothstep(.55,.75,vnoise(vP.xz*0.+vT.xy*3.))*.35); thru = 0.; r = .9; vec2 g = vec2(dFdx(dot(c.rgb,vec3(.4))),dFdy(dot(c.rgb,vec3(.4)))); n = normalize(n-(normalize(dFdx(vP)+1e-6)*g.x+normalize(dFdy(vP)+1e-6)*g.y)*3.); }
   o = vec4(applyAP(leafLight(alb, n, vP, v, vX.x, sh, thru, r), vR), uA2 > .5 ? cov : encD(vR)); }`;
 const SV = PREC + INST + HEMI + `in vec4 aT; in vec4 aX; out vec3 vT; void main(){ vec3 q = rotY(position*iB.x,iA.w); vT = aT.xyz; gl_Position = projectionMatrix*viewMatrix*vec4(modelMatrix[3].xyz+iA.xyz+q,1.); }`;
 const SF = PREC + `uniform sampler2DArray uLf; uniform vec4 uLeaf; in vec3 vT; out vec4 o; void main(){ if (vT.z < .5 && texture(uLf, vec3(vT.x,1.-vT.y,uLeaf.x)).a < .4) discard; o = vec4(1.); }`;
 /** baked pictures: 6x6 directions over the upper half of the sphere, 4x2 species */
-const N6 = 6;
 const PIC = HEMI + /* glsl */ `
 uniform vec4 uBall[8]; out vec2 vU; flat out vec2 vO; out vec2 vL;
 vec3 picture(vec3 c, vec3 dl, float sp, float rot, vec2 q, out float R){ // corner of the card, in world axes
@@ -57,10 +45,6 @@ vec3 picture(vec3 c, vec3 dl, float sp, float rot, vec2 q, out float R){ // corn
 const BV = PREC + 'invariant gl_Position;' + CURVE + INST + PIC + /* glsl */ `
 uniform vec3 uFrom; out vec3 vP; out vec3 vR; out vec3 vX; flat out float vF; flat out float vA;
 void main(){ int s = int(iB.w); vec3 c = modelMatrix[3].xyz+iA.xyz+vec3(0.,uBall[s].x*iB.x,0.); float R; vec3 k = picture(c, uFrom.y > 0. ? uFrom : normalize(-c), iB.w, iA.w, position.xy, R); vP = c+k*iB.x; vF = iB.z; vA = iA.w; vX = vec3(iB.y,iB.w,R*iB.x); vR = curve(vP,uCamAlt); gl_Position = projectionMatrix*viewMatrix*vec4(uFrom.y > 0. ? vP : vR,1.); }`;
-const ATLAS = /* glsl */ `
-uniform sampler2D uPc, uPn; uniform vec4 uTint[8]; uniform vec3 uTinB[8]; uniform float uA2; in vec2 vU; flat in vec2 vO; in vec2 vL;
-vec4 pick(sampler2D t, float lod){ vec2 u = clamp(vU,.012,.988); return textureLod(t, (vO+u)/vec2(${4 * N6}.,${2 * N6}.), lod); }
-float lodOf(sampler2D t){ vec2 s = vec2(textureSize(t,0))/vec2(${4 * N6}.,${2 * N6}.), a = dFdx(vU)*s, b = dFdy(vU)*s; return clamp(.5*log2(max(dot(a,a),dot(b,b)))-.35,0.,3.2); }`;
 const BF = LEAF + DITH + HEMI + ATLAS + /* glsl */ `
 in vec3 vP; in vec3 vR; in vec3 vX; flat in float vF; flat in float vA; layout(location=0) out vec4 o;
 void main(){
@@ -78,7 +62,7 @@ const DN = PREC + `uniform sampler2D uA, uB; uniform float uW; in vec2 vUv; out 
 interface Pool { sp: number; m: THREE.Mesh; d: THREE.Mesh | null; a: Float32Array; b: THREE.InstancedInterleavedBuffer; n: number; max: number }
 interface Plot { key: string; x: number; z: number; r: Float32Array | null; off: Uint32Array; busy: boolean; t: number; hy: Uint8Array | null; full: boolean }
 export class Trees {
-  private pools: { l0: Pool[]; l1: Pool[]; s: Pool[]; b: Pool; bs: Pool }; lf!: TexArray; private plots = new Map<string, Plot>(); private u: Record<string, THREE.IUniform>; private leafU: { value: THREE.Vector4 }[] = []; private tint: THREE.Vector4[] = Array.from({ length: 8 }, () => new THREE.Vector4(1, 1, 1, 0)); private tinB: THREE.Vector3[] = Array.from({ length: 8 }, () => new THREE.Vector3(1, 1, 1)); private leafB: { value: THREE.Vector3 }[] = []; private view = [1e9, 0, 0, 0, 0]; dirty = true; private tick = 0; private inflight = 0; private pc!: THREE.WebGLRenderTarget; private pn!: THREE.WebGLRenderTarget; ready = false; season = 'autumn'; private fr = new THREE.Frustum(); private M = new THREE.Matrix4(); private lod0: THREE.BufferGeometry[] = []; private lod1: THREE.BufferGeometry[] = []; near: Float32Array = new Float32Array(0); private cu = { value: new THREE.Vector3(0, -1, 0) }; private cs = { value: new THREE.Vector3(0, 1, 0) }; clear: { x: number; z: number; r: number }[] = [];
+  private pools: { l0: Pool[]; l1: Pool[]; s: Pool[]; b: Pool; bs: Pool }; lf!: TexArray; private plots = new Map<string, Plot>(); private u: Record<string, THREE.IUniform>; private leafU: { value: THREE.Vector4 }[] = []; private tint: THREE.Vector4[] = Array.from({ length: 8 }, () => new THREE.Vector4(1, 1, 1, 0)); private tinB: THREE.Vector3[] = Array.from({ length: 8 }, () => new THREE.Vector3(1, 1, 1)); private leafB: { value: THREE.Vector3 }[] = []; private view = [1e9, 0, 0, 0, 0]; dirty = true; private tick = 0; private inflight = 0; canopy: Canopy; private pc!: THREE.WebGLRenderTarget; private pn!: THREE.WebGLRenderTarget; ready = false; season = 'autumn'; private fr = new THREE.Frustum(); private M = new THREE.Matrix4(); private lod0: THREE.BufferGeometry[] = []; private lod1: THREE.BufferGeometry[] = []; near: Float32Array = new Float32Array(0); private cu = { value: new THREE.Vector3(0, -1, 0) }; private cs = { value: new THREE.Vector3(0, 1, 0) }; clear: { x: number; z: number; r: number }[] = [];
   constructor(private e: Engine) {
     this.u = { ...U, uLf: { value: null }, uPc: { value: null }, uPn: { value: null }, uTint: { value: this.tint }, uTinB: { value: this.tinB }, uA2: { value: tier.msaa ? 1 : 0 }, uBall: { value: SPEC_T.map((_, i) => new THREE.Vector4(...ball(i), 0, 0)) } };
     const geo = (sp: number, l: number) => { const t = growTree(sp, 3, l), g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(t.p), 3)); g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(t.n), 3)); g.setAttribute('aT', new THREE.BufferAttribute(new Float32Array(t.t), 4)); g.setAttribute('aX', new THREE.BufferAttribute(new Float32Array(t.x), 4)); g.setIndex(t.i); return g; };
@@ -87,7 +71,7 @@ export class Trees {
     const on = tier.msaa > 0, a2 = on ? { alphaToCoverage: true } : {}, dis = { depthFunc: THREE.EqualDepth, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.ZeroFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.ZeroFactor }; const l0: Pool[] = [], l1: Pool[] = [], s: Pool[] = []; for (let i = 0; i < NS; i++) { this.lod0.push(geo(i, 0)); this.lod1.push(geo(i, 1)); this.leafU.push({ value: new THREE.Vector4(i, 1, 1, 1) }); this.leafB.push({ value: new THREE.Vector3(1, 1, 1) }); const u = { ...this.u, uLeaf: this.leafU[i], uLeafB: this.leafB[i], uBark: { value: SPEC_T[i].bark } }; const lit = mk(MV, MF, a2, u), dep = mk(SV, SF, {}, u), two = on ? mk(MV, AF, dis, u) : null; l0.push(pool(i, this.lod0[i], lit, 60, e.scene, two)); l1.push(pool(i, this.lod1[i], lit, 900, e.scene, two)); s.push(pool(i, this.lod1[i], dep, 420, e.shadows.scene)); }
     const q = new THREE.BufferGeometry(); q.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3)); q.setIndex([0, 1, 2, 0, 2, 3]); const cap = { low: 5000, mid: 9000, high: 18000, ultra: 30000 }[tier.name];
     this.pools = { l0, l1, s, b: pool(0, q, mk(BV, BF, a2, { ...this.u, uFrom: this.cu }), cap, e.scene, on ? mk(BV, AF, dis, { ...this.u, uFrom: this.cu }) : null), bs: pool(0, q, mk(BV, BD, {}, { ...this.u, uFrom: this.cs }), Math.round(cap * .5), e.shadows.scene) };
-    e.onUpdate.push((dt) => this.update(dt)); e.onShadow.push((c) => { this.cs.value.copy(U.uSunDir.value); if (this.cs.value.y <= 0) this.cs.value.y = .01; for (const p of s) p.m.visible = c === 0 && p.n > 0 && this.ready; this.pools.bs.m.visible = c > 0 && this.pools.bs.n > 0 && this.ready; });
+    this.canopy = new Canopy(e, this.u, MEAN); e.onUpdate.push((dt) => this.update(dt)); e.onShadow.push((c) => { this.cs.value.copy(U.uSunDir.value); if (this.cs.value.y <= 0) this.cs.value.y = .01; for (const p of s) p.m.visible = c === 0 && p.n > 0 && this.ready; this.pools.bs.m.visible = c > 0 && this.pools.bs.n > 0 && this.ready; });
   }
   async load() {
     const r = this.e.r, gl = r.getContext() as WebGL2RenderingContext, q = tier.name === 'low' ? 256 : tier.name === 'mid' ? 512 : 1024; this.lf = new TexArray(r, q, q, 10, gl.SRGB8_ALPHA8, gl.RGBA, gl.UNSIGNED_BYTE, Math.log2(q) + 1, true, 4);
@@ -98,7 +82,7 @@ export class Trees {
   setSeason(n: string) { this.season = n; SEASONS[n].forEach((s, i) => { this.leafU[i].value.set(s[0], s[1], s[2], s[3]); this.leafB[i].value.set(s[4], s[5], s[6]); this.tint[i].set(s[1], s[2], s[3], 0); this.tinB[i].set(s[4], s[5], s[6]); }); this.bake(); }
   /** pictures of every tree from 36 directions, at twice the size and averaged down */
   private bake() {
-    const r = this.e.r, S = tier.name === 'low' ? 56 : tier.name === 'mid' ? 80 : 128, W = 4 * N6 * S, H = 2 * N6 * S, big = new THREE.WebGLRenderTarget(N6 * S * 2, N6 * S * 2, { count: 2, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }); this.pc?.dispose(); this.pn?.dispose(); const rt = () => new THREE.WebGLRenderTarget(W, H, { depthBuffer: false, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: true }); this.pc = rt(); this.pn = rt();
+    const r = this.e.r, S = (tier as any).fq === 128 ? 36 : tier.name === 'low' ? 56 : tier.name === 'mid' ? 80 : 128, W = 4 * N6 * S, H = 2 * N6 * S, big = new THREE.WebGLRenderTarget(N6 * S * 2, N6 * S * 2, { count: 2, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }); this.pc?.dispose(); this.pn?.dispose(); const rt = () => new THREE.WebGLRenderTarget(W, H, { depthBuffer: false, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: true }); this.pc = rt(); this.pn = rt();
     const sc = new THREE.Scene(), cm = new THREE.Camera(); sc.matrixWorldAutoUpdate = false; const u: any = { uLf: { value: this.lf.tex }, uLeaf: { value: null }, uBark: { value: 0 }, uQ: { value: new THREE.Vector4() }, uRt: { value: new THREE.Vector3() }, uUp: { value: new THREE.Vector3() }, uDr: { value: new THREE.Vector3() } }, mat = new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: KV, fragmentShader: KF, uniforms: u, side: THREE.DoubleSide }), mesh = new THREE.Mesh(this.lod0[0], mat); mesh.frustumCulled = false; sc.add(mesh); const dn = fsPass(DN, { uA: { value: big.textures[0] }, uB: { value: big.textures[1] }, uW: { value: 0 } }) as FullScreen;
     for (let sp = 0; sp < NS; sp++) { mesh.geometry = this.lod0[sp]; const s = SEASONS[this.season][sp]; u.uLeaf.value = new THREE.Vector4(s[0], 1, 1, 1); u.uBark.value = SPEC_T[sp].bark; u.uQ.value.set(...ball(sp), 0, 0); r.setClearColor(0, 0); big.scissorTest = false; big.viewport.set(0, 0, big.width, big.height); r.setRenderTarget(big); r.clear(true, true, false);
       for (let j = 0; j < N6; j++) for (let i = 0; i < N6; i++) { const a = i / (N6 - 1) * 2 - 1, b = j / (N6 - 1) * 2 - 1, px = (a + b) * .5, pz = (a - b) * .5, d = new THREE.Vector3(px, 1 - Math.abs(px) - Math.abs(pz) + 1e-4, pz).normalize(), R = d.y > .999 ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 1, 0).cross(d).normalize(), Up = d.clone().cross(R); u.uRt.value = R; u.uUp.value = Up; u.uDr.value = d; big.viewport.set(i * S * 2, j * S * 2, S * 2, S * 2); r.setRenderTarget(big); r.render(sc, cm); }
@@ -136,7 +120,7 @@ export class Trees {
   /** counts for tests */
   stats() { const q = this.pools; return { l0: q.l0.map((p) => p.n), l1: q.l1.map((p) => p.n), b: q.b.n, s: q.s.map((p) => p.n), bs: q.bs.n, plots: this.plots.size }; }
   update(dt: number) {
-    if (!this.ready) return; this.tick -= dt; const agl = cam.y - Math.max(0, this.e.terrain.height(cam.x, cam.z)); if (this.tick <= 0) { this.tick = .3; if (agl < tier.treeR * 1.3) this.want(); } this.cull(this.e.camera); const { l0, l1, s, b, bs } = this.pools;
+    if (!this.ready) return; this.tick -= dt; const agl = cam.y - Math.max(0, this.e.terrain.height(cam.x, cam.z)); if (this.tick <= 0) { this.tick = .3; if (agl < tier.treeR * 1.3) this.want(); } this.cull(this.e.camera); this.canopy.update(dt, this.region(cam.x, cam.z)); const { l0, l1, s, b, bs } = this.pools;
     for (const p of [...l0, ...l1, b]) { p.m.visible = p.n > 0; if (p.d) p.d.visible = p.n > 0; } for (const p of [...l0, ...l1, ...s, b, bs]) { const E = p.m.matrixWorld.elements; E[12] = this.O.x - cam.x; E[13] = -cam.y; E[14] = this.O.z - cam.z; }
   }
 }
