@@ -12,7 +12,7 @@ export class Post{
     this.stA=rt(W>>2,H>>1);this.stB=rt(W>>2,H>>1);
     this.mixRT=rt(W,H,{type:THREE.FloatType});
     this.mix=new FSPass(NOISE+/*glsl*/`
-      uniform sampler2D tA,tB;uniform float p;uniform vec2 c;uniform vec4 zoom;uniform float blurA,blurB,soft,mode,flash;uniform vec3 flashC;uniform float asp;
+      uniform sampler2D tA,tB;uniform float p;uniform vec2 c;uniform vec4 zoom;uniform float blurA,blurB,soft,mode,flash,cool;uniform vec3 flashC;uniform float asp;
       vec3 zb(sampler2D t,vec2 uv,vec2 c,float s,float b,float j){vec3 a=vec3(0);float W=0.;
         for(int i=0;i<18;i++){float k=(float(i)+j)/18.;float q=1./(s*(1.+b*k));vec2 u=c+(uv-c)*q;u=abs(u);u=1.-abs(1.-u);float w=1.-.6*k;a+=min(textureLod(t,u,0.).rgb,vec3(60.))*w;W+=w;}return a/W;}
       void main(){vec2 uv=gl_FragCoord.xy/vec2(textureSize(tA,0));float j=h21(gl_FragCoord.xy);
@@ -22,8 +22,9 @@ export class Post{
         if(mode<.5) m=smoothstep(0.,1.,p);                                             // dissolve
         else if(mode<1.5){float e=p*(1.6+soft)-soft; m=1.-smoothstep(e,e+soft,r+(fbm2(d*5.,3)-.45)*soft*.5);} // opens from the centre
         else {float l=dot(A,vec3(.3,.6,.1));float k=l/(1.+l);m=smoothstep(0.,.45,p*1.45-(1.-k)*(mode<2.5?1.:0.)-(mode<2.5?0.:k)); } // 2: bright parts turn first, 3: dark parts first
+        if(cool>0.)A*=exp(-vec3(1.25,2.15,3.8)*cool*smoothstep(.45,1.,p));                // a dying flash: blue leaves first, then green, embers last
         vec3 o=mix(A,B,clamp(m,0.,1.));float f=4.*p*(1.-p);o+=flashC*flash*f*f*exp(-r*r*2.2);
-        O=vec4(o,1.);}`,{tA:{value:null},tB:{value:null},p:{value:0},c:{value:new THREE.Vector2(.5,.5)},zoom:{value:new THREE.Vector4(1,1,1,1)},blurA:{value:0},blurB:{value:0},soft:{value:.4},mode:{value:0},flash:{value:0},flashC:{value:new THREE.Color(1,1,1)},asp:{value:W/H}});
+        O=vec4(o,1.);}`,{tA:{value:null},tB:{value:null},p:{value:0},c:{value:new THREE.Vector2(.5,.5)},zoom:{value:new THREE.Vector4(1,1,1,1)},blurA:{value:0},blurB:{value:0},soft:{value:.4},mode:{value:0},cool:{value:0},flash:{value:0},flashC:{value:new THREE.Color(1,1,1)},asp:{value:W/H}});
     this.dn=new FSPass(/*glsl*/`uniform sampler2D t;uniform vec2 px;uniform float first;uniform float thr;
       vec3 s(vec2 u){vec3 c=min(textureLod(t,u,0.).rgb,vec3(400.));if(first>.5){float l=max(c.r,max(c.g,c.b));c*=max(l-thr,0.)/max(l,1e-4);}return max(c,vec3(0));}
       void main(){vec2 u=gl_FragCoord.xy*px*2.;vec3 a=s(u)*.25;
@@ -60,7 +61,7 @@ export class Post{
         c*=fade;c+=(h21(g+.5+frame)-.5)/255.;O=vec4(c,1);}`,{t:{value:null},bl:{value:null},blw:{value:null},st:{value:null},res:{value:new THREE.Vector2(W,H)},exposure:{value:1},bloom:{value:.2},halation:{value:.05},streak:{value:.1},ca:{value:.01},vig:{value:.35},grain:{value:.035},frame:{value:0},fade:{value:1},contrast:{value:1.15},sat:{value:1.12},dist:{value:.06},streakC:{value:new THREE.Color(.35,.6,1)},lift:{value:new THREE.Color(0,0,0)},gain:{value:new THREE.Color(1,1,1)},tint:{value:new THREE.Color(1,1,1)},bars:{value:0}});
   }
   transition(r,A,B,p,o={}){const u=this.mix.u;u.tA.value=A;u.tB.value=B;u.p.value=p;u.c.value.set(...(o.c||[.5,.5]));u.zoom.value.set(...(o.zoom||[1,1,1,1]));
-    u.blurA.value=o.blurA||0;u.blurB.value=o.blurB||0;u.soft.value=o.soft??.4;u.mode.value=o.mode||0;u.flash.value=o.flash||0;u.flashC.value.setRGB(...(o.flashC||[1,.9,.8]));
+    u.blurA.value=o.blurA||0;u.blurB.value=o.blurB||0;u.soft.value=o.soft??.4;u.mode.value=o.mode||0;u.cool.value=o.cool||0;u.flash.value=o.flash||0;u.flashC.value.setRGB(...(o.flashC||[1,.9,.8]));
     this.mix.render(r,this.mixRT);return this.mixRT.texture;}
   finish(r,tex,look,frame,out=null){
     const D=this.dn.u;let src=tex;

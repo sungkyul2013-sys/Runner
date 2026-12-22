@@ -12,7 +12,7 @@ const S=[ // id, beats, incoming transition {pre,post frames, ...}
   ['s09_jet',4,{pre:5,post:6,mode:1,zoom:[1,2.6,1,1],blurA:.8,blurB:.3,soft:.6,flash:2.2,flashC:[1.,.80,.6]}],
   ['s10_orbit',3,{pre:8,post:8,mode:3,zoom:[1,1.6,1,1],blurA:.4,blurB:.1}],
   ['s11_war',5,{pre:5,post:5,mode:1,zoom:[1,2.0,1,1],blurA:.6,blurB:.3,soft:.6,flash:.6,flashC:[1.,.6,.35]}],
-  ['s12_hole',3,{pre:4,post:14,mode:0,zoom:[1,1.05,1,1],blurA:.1,blurB:0}],
+  ['s12_hole',3,{pre:4,post:14,mode:0,cool:2.2,zoom:[1,1.05,1,1],blurA:.1,blurB:0}],
   ['s13_dawn',5,{pre:10,post:10,mode:0,zoom:[1,1.12,1,1],blurA:.1,blurB:0}],
 ];
 let f=0;export const SHOTS=S.map(([id,beats,tr])=>{const o={id,start:f,end:f+beats*BEAT,tr};f=o.end;return o;});
