@@ -102,7 +102,7 @@ export default async function(ctx){
     const st=Math.exp(-Math.max(0,t-.42)*13)*(t>.42?1:0)*.8+Math.exp(-Math.max(0,t-.92)*10)*(t>.92?1:0)*1.3;
     const catchF=smoother(.98,1.75,t);const fl=1+.22*fbm1(t*9,2)+.12*fbm1(t*21,5);
     return{st,fire:catchF*fl*(1+.35*Math.exp(-Math.pow((t-1.35)/.22,2)))};};
-  let S;
+  let S;const dirV=new THREE.Vector3();
   return {spp:44,shutter:.42,
     look:t=>({exposure:1.0,bloom:.26,halation:.10,streak:.03,grain:.045,vig:.55,contrast:1.36,sat:1.12,streakC:[1,.6,.3],bloomThr:.9,fade:1}),
     begin(t){S=state(t);},
@@ -123,7 +123,10 @@ export default async function(ctx){
       let n=0;const f=pts.material.uniforms;f.uFocus.value=fw;f.uAperture.value=ap;f.uMaxCoc.value=.06;f.uPx.value=1/H;c.pin(cam);
       // a spark is a hot thread: it burns brightest at its head and thins out behind, so weight the open shutter towards its end
       const uu=(c.i+.5)/c.n,late=(uu-.5)*.42/24,wt=Math.pow(uu,1.6)*2.6,wr=.45+.55*uu;
-      for(const p of P){const ts=t+late*(p.k?.55:1.0),dt=(p.k?.0272:.0350)/c.n;const a=spark(p,ts);if(!a)continue;const b=spark(p,ts+dt)||a;const col=bb(a[4]);const g=Math.max(a[3],0)*p.g*wt*2.6;pts.setP(n++,a[0],a[1],a[2],a[5]*wr,g*col[0],g*col[1],g*col[2],1,b[0]-a[0],b[1]-a[1],b[2]-a[2]);}
+      const CP=cam.position,CD=cam.getWorldDirection(dirV);
+      for(const p of P){const ts=t+late*(p.k?.55:1.0),dt=(p.k?.0272:.0350)/c.n;const a=spark(p,ts);if(!a)continue;const b=spark(p,ts+dt)||a;const col=bb(a[4]);const zz=(a[0]-CP.x)*CD.x+(a[1]-CP.y)*CD.y+(a[2]-CP.z)*CD.z;if(zz<.004)continue;
+        const big=Math.hypot(a[5],ap*Math.abs(zz-fw)/fw)/zz,near=1-sstep(.0036,.0070,big);if(near<=0)continue; // nothing brushes the lens
+        const g=Math.max(a[3],0)*p.g*wt*2.6*near;pts.setP(n++,a[0],a[1],a[2],a[5]*wr,g*col[0],g*col[1],g*col[2],1,b[0]-a[0],b[1]-a[1],b[2]-a[2]);}
       pts.commit(n);r.autoClear=false;r.setRenderTarget(target);r.render(ps,cam);r.autoClear=true;
     }};
 }
