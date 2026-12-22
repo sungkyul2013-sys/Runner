@@ -33,8 +33,8 @@ void camRay(vec2 fc,out vec3 ro,out vec3 rd){
 float ign(vec2 p){return fract(52.9829189*fract(dot(p,vec2(.06711056,.00583715))));}
 uniform vec3 uLens; // focus distance, aperture radius, subsample phase 0..1
 void lensRay(vec2 fc,out vec3 ro,out vec3 rd){camRay(fc,ro,rd);if(uLens.y<=0.)return;
- vec3 f=-uCam[2].xyz;float k=uLens.x/dot(rd,f);vec3 P=ro+rd*k;float a=6.2831853*fract(ign(gl_FragCoord.xy)+uLens.z*1.0),r=sqrt(fract(ign(gl_FragCoord.yx+57.3)+uSeed*.7548777));
- a+=uSeed*2.39996;ro+=(uCam[0].xyz*cos(a)+uCam[1].xyz*sin(a))*r*uLens.y;rd=normalize(P-ro);}
+ vec3 f=-uCam[2].xyz;float k=uLens.x/dot(rd,f);vec3 P=ro+rd*k;float a=6.2831853*fract(ign(gl_FragCoord.xy)+uSeed*.7548777),r=sqrt(fract(ign(gl_FragCoord.yx+57.3)+uSeed*.5698403));
+ ro+=(uCam[0].xyz*cos(a)+uCam[1].xyz*sin(a))*r*uLens.y;rd=normalize(P-ro);}
 float dither(){return fract(ign(gl_FragCoord.xy)+uSeed*.61803398875);}
 `;
 export const FSVERT = /* glsl */`void main(){gl_Position=vec4(position.xy,0.,1.);}`;

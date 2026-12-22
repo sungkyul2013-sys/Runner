@@ -85,6 +85,22 @@ export function bokehPoints(n,{additive=true,soft=.5}={}){
   mesh.commit=(k=n)=>{g.instanceCount=k;p.needsUpdate=c.needsUpdate=v.needsUpdate=true;};
   return mesh;
 }
+// Energy beams: one continuous ribbon per beam (no overlapping segments, so no beads), white-hot core in a soft halo.
+export function beamRibbons(n,K=28){
+  const g=new THREE.InstancedBufferGeometry(),P=[],I=[];for(let i=0;i<=K;i++)P.push(i/K,-1,0,i/K,1,0);for(let i=0;i<K;i++){const a=i*2;I.push(a,a+1,a+2,a+1,a+3,a+2);}
+  g.setAttribute('position',new THREE.BufferAttribute(new Float32Array(P),3));g.setIndex(I);
+  const at=k=>{const b=new THREE.InstancedBufferAttribute(new Float32Array(n*4),4);b.setUsage(THREE.DynamicDrawUsage);g.setAttribute(k,b);return b;};const A=at('iA'),B=at('iB'),C=at('iC');
+  const m=new THREE.ShaderMaterial({transparent:true,depthWrite:false,side:THREE.DoubleSide,blending:THREE.AdditiveBlending,uniforms:{uFocus:{value:10},uAperture:{value:0},uPx:{value:1/800},uMaxCoc:{value:.2}},
+    vertexShader:/*glsl*/`attribute vec4 iA,iB,iC;varying float vS,vY,vR,vG,vI,vF;varying vec4 vC;uniform float uFocus,uAperture,uPx,uMaxCoc;
+     void main(){vec3 a=(modelViewMatrix*vec4(iA.xyz,1.)).xyz,b=(modelViewMatrix*vec4(iB.xyz,1.)).xyz;float za=-a.z,zb=-b.z,u=position.x;
+      float s=abs(zb-za)<.01*za?u:(1./mix(1./za,1./zb,u)-za)/(zb-za);vec3 p=mix(a,b,s);float z=max(-p.z,1e-3);
+      float coc=min(uAperture*abs(z-uFocus)/uFocus,uMaxCoc*z),mn=uPx*z/projectionMatrix[1][1]*1.2;float r=sqrt(iA.w*iA.w+coc*coc+mn*mn),R=r+iA.w*6.;
+      vec3 sd=normalize(cross(b-a,p)+vec3(1e-7));p+=sd*position.y*R;vS=s;vY=position.y*R;vR=r;vG=iA.w*6.;vC=vec4(iC.rgb,iA.w/r);vI=iC.a;vF=iB.w;gl_Position=projectionMatrix*vec4(p,1.);}`,
+    fragmentShader:/*glsl*/`varying float vS,vY,vR,vG,vI,vF;varying vec4 vC;
+     void main(){float d=abs(vY)/vR,e=clamp(abs(vY)/(vR+vG),0.,1.);float core=exp(-d*d*2.6)*vC.a;float halo=pow(1.-e,3.2)*.050;
+      float ends=(abs(vF-1.)<.1?1.:smoothstep(0.,.05,vS))*(abs(vF-2.)<.1?1.:smoothstep(1.,.95,vS));vec3 hot=vC.rgb+vec3(.55,.48,.44)*vI*exp(-d*d*4.);gl_FragColor=vec4((hot*core+vC.rgb*halo)*ends,1.);}`});
+  const o=new THREE.Mesh(g,m);o.frustumCulled=false;o.renderOrder=49;
+  o.setB=(i,a,b,r,R,G,Bl,I,cut=0)=>{A.setXYZW(i,...a,r);B.setXYZW(i,...b,cut);C.setXYZW(i,R*I,G*I,Bl*I,I);};o.commit=k=>{g.instanceCount=k;A.needsUpdate=B.needsUpdate=C.needsUpdate=true;};return o;}
 export async function loadTex(url,{srgb=false,repeat=false}={}){
   const t=await new THREE.TextureLoader().loadAsync(url);t.colorSpace=srgb?THREE.SRGBColorSpace:THREE.NoColorSpace;
   if(repeat)t.wrapS=t.wrapT=THREE.RepeatWrapping;t.anisotropy=4;return t;}
