@@ -3,10 +3,14 @@ import { Engine, setTier } from './core/engine';
 import { cam, tier } from './core/shared';
 import { BASE } from './world/loader';
 import { Vehicles } from './veh/model';
+import { Sites } from './world/site';
+import { Solids } from './world/fix';
+import { Airfields } from './world/airfield';
+import { Island } from './world/island';
 const Q = new URLSearchParams((window as any).__Q ?? location.search);
 (async () => {
-  const idx = await (await fetch(BASE + 'idx.json')).json(); setTier((Q.get('tier') as any) || 'high'); if (Q.get('fq')) (tier as any).fq = +Q.get('fq')!; const T0 = performance.now(), tm: any = ((window as any).__t = {}); const mark = (k: string) => { tm[k] = Math.round(performance.now() - T0); }; const e = new Engine(document.getElementById('c') as HTMLCanvasElement, idx); mark('engine'); await e.load(); mark('load'); if (Q.get('s')) { e.fixedScale = +Q.get('s')!; e.resize(); }
-  const w = window as any; w.E = e; const V = (w.V = new Vehicles(e)); e.onUpdate.push(() => V.update()); w.cam = cam; w.THREE_ = THREE; e.camera.rotation.order = 'YXZ'; let agl = -1, last = performance.now(); addEventListener('resize', () => e.resize());
+  const idx = await (await fetch(BASE + 'idx.json')).json(); setTier((Q.get('tier') as any) || 'high'); if (Q.get('fq')) (tier as any).fq = +Q.get('fq')!; const T0 = performance.now(), tm: any = ((window as any).__t = {}); const mark = (k: string) => { tm[k] = Math.round(performance.now() - T0); }; const e = new Engine(document.getElementById('c') as HTMLCanvasElement, idx); mark('engine'); const sites = new Sites(e), solid = new Solids(), air = new Airfields(e, sites, solid), isl = new Island(e, sites, solid); await air.prep(); isl.prep(); await e.load(); mark('load'); if (Q.get('s')) { e.fixedScale = +Q.get('s')!; e.resize(); }
+  const w = window as any; w.E = e; const V = (w.V = new Vehicles(e)); e.onUpdate.push(() => V.update()); w.cam = cam; await air.load(); isl.build(); sites.extra.push((f, s) => { air.view(f, s); isl.view(f, s); }); w.isl = isl; w.sites = sites; w.air = air; mark('sites'); w.THREE_ = THREE; e.camera.rotation.order = 'YXZ'; let agl = -1, last = performance.now(); addEventListener('resize', () => e.resize());
   const ground = () => { if (agl >= 0) cam.y = Math.max(0, e.terrain.height(cam.x, cam.z)) + agl; };
   /** x,y,z,yaw,pitch,fov,time[,agl] */
   const view = async (q: string, frames = 0): Promise<number[]> => { if (q[0] === '@') { const a = q.slice(1).split(','); await w.__road(...a.slice(0, 7).map(Number)); const [v, h] = w.__rv; return view(v.replace('H', `${a[7] || 3},${a[8] || 65},${a[9] || 10},${h}`), frames); } const p = q.split(',').map(Number); cam.x = p[0]; cam.y = p[1]; cam.z = p[2]; e.camera.rotation.set((p[4] || 0) * Math.PI / 180, -(p[3] || 0) * Math.PI / 180, 0); e.camera.fov = p[5] || 60; e.time = p[6] || 10; agl = p[7] ?? -1; e.camera.updateMatrixWorld(true);

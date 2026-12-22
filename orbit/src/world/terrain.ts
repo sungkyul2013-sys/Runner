@@ -10,6 +10,8 @@ import { loadTiles, TileData } from './loader';
  */
 export const HALF = 131072, G = 9, D0 = 3, NL = G - D0;
 const N = 64, W = 256, SEA: [number, number, number, number] = [.02, .045, .058, 1];
+/** ground made by hand on top of the data: islands, embankments. h gets the natural height, mask and paint change what the ground is made of */
+export interface Patch { x0: number; z0: number; x1: number; z1: number; h(x: number, z: number, s: number, h: number): number; mask?(x: number, z: number, o: { sd: number; tree: number; veg: number }): void; paint?(c: CanvasRenderingContext2D, x0: number, z0: number, k: number): void }
 export interface Carver { carve(x0: number, z0: number, s: number, n: number, h: Float32Array): void; ready(x0: number, z0: number, x1: number, z1: number): boolean }
 interface Level { s: number; T: number; h: Float32Array; m: Uint8Array | null; own: Int32Array; ti: number; tj: number; fade: number; on: boolean; dirty: boolean }
 type Tile = { h: Float32Array | null; d: TileData | null; key: string };
@@ -147,7 +149,14 @@ export class Terrain {
   }
   private evict() { const now = performance.now(); for (const [id, t] of this.packT) if (id !== 'w' && now - t > 60000 && this.packs.has(id) && this.packs.size > 40) { const [a, b] = id.slice(1).split('_').map(Number); const del = (l: number, i: number, j: number) => { const k = l + '_' + i + '_' + j, d = this.store.get(k); if (d && 'close' in d.bmp) d.bmp.close(); this.store.delete(k); };
       if (id[0] === 'm') for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) del(2, a * 4 + i, b * 4 + j); else { for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) del(0, a * 4 + i, b * 4 + j); for (let j = 0; j < 2; j++) for (let i = 0; i < 2; i++) del(1, a * 2 + i, b * 2 + j); } this.packs.delete(id); this.packT.delete(id); } }
+  patches: Patch[] = [];
+  private patch(g: number, i: number, j: number, h: Float32Array | null, d: TileData | null): { h: Float32Array; d: TileData } | null {
+    const L = this.lv[g], x0 = -HALF + i * L.T, z0 = -HALF + j * L.T, P = this.patches.filter((p) => p.x1 > x0 && p.x0 < x0 + L.T && p.z1 > z0 && p.z0 < z0 + L.T); if (!P.length) return null; const H = h ? h.slice() : new Float32Array(N * N), m = d ? d.m.slice() : seaMask.slice(), q = .75 * 2 ** (g - D0), o = { sd: 0, tree: 0, veg: 0 };
+    for (const p of P) { for (let y = 0, k = 0; y < N; y++) for (let x = 0; x < N; x++, k++) H[k] = p.h(x0 + x * L.s, z0 + y * L.s, L.s, H[k]); if (p.mask) for (let y = 0, k = 0; y < 128; y++) for (let x = 0; x < 128; x++, k += 4) { o.sd = (m[k] - 128) * q; o.tree = m[k + 1] / 255; o.veg = m[k + 2] / 255; p.mask(x0 + (x + .5) * L.T / 128, z0 + (y + .5) * L.T / 128, o); m[k] = Math.max(0, Math.min(255, o.sd / q + 128)); m[k + 1] = o.tree * 255; m[k + 2] = o.veg * 255; } }
+    const cv = document.createElement('canvas'); cv.width = cv.height = 256; const c = cv.getContext('2d')!; if (d) c.drawImage(d.bmp as CanvasImageSource, 0, 0, 256, 256); else { c.fillStyle = `rgb(${seaImg[0]},${seaImg[1]},${seaImg[2]})`; c.fillRect(0, 0, 256, 256); } for (const p of P) p.paint?.(c, x0, z0, 256 / L.T); return { h: H, d: { ...(d || {}), m, bmp: cv } as unknown as TileData };
+  }
   private place(g: number, i: number, j: number, h: Float32Array | null, d: TileData | null) {
+    if (g >= D0 && this.patches.length) { const q = this.patch(g, i, j, h, d); if (q) { h = q.h; d = q.d; } }
     const L = this.lv[g], sx = (i & 3) * N, sz = (j & 3) * N;
     for (let y = 0; y < N; y++) { const o = (sz + y) * W + sx; if (h) L.h.set(h.subarray(y * N, y * N + N), o); else L.h.fill(0, o, o + N); }
     this.hTex.put(sx, sz, g, N, N, h ?? new Float32Array(N * N)); L.dirty = true;
@@ -201,8 +210,9 @@ export class Terrain {
     return { h, veg };
   }
   /** 64x64 tree cover every 16 m from (x0, z0), or null while the data is still on its way */
+  /** tree cover on a 16 m grid for a 1 km square; 1 = nothing may grow there */
   trees(x0: number, z0: number): Uint8Array | null {
-    const L = this.lv[D0]; if (!this.has(x0, z0, x0 + 1023, z0 + 1023)) return null; const a = Math.round((x0 + HALF) / 16), b = Math.round((z0 + HALF) / 16), M = L.m!, o = new Uint8Array(4096); for (let j = 0, k = 0; j < 64; j++) for (let i = 0; i < 64; i++, k++) o[k] = M[(((b + j) & 511) * 512 + ((a + i) & 511)) * 4 + 1]; return o;
+    const L = this.lv[D0]; if (!this.has(x0, z0, x0 + 1023, z0 + 1023)) return null; const a = Math.round((x0 + HALF) / 16), b = Math.round((z0 + HALF) / 16), M = L.m!, o = new Uint8Array(4096); for (let j = 0, k = 0; j < 64; j++) for (let i = 0; i < 64; i++, k++) { const q = (((b + j) & 511) * 512 + ((a + i) & 511)) * 4; o[k] = M[q] < 136 ? 1 : M[q + 1]; } return o;
   }
   /** level-3 data present for a rectangle */
   has(x0: number, z0: number, x1: number, z1: number) { const L = this.lv[D0]; for (let tj = Math.floor((z0 + HALF) / L.T); tj <= Math.floor((z1 + HALF) / L.T); tj++) for (let ti = Math.floor((x0 + HALF) / L.T); ti <= Math.floor((x1 + HALF) / L.T); ti++) { const k = ((tj & 3) * 4 + (ti & 3)) * 2; if (L.own[k] !== ti || L.own[k + 1] !== tj) return false; } return true; }
