@@ -132,7 +132,15 @@ def curtain(seed, B, H, mc, span, fins=0., tint=(.03, .045, .055)):
     return f
 add('curtain_blue', curtain(51, 3., 4.0, (.42, .44, .46), 1.0), 3., 4, 4); add('curtain_fins', curtain(52, 2.4, 4.0, (.62, .6, .56), .8, .38, (.04, .045, .045)), 2.4, 4, 4); add('tower_dark', curtain(53, 3.2, 4.2, (.08, .08, .09), .5, 0., (.018, .022, .026)), 3.2, 4, 4)
 # 12 / 13 shop fronts: four rows of four different bays, 14 lobby
-def shops(seed, rows):
+from PIL import Image, ImageDraw, ImageFont
+FT = os.environ.get('FONTS', ''); FN = {}
+def font(k):
+    if k not in FN: d = f'{FT}/{k}'; FN[k] = [os.path.join(r, q) for r, _, fs in os.walk(d) for q in fs if q.endswith('.ttf')][0]
+    return FN[k]
+def words(f, x0, y0, x1, y1, t, fk, col, h=None, fill=.86):
+    X0, Y1 = f.px(x0, y0); X1, Y0 = f.px(x1, y1); W, H = X1-X0, Y1-Y0; ft = ImageFont.truetype(font(fk), H*4); b = ft.getbbox(t); w, hh = b[2]-b[0], b[3]-b[1]; im = Image.new('L', (w, hh)); ImageDraw.Draw(im).text((-b[0], -b[1]), t, 255, font=ft); k = min(W*fill/w, H*fill/hh); w2, h2 = max(1, int(w*k)), max(1, int(hh*k)); m = np.asarray(im.resize((w2, h2), Image.LANCZOS), np.float32)/255; ox, oy = X0+(W-w2)//2, Y0+(H-h2)//2; r = (slice(oy, oy+h2), slice(ox, ox+w2)); m = m[:f.a[r].shape[0], :f.a[r].shape[1]]; f.a[r] = f.a[r]*(1-m[..., None])+np.array(col, np.float32)*m[..., None]
+    if h is not None: f.h[r] = np.maximum(f.h[r], h*m)
+def shops(seed, rows, names=None, fonts=()):
     global rng; rng = np.random.default_rng(seed); B, H = 4., 3.6; f = F(4*B, 4*H, (.34, .33, .32), 'concrete_wall_008', 3., .8); pal = [(.62, .05, .04), (.03, .16, .42), (.02, .3, .16), (.75, .42, .03), (.7, .69, .66), (.05, .05, .06), (.45, .06, .2), (.05, .33, .36)]
     for j in range(4):
         y = j*H
@@ -140,6 +148,7 @@ def shops(seed, rows):
             x = i*B; c = np.array(pal[rng.integers(len(pal))]); k = rows[j][i]; f.box(x+.02, y, x+B-.02, y+H, h=0., col=(.42, .41, .39) if rng.random() < .5 else (.2, .2, .2)); f.box(x+.12, y+2.62, x+B-.12, y+3.42, h=.32, col=c)
             # sign glyph bars (no real words)
             gx = x+.45; lc = (.92, .92, .9) if c.sum() < 1.4 else (.08, .08, .08)
+            if names: words(f, x+.2, y+2.7, x+B-.2, y+3.36, names[j*4+i], fonts[(j*4+i) % len(fonts)], lc, .34); gx = 1e9
             while gx < x+B-.6:
                 w = .22+rng.random()*.3
                 for _ in range(4): a = rng.random()*w*.6; b = rng.random()*.34; f.box(gx+a, y+2.82+b, gx+a+.05+rng.random()*w*.5, y+2.87+b, h=.34, col=lc)
@@ -153,7 +162,11 @@ def shops(seed, rows):
                 f.window(x+.05, y+.1, x+B-.05, y+2.55, depth=.1, mull=(1,), fc=(.62, .62, .62), sill=False); f.box(x+.1, y+.1, x+B-.1, y+.75, h=-.06, col=(.6, .6, .58), glass=.4)
         f.box(0, y-.03, 4*B, y+.12, h=.04, col=(.3, .3, .3))
     return f
-add('shops_a', shops(61, ['gcng', 'gsgg', 'ccgn', 'ngcg']), 4., 4, 4); add('shops_b', shops(62, ['snsg', 'ngsn', 'sgns', 'gssn']), 4., 4, 4)
+JB = ['ベーカリーこむぎ', 'くすり みどり堂', 'クリーニング白鳥', '本と文具 ひまわり', 'みなと歯科', 'カフェ 灯台', '花 はなまる', 'めがね工房', '不動産 さくら', 'まるいち商店', 'カメラ銀星堂', '美容室 ルミエ', '自転車 かぜ', '質 やまぶき', 'コインランドリー', '保険相談あおぞら']
+JC = ['らーめん一番星', '居酒屋 とり政', '焼肉 炎', 'そば やまぼうし', '寿司 海人', 'カレー黄金', 'BAR 月光', 'お好み焼き まる', '天ぷら 花火', 'おでん 灯', '餃子の龍門', 'うどん白波', 'ビストロ 猫', '立ち呑み 風', '定食 ひので', 'カラオケ銀河']
+KA = ['달빛 옛날통닭', '한마음 약국', '별빛 커피', '바다 횟집', '우리 세탁소', '소문난 국밥', '행복 부동산', '엄마손 분식', '24시 편의점', '헤어살롱 봄', '서울 정육점', '은하수 노래방', '새벽 베이커리', '튼튼 치과', '만두 명가', '철물 건재']
+JF, KF = ['dela-gothic-one', 'noto-sans-jp', 'rocknroll-one', 'noto-serif-jp', 'potta-one', 'yuji-syuku'], ['black-han-sans', 'do-hyeon', 'jua', 'noto-sans-kr', 'gugi']
+add('shops_a', shops(61, ['gcng', 'gsgg', 'ccgn', 'ngcg']), 4., 4, 4); add('shops_b', shops(62, ['ggsg', 'gsgg', 'gggs', 'gggg'], JB, JF), 4., 4, 4)
 rng = np.random.default_rng(63); B, H = 4., 4.; f = F(4*B, 4*H, (.3, .29, .28), 'granite_tile_04', 1.6, 1.)
 for j in range(4):
     for i in range(4):
@@ -242,7 +255,15 @@ def c27(x, y, i, j):
     elif u < .7: f.box(x+1.2, y+1.95, x+1.45, y+2.2, h=.12, col=(.6, .6, .58))
 cells(f, B, FH, c27); pipe(f, 2.95); pipe(f, 9.1); add('side_tile', f, B, 4, 4)
 f, B = house((.13, .135, .14), 'exterior_wall_cladding_03', 2., (.1, .1, .1), 14); add('house_dark', f, B, 4, 4)
-f = shops(64, ['nnng', 'gnns', 'ncnn', 'nngn']); add('shops_c', f, 4., 4, 4)
+f = shops(64, ['nnng', 'gnnn', 'nnnn', 'gnng'], JC, JF); add('shops_c', f, 4., 4, 4)
+add('shops_k', shops(65, ['ggcg', 'ggcg', 'cggg', 'gggs'], KA, KF), 4., 4, 4)
+# Korean commercial block: a sign board above every row of windows, lettering on the glass
+rng = np.random.default_rng(128); B = 3.2; H = 3.4; f = F(4*B, 4*H, (.42, .4, .37), 'granite_tile_04', 1.6, .9); pal = [(.6, .04, .03), (.02, .12, .4), (.02, .28, .12), (.78, .5, .03), (.75, .75, .72), (.06, .06, .07), (.4, .1, .3), (.02, .35, .38)]
+KM = ['바른 영어학원', '스타 당구장', '미소 치과', '태권도 교실', '요가 필라테스', '은빛 노래방', '한결 한의원', '수학의 숲', '피아노 음악학원', '별별 PC방', '정형외과', '스터디카페', '네일아트 봄날', '갈비 명가', '세무회계 정직', '댄스 스튜디오']
+def ckr(x, y, i, j):
+    t = KM[(j*4+i) % 16]; c = pal[rng.integers(8)]; lc = (.92, .92, .9) if sum(c) < 1.4 else (.07, .07, .08); f.window(x+.12, y+.2, x+B-.12, y+2.1, depth=.12, mull=(3,), rail=(.72,), fc=(.6, .6, .6) if rng.random() < .5 else (.14, .14, .14), sill=False); f.box(x+.08, y+2.32, x+B-.08, y+3.2, h=.22, col=c); words(f, x+.15, y+2.4, x+B-.15, y+3.12, t, KF[rng.integers(5)], lc, .24)
+    if rng.random() < .5: f.box(x+.3, y+.55, x+B-.3, y+1.05, h=-.1, col=pal[rng.integers(8)], glass=0); words(f, x+.35, y+.58, x+B-.35, y+1.02, t, 'noto-sans-kr', (.9, .9, .88), -.1)
+cells(f, B, H, ckr); add('mixed_kr', f, B, 4, 4)
 # roofs from above: four different roofs per layer, each fills its quarter exactly
 def roofs(seed, cols, small):
     global rng; rng = np.random.default_rng(seed); W = 24. if small else 48.; f = F(W, W, (.3, .3, .3), 'concrete_floor_02', 5., 1.); Q = W/2; k = 1. if small else 1.25

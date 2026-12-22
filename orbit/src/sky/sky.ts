@@ -6,7 +6,7 @@ import { fsPass, FullScreen } from '../core/fs';
 
 /** background: sky dome, sun, moon, stars and the open ocean beyond the map; from high up the real globe */
 const BG = LIT + /* glsl */ `
-in vec2 vUv; layout(location=0) out vec4 o; uniform vec3 uMoonDir, uRealSun; uniform float uStars, uSunDisc; uniform mat3 uStarR; uniform vec3 uDeep; uniform sampler2D uGlobe; uniform float uGlobeOn; uniform vec3 uMilky;
+in vec2 vUv; layout(location=0) out vec4 o; uniform vec3 uMoonDir, uRealSun; uniform float uStars, uSunDisc; uniform mat3 uStarR; uniform vec3 uDeep; uniform sampler2D uGlobe; uniform float uGlobeOn; uniform vec3 uMilky, uGlow;
 vec3 star(vec3 d){ vec3 q = uStarR*d; vec3 a=abs(q); vec2 f; float face; if(a.x>a.y&&a.x>a.z){f=q.yz/a.x;face=q.x>0.?0.:1.;}else if(a.y>a.z){f=q.xz/a.y;face=q.y>0.?2.:3.;}else{f=q.xy/a.z;face=q.z>0.?4.:5.;}
   vec3 c=vec3(0.); for(int k=0;k<2;k++){ float n=k==0?64.:150.; vec2 g=(f*.5+.5)*n, i=floor(g); vec2 h=hash22(i+face*117.+float(k)*31.); float m=hash12(i+face*53.+9.+float(k)); vec2 r=g-i-(.2+h*.6); float b=pow(m,k==0?14.:22.)*(k==0?3.:1.6); c+=mix(vec3(1.,.82,.62),vec3(.7,.83,1.),h.x)*b*exp(-dot(r,r)*(k==0?210.:120.)); }
   float mw=exp(-pow(dot(q,normalize(vec3(.35,.25,.9)))*3.6,2.)); float n1=vnoise(q.xy*9.+q.z*7.)*.6+vnoise(q.yz*21.)*.4; c+=uMilky*mw*n1*n1*(.35+.65*vnoise(q.xz*44.)); return c; }
@@ -21,12 +21,13 @@ void main(){
   else { float cs=dot(d,uRealSun); vec3 ts=transmittance(min(alt,99.),d.y); float sd=smoothstep(.99998915-.0000035,.99998915+.0000035,cs); L += uSunE*ts*(sd*420.*uSunDisc);
     float cm=dot(d,uMoonDir); if (cm>.9998) { vec3 mx=normalize(cross(uMoonDir,vec3(0,1,0))), my=cross(mx,uMoonDir); vec2 m=vec2(dot(d,mx),dot(d,my))/.0092; float rr=dot(m,m); if (rr<1.) { vec3 mn=normalize(mx*m.x+my*m.y-uMoonDir*sqrt(1.-rr)); float li=saturate(dot(mn,uRealSun)*1.3+.05); float cr=.62+.38*smoothstep(.3,.7,vnoise(m*2.7+3.)*.65+vnoise(m*7.)*.35); L=mix(L,L+vec3(.95,.93,.88)*cr*li*.55*ts,smoothstep(1.,.96,rr)); } }
     if (uStars>0.) L += star(d)*uStars*ts; }
+  if (uGlow.x>0.) { float k = max(d.y,0.); L += uGlow*(exp(-k*9.)+.35*exp(-k*2.6)+.06)*(gnd?.4:1.); } // light of the city below on the haze
   o = vec4(L,ds);
 }`;
 export class SkyDome {
   mesh: THREE.Mesh; u: Record<string, THREE.IUniform>;
   constructor(deep: THREE.IUniform) {
-    this.u = { ...U, uMoonDir: { value: new THREE.Vector3(0, -1, 0) }, uRealSun: { value: new THREE.Vector3(0, 1, 0) }, uStars: { value: 0 }, uSunDisc: { value: 1 }, uStarR: { value: new THREE.Matrix3() }, uDeep: deep, uGlobe: { value: null }, uGlobeOn: { value: 0 }, uMilky: { value: new THREE.Vector3(.05, .055, .07) } };
+    this.u = { ...U, uMoonDir: { value: new THREE.Vector3(0, -1, 0) }, uRealSun: { value: new THREE.Vector3(0, 1, 0) }, uStars: { value: 0 }, uSunDisc: { value: 1 }, uStarR: { value: new THREE.Matrix3() }, uDeep: deep, uGlobe: { value: null }, uGlobeOn: { value: 0 }, uMilky: { value: new THREE.Vector3(.05, .055, .07) }, uGlow: { value: new THREE.Vector3() } };
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3));
     this.mesh = new THREE.Mesh(g, new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: 'out vec2 vUv; void main(){ vUv=position.xy*.5+.5; gl_Position=vec4(position.xy,1.,1.); }', fragmentShader: BG, uniforms: this.u, depthWrite: false, depthFunc: THREE.LessEqualDepth })); this.mesh.frustumCulled = false; this.mesh.renderOrder = 900;
   }

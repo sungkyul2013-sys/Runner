@@ -5,7 +5,7 @@ import type { Carver } from './terrain';
 import { cam, tier } from '../core/shared';
 import { BASE, job, net } from './loader';
 import { b64 } from './codec';
-import { CELL, CH, HALF, ChunkOut, opCell, opChunk, opDrop } from './build';
+import { BLEND, CELL, CH, HALF, ChunkOut, opCell, opChunk, opDrop } from './build';
 import { boxGeo, cityMats } from './citymat';
 const WALK = [0, 0, 2.6, 2.4, 1.9, 0, 0];
 export interface REdge { id: number; c: number; link: boolean; one: boolean; f: number; pc: number; lev: number; r0: number; r1: number; f0: number; f1: number; hw: number; walk: number; L: number; x: Float32Array; z: Float32Array; y: Float32Array; s: Float32Array; ch: Chunk }
@@ -48,12 +48,12 @@ export class City implements Carver {
   ready(x0: number, z0: number, x1: number, z1: number) { for (let g = Math.floor((z0 + HALF) / CH); g <= Math.floor((z1 + HALF) / CH); g++) for (let i = Math.floor((x0 + HALF) / CH); i <= Math.floor((x1 + HALF) / CH); i++) { if (!this.inR.has((i >> 3) + '_' + (g >> 3))) continue; const c = this.chunks.get(i + '_' + g); if (!c || c.st !== 2 || !c.full) return false; } return true; }
   carvers: ((x0: number, z0: number, s: number, n: number, h: Float32Array) => void)[] = [];
   carve(x0: number, z0: number, s: number, n: number, h: Float32Array) {
-    const A = new Float32Array(n * n), B = new Float32Array(n * n), W = new Float32Array(n * n), T = s * n, cut: [REdge, number][] = [];
+    const A = new Float32Array(n * n), B = new Float32Array(n * n), W = new Float32Array(n * n), Q = new Float32Array(n * n).fill(1e9), T = s * n, cut: [REdge, number][] = [];
     for (const c of this.chunks.values()) { if (!c.grid || c.x0 + c.bb[0] - 20 > x0 + T || c.x0 + c.bb[2] + 20 < x0 || c.z0 + c.bb[1] - 20 > z0 + T || c.z0 + c.bb[3] + 20 < z0) continue;
-      for (const e of c.edges) { if (e.f === 2) continue; const w = e.hw + e.walk + .5, m = Math.max(3.2, s * 1.35), R = w + m; const E = e.f === 1;
+      for (const e of c.edges) { if (e.f === 2) continue; const w = e.hw + e.walk + .5, m = Math.max(BLEND, s * 1.35), R = w + m; const E = e.f === 1;
         for (let q = 0; q < e.x.length - 1; q++) { const ax = c.x0 + e.x[q] - x0, az = c.z0 + e.z[q] - z0, bx = c.x0 + e.x[q + 1] - x0, bz = c.z0 + e.z[q + 1] - z0; const i0 = Math.max(0, Math.ceil((Math.min(ax, bx) - R) / s)), i1 = Math.min(n - 1, Math.floor((Math.max(ax, bx) + R) / s)), j0 = Math.max(0, Math.ceil((Math.min(az, bz) - R) / s)), j1 = Math.min(n - 1, Math.floor((Math.max(az, bz) + R) / s)); if (i0 > i1 || j0 > j1) continue; const dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz + 1e-9;
-          for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const px = i * s - ax, pz = j * s - az, t = Math.max(0, Math.min(1, (px * dx + pz * dz) / l2)), d = Math.hypot(px - dx * t, pz - dz * t); if (d > R) continue; const y = e.y[q] + (e.y[q + 1] - e.y[q]) * t, k = j * n + i; if (E) { if (d < w + s && h[k] > y - 1.9) { h[k] = Math.min(h[k], y - 1.9); } continue; } const a = d < w ? 1 : 1 - (d - w) / m, a2 = a * a * a * a * (7 - e.c); if (a > A[k]) A[k] = a; B[k] += (y - .07) * a2; W[k] += a2; } } } }
-    void cut; for (let k = 0; k < n * n; k++) if (W[k] > 0) { const a = A[k], t = a * a * (3 - 2 * a); h[k] += (B[k] / W[k] - h[k]) * t; } for (const f of this.carvers) f(x0, z0, s, n, h);
+          for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const px = i * s - ax, pz = j * s - az, t = Math.max(0, Math.min(1, (px * dx + pz * dz) / l2)), d = Math.hypot(px - dx * t, pz - dz * t); if (d > R) continue; const y = e.y[q] + (e.y[q + 1] - e.y[q]) * t, k = j * n + i; if (E) { if (d < w + s && h[k] > y - 1.9) { h[k] = Math.min(h[k], y - 1.9); } continue; } const in_ = d < w + s * .7, a = in_ ? 1 : 1 - (d - w) / m, a2 = (in_ ? 1e4 : a * a * a * a) * (7 - e.c); if (in_ && y < Q[k]) Q[k] = y; if (a > A[k]) A[k] = a; B[k] += (y - .07) * a2; W[k] += a2; } } } }
+    void cut; for (let k = 0; k < n * n; k++) if (W[k] > 0) { const a = A[k], t = a * a * (3 - 2 * a); h[k] += (Math.min(B[k] / W[k], Q[k] - .07) - h[k]) * t; } for (const f of this.carvers) f(x0, z0, s, n, h);
   }
   // ------------------------------------------------------------- queries
   /** nearest road surface below y+1.3; kerbs included */
@@ -82,7 +82,7 @@ export class City implements Carver {
       const uT = this.mats.u.uTallP.value; uT.x += (Math.max(0, hole) - uT.x) * (this.instant ? 1 : .2); uT.y = tier.name === 'low' ? 11000 : tier.name === 'mid' ? 15000 : 22000;
       for (const [k, c] of this.chunks) if (now - c.t > 6 && !c.busy) { this.drop(c); this.chunks.delete(k); } if (this.cells.size > 14) for (const [k, C] of this.cells) if (C.ok && now - C.t > 40) { this.cells.delete(k); job('drop', k, opDrop); }
     }
-    const M = new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); this.fr.setFromProjectionMatrix(M); const q = tier.name === 'low' ? .55 : tier.name === 'mid' ? .8 : tier.name === 'high' ? 1 : 1.4;
+    this.mats.u.uKr.value = Math.hypot(cam.x - 37000, cam.z - 5000) < 26000 ? 1 : 0; const M = new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); this.fr.setFromProjectionMatrix(M); const q = tier.name === 'low' ? .55 : tier.name === 'mid' ? .8 : tier.name === 'high' ? 1 : 1.4;
     for (const c of this.chunks.values()) { if (c.st !== 2 || !c.d) continue; const X = c.x0 - cam.x, Z = c.z0 - cam.z, d = Math.hypot(c.dist, agl * .8); this.box.min.set(X - 60, Math.min(c.d.lo, -2) - 8 - cam.y - 6, Z - 60); this.box.max.set(X + CH + 60, Math.max(c.d.hi, 30) + 6 - cam.y, Z + CH + 60); const vis = this.fr.intersectsBox(this.box); const frac = d < 800 ? 1.2 : Math.max(.05, Math.min(1.2, 1.2 * q * Math.pow(800 / d, 1.15))), g = Math.min(1, (now - c.born) / .8), gr = g * g * (3 - 2 * g);
       for (const m of c.m) { m.visible = vis; if (!vis) continue; this.place(m, X, Z, c.d.nBox, frac, gr); const k = m.userData.k; if (k === 0) (m.geometry as THREE.InstancedBufferGeometry).instanceCount = Math.max(1, Math.ceil(c.d.nBox * Math.min(1, frac))); else if (k === 2) { const far = d > 1100 * q; if (d > 3200) m.visible = false; m.geometry.setDrawRange(far ? c.d.rMain : 0, Infinity); } } }
     for (const t of this.tall) { const X = t.x0 - cam.x, Z = t.z0 - cam.z, d = Math.hypot(Math.max(0, X, -X - CELL), Math.max(0, Z, -Z - CELL)), far = this.mats.u.uTallP.value.y; this.box.min.set(X, -60 - cam.y - d * d * 8e-8, Z); this.box.max.set(X + CELL, t.hi + 200 - cam.y, Z + CELL); t.m.visible = d < far && this.fr.intersectsBox(this.box); if (!t.m.visible) continue; const p = Math.hypot(X, Z); if (Math.abs(p - t.px) > 2500 && T.lv[8].fade > .9) { t.px = p; for (let i = 0; i < t.n; i++) t.a[i * 8 + 2] = Math.max(0, (T.raw(t.x0 + t.a[i * 8] / 8, t.z0 + t.a[i * 8 + 1] / 8) + 63.6) * 8); t.b.needsUpdate = true; } this.place(t.m, X, Z, 1, 2, 1); t.m.matrixWorld.elements[4] = 0; t.m.matrixWorld.elements[11] = 1; }

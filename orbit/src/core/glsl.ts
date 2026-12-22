@@ -129,10 +129,11 @@ vec3 envBRDF(vec3 f0, float rough, float nv){
   vec2 ab = vec2(-1.04,1.04)*a+r.zw; return f0*ab.x+ab.y*saturate(50.*f0.g);
 }
 /** street lights, headlights, floodlights. y is metres above sea level */
-vec3 lamps(vec3 p, vec3 n){
+vec3 lamps(vec3 p, vec3 n){ // light pools below the street lamps, plus what the lit street throws back on the walls above
   if (uNight < .02) return vec3(0.);
-  vec2 uv = (p.xz+uLampP.xy)*uLampP.z+.5, e = abs(uv-.5); float h = p.y+uCamAlt-uLampP.w; float k = smoothstep(17.,5.,h)*smoothstep(-30.,-6.,h)*smoothstep(.5,.44,max(e.x,e.y));
-  return textureLod(uLampT, uv, 0.).rgb*k*(.42+.58*n.y)*uNight;
+  vec2 uv = (p.xz+uLampP.xy)*uLampP.z+.5, e = abs(uv-.5); float h = p.y+uCamAlt-uLampP.w, in_ = smoothstep(.5,.42,max(e.x,e.y)); vec3 all = textureLod(uLampT, vec2(.5), 9.).rgb;
+  vec3 d = textureLod(uLampT, uv, 0.).rgb*smoothstep(17.,5.,h)*smoothstep(-30.,-6.,h)*in_*(.42+.58*n.y), g = mix(all, textureLod(uLampT, uv, 4.6).rgb, in_);
+  return (d + g*(.2*exp(-max(h,0.)/30.)+.022)*(.8-.35*n.y) + all*.012*(.6+.4*n.y))*uNight;
 }
 vec4 occTap(sampler2D t, vec4 P, vec3 p, float w){
   vec2 uv = (p.xz+P.xy)*P.z+.5, e = abs(uv-.5); float k = smoothstep(.49,.43,max(e.x,e.y)); if (k <= 0.) return vec4(0.,.5,0.,1.);
