@@ -60,7 +60,7 @@ def set_attr(o, name, x):
     a = o.data.attributes.get(name) or o.data.attributes.new(name, 'FLOAT', 'POINT'); a.data.foreach_set('value', np.asarray(x, np.float32).ravel())
 
 
-def skin_material(maps, sss=.0026, uv='UVMap'):
+def skin_material(maps, sss=.0023, uv='UVMap'):
     m, t, out = nodes('skin'); g = G(t); al = g.img(maps + '/albedo.png'); rb = g.img(maps + '/rough_blood_lip.png', True); sp = g.new('SeparateColor'); g.set(sp, 0, rb.outputs[0]); rough, blood, lip = sp.outputs
     flush, cmpr, wet, scalp = (g.attr(n).outputs['Fac'] for n in ('flush', 'compress', 'wet', 'scalp'))
     # crying pushes blood into lids, nose and cheeks
@@ -71,7 +71,7 @@ def skin_material(maps, sss=.0026, uv='UVMap'):
     H = g.m('ADD', mm(h), g.m('MULTIPLY', mm(w), cmpr)); bump = g.new('Bump', Strength=1., Distance=1., Height=H)
     b = g.new('BsdfPrincipled', {'subsurface_method': 'RANDOM_WALK_SKIN'}); g.set(b, 'Base Color', col); g.set(b, 'Subsurface Weight', 1.); g.set(b, 'Subsurface Radius', (1., .36, .20)); g.set(b, 'Subsurface Scale', sss)
     g.set(b, 'Subsurface IOR', 1.4); g.set(b, 'Subsurface Anisotropy', .8); g.set(b, 'IOR', 1.42); g.set(b, 'Roughness', g.m('MULTIPLY', rough, g.m('SUBTRACT', 1., g.m('MULTIPLY', wet, .55)))); g.set(b, 'Normal', bump.outputs[0])
-    g.set(b, 'Coat Weight', g.m('ADD', .10, g.m('MULTIPLY', wet, .9), clamp=True)); g.set(b, 'Coat Roughness', g.ramp(wet, 0, 1, .22, .03)); g.set(b, 'Coat IOR', 1.38); g.set(b, 'Coat Normal', g.new('Bump', Strength=.55, Distance=1., Height=H).outputs[0])
+    oil = g.ramp(rough, .50, .33); g.set(b, 'Coat Weight', g.m('ADD', g.m('ADD', .05, g.m('ADD', g.m('MULTIPLY', oil, .22), g.m('MULTIPLY', lip, .30))), g.m('MULTIPLY', wet, .9), clamp=True)); g.set(b, 'Coat Roughness', g.m('MULTIPLY', g.ramp(wet, 0, 1, 1., .15), g.ramp(lip, 0, 1, .20, .13))); g.set(b, 'Coat IOR', 1.38); g.set(b, 'Coat Normal', g.new('Bump', Strength=.55, Distance=1., Height=H).outputs[0])
     t.links.new(b.outputs[0], out.inputs[0]); return m
 
 
@@ -132,7 +132,7 @@ def eye_texture(path, res=2048, seed=5, red=.35):
         q = (np.array([[(p + 1) / 2 * res, (1 - o) / 2 * res] for p, o in pts]) * 16).astype(np.int32); cv2.polylines(vein, [q.reshape(-1, 1, 2)], False, float(min(1, .35 + .4 * w)), max(1, int(round(w * res / 1100))), cv2.LINE_AA, 4)
     for _ in range(95):
         t = rng.choice([0, np.pi]) + rng.normal(0, .55); rr = rng.uniform(.78, .99); grow(rr * np.cos(t), rr * np.sin(t), t + np.pi + rng.normal(0, .5), rng.uniform(.35, 1.5), int(rng.uniform(15, 50)))
-    vein = cv2.GaussianBlur(vein, (0, 0), res / 1500) + .6 * cv2.GaussianBlur(vein, (0, 0), res / 260); s = s * np.exp(-np.clip(vein, 0, 1.4)[..., None] * np.array([.10, .95, .80]) * (red + .35)); s = s * np.exp(-red * .16 * (.5 + can)[..., None] * np.array([.05, .8, .7]))
+    vein = cv2.GaussianBlur(vein, (0, 0), res / 1500) + .6 * cv2.GaussianBlur(vein, (0, 0), res / 260); s = s * np.exp(-np.clip(vein, 0, 1.4)[..., None] * np.array([.12, 1.15, .95]) * (red + .45)); s = s * np.exp(-red * .30 * (.35 + can ** 2 * ss(1.0, 1.7, r))[..., None] * np.array([.05, .85, .75])); s = s * (1 - .16 * ss(1.02, 1.25, r)[..., None] * (np.abs(n(P(2.2, 2.6), 1., 3, 31)))[..., None] * np.array([.3, .7, 1.2]))
     k = ss(.93, 1.10, r + .02 * n(P(1, 4), 1., 2, 12))[..., None]; c = iris * (1 - k) + s * k; c = c * (1 - .55 * np.exp(-((r - .985) / .055) ** 2))[..., None]
     c = np.where(c <= .0031308, c * 12.92, 1.055 * np.clip(c, 1e-6, 1) ** (1 / 2.4) - .055); cv2.imwrite(path, (np.clip(c, 0, 1)[..., ::-1] * 65535).astype(np.uint16))
 
@@ -157,6 +157,7 @@ class Head:
         s.skin = mesh_obj('skin', Z(s.S0), s.q, skin_material(maps), s.u, coll); s.area0 = s._area(s.S0)
         for n in ('flush', 'compress', 'wet', 'scalp'): set_attr(s.skin, n, np.zeros(len(s.S0)))
         # mouth interior
+        s.bite = [(np.nonzero(s.g['upper_teeth_and_gums'] > .5)[0], np.array([0, -.0021, .0014])), (np.nonzero(s.g['lower_teeth_and_gums'] > .5)[0], np.array([0, -.0002, .0008]))]
         s.mouth = []
         for tl, nm, mat in ((1006, 'teeth', None), (1007, 'tongue', flesh_material('tongue', (.42, .13, .12), .35, .002, .5, 300.))):
             qq, uu, ids = hm.compact(Q[tile == tl], uv[tile == tl], np.ones((tile == tl).sum(), bool)); A, q2, u2, pf = hm.subdivide(qq, len(ids), uu); o = mesh_obj(nm, Z(A @ s.V0[ids]), q2, mat, u2, coll); s.mouth.append((o, A, ids))
@@ -173,5 +174,7 @@ class Head:
         return v
     def update(s, V, flush=0., wet=None, pupil=2.1, gain=2.2):
         s.S = s.M @ V; s.N = hm.normals(s.S, s.q); set_co(s.skin, Z(s.S)); c = np.clip(1 - s._area(s.S) / np.maximum(s.area0, 1e-12), 0, .5) * gain; set_attr(s.skin, 'compress', c); set_attr(s.skin, 'flush', np.full(len(s.S), flush)); set_attr(s.skin, 'wet', np.zeros(len(s.S)) if wet is None else wet)
-        for o, A, ids in s.mouth: set_co(o, Z(A @ V[ids]))
+        W = V.copy()          # upper teeth show a little below the lip line, as they do in life
+        for k, off in s.bite: R, _t = kabsch(s.V0[k], V[k]); W[k] = W[k] + R @ off
+        for o, A, ids in s.mouth: set_co(o, Z(A @ W[ids]))
         for e in s.eyes.values(): R, t = kabsch(s.V0[e['k']], V[e['k']]); e['M'], e['pos'] = R @ e['F'], R @ e['c'] + t; e['e'].place(e['M'], e['pos'], pupil); set_attr(e['e'].inner_o, 'pupil', np.full(len(e['e'].inner_o.data.vertices), pupil / Eye.IRIS))

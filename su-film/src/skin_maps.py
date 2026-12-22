@@ -63,10 +63,10 @@ def main(cfg):
     # ---------- colour (4k)
     k = np.nonzero(cov.reshape(-1))[0]; X = img.reshape(-1, 6)[k]; P = X[:, :3]; lw, ew, sw = X[:, 3], X[:, 4], X[:, 5]; z = zones(P); n = lambda f, o, s: F.fbm(P, f, o, s)
     n8, n3, n1, nf = n(1 / 14, 3, 11), n(1 / 5, 3, 23), n(1 / 1.7, 3, 37), n(1 / .5, 2, 51)
-    lip = ss(.42, .60, lw + .05 * n3 + .03 * n1); H = .10 + .03 * n8 + .040 * n3 + .030 * n1 + .012 * nf; Me = .05 + .05 * n8 + .030 * n3 + .022 * n1 + .012 * nf
-    H += .15 * z['cheek'] * (1 + .5 * n3) + .10 * z['cheek_in'] + .17 * z['nose'] * (1 + .35 * n1) + .13 * z['chin'] + .16 * z['lid'] + .17 * z['inner'] + .13 * z['under'] + .08 * z['perioral'] - .05 * z['fore']
+    lip = ss(.24, .86, lw + .10 * n3 + .07 * n1) ** 1.15; H = .10 + .03 * n8 + .040 * n3 + .030 * n1 + .012 * nf; Me = .05 + .05 * n8 + .030 * n3 + .022 * n1 + .012 * nf
+    H += .21 * z['cheek'] * (1 + .5 * n3) + .15 * z['cheek_in'] + .24 * z['nose'] * (1 + .35 * n1) + .13 * z['chin'] + .16 * z['lid'] + .17 * z['inner'] + .13 * z['under'] + .08 * z['perioral'] - .05 * z['fore']
     Me += (.03 + .09 * age) * z['under'] + .10 * z['lid'] + .10 * z['inner'] + .03 * z['fore'] + .07 * z['perioral'] + .05 * z['neck'] + .05 * z['cheek'] * age
-    H += .38 * np.clip(ew, 0, 1); H += .22 * ss(5, 0, np.abs(np.abs(P[:, 0]) - 8.5)) * ss(4, 0, np.abs(P[:, 1] - 254.5)) * (P[:, 2] > 116)
+    H += .46 * np.clip(ew, 0, 1); jawz = np.clip(ss(236, 205, P[:, 1]) * ss(20, 60, P[:, 2]) + .8 * z['perioral'], 0, 1) * (1 - lip); car = .20 * z['fore'] + .05 * z['under'] + .06 * z['neck']; cool = cfg.get('cool', .07) * jawz * (1 + .5 * n3); H += .22 * ss(5, 0, np.abs(np.abs(P[:, 0]) - 8.5)) * ss(4, 0, np.abs(P[:, 1] - 254.5)) * (P[:, 2] > 116)
     # capillaries around the nose wings and cheeks
     v = np.abs(F.fbm(P, 1 / 3.1, 3, 77)); H += .16 * ss(.045, 0, v) * np.clip(z['nose'] * .8 + z['cheek_in'] + .5 * z['cheek'], 0, 1) * ss(-.1, .5, F.fbm(P, 1 / 9., 2, 78))
     # freckles, age spots, moles
@@ -76,14 +76,14 @@ def main(cfg):
         d1, _, ix = F.nearest2(P.astype(np.float64), fp, cs, *F.grid_build(fp, cs), np.ones(3)); ok = ix >= 0; q = np.zeros(len(P), np.float32); q[ok] = a[ix[ok]] * ss(1.25, .55, d1[ok] / r[ix[ok]] + .25 * n1[ok]); Me += q * (1 - lip)
     edge = np.clip(4 * lip * (1 - lip), 0, 1); H, Me = H * (1 - lip), Me * (1 - lip) + .03 * edge; LC = lip * (cfg['lip'] * (.92 + .16 * n3 + .10 * n1) + .10 * ss(232, 228, P[:, 1]) * 0 + .12 * np.exp(-((P[:, 1] - 232.5) / 2.2) ** 2))
     hair = ss(337, 352, P[:, 1] - .00 * P[:, 0]) + ss(66, 74, np.abs(P[:, 0])) * ss(292, 304, P[:, 1]); Me += .10 * np.clip(hair, 0, 1)
-    ab, am = np.array([.10, .86, .72]), np.array([.42, .82, 1.12]); C = np.array(cfg['tone'])[None] * np.exp(-np.clip(H, 0, 3)[:, None] * ab - np.clip(Me, 0, 3)[:, None] * am - np.clip(LC, 0, 3)[:, None] * np.array(cfg['lip_tint']))
+    ab, am = np.array([.10, .86, .72]), np.array([.42, .82, 1.12]); C = np.array(cfg['tone'])[None] * np.exp(-np.clip(H, 0, 3)[:, None] * ab - np.clip(Me, 0, 3)[:, None] * am - np.clip(LC, 0, 3)[:, None] * np.array(cfg['lip_tint']) - (car * (1 - lip))[:, None] * np.array([.02, .10, .75]) - (cool * (1 - lip))[:, None] * np.array([1.05, .55, .45]))
     C = np.where(sw[:, None] > .5, C * [1, .62, .58], C); srgb = np.where(C <= .0031308, C * 12.92, 1.055 * np.clip(C, 1e-6, 1) ** (1 / 2.4) - .055)
     def bleed(im, cv):   # pad islands so filtering never reads the background
         for _ in range(6): b = cv2.blur(np.where(cv[..., None] > 0, im, 0).astype(np.float32), (5, 5)); c = cv2.blur((cv > 0).astype(np.float32), (5, 5)); f = (cv == 0) & (c > 0); im = im.astype(np.float32); im[f] = b[f] / c[f][:, None] if im.shape[2] > 1 else (b[f] / c[f])[:, None]; cv = (cv > 0) | f
         return im
     o = np.zeros((rc * rc, 3), np.float32); o[k] = srgb * 255; cv2.imwrite(out + '/albedo.png', np.clip(bleed(o.reshape(rc, rc, 3), cov.copy()), 0, 255).astype(np.uint8)[..., ::-1])
     # blood map for crying: where redness rises. roughness: oily T-zone, drier cheeks, moist lips
-    R = .50 - .10 * z['nose'] - .06 * z['fore'] - .05 * z['chin'] - .03 * z['cheek_in'] - .05 * z['lid'] - .05 * z['under'] + .035 * n3 + .04 * n1 + .03 * nf; R = R * (1 - lip) + lip * (.33 + .05 * n1)
+    R = .52 - .19 * z['nose'] - .14 * z['fore'] - .11 * z['chin'] - .07 * z['cheek_in'] - .08 * z['lid'] - .08 * z['under'] + .02 * z['cheek'] + .045 * n3 + .05 * n1 + .04 * nf; R = R * (1 - lip) + lip * (.25 + .05 * n1 + .04 * n3)
     B = np.clip(1.0 * z['lid'] + .9 * z['under'] + .9 * z['nose'] + .7 * z['inner'] + .35 * z['cheek'] + .3 * z['cheek_in'] + .4 * z['chin'], 0, 1); o = np.zeros((rc * rc, 3), np.float32); o[k] = np.c_[np.clip(R, .05, 1), B, lip] * 255
     cv2.imwrite(out + '/rough_blood_lip.png', np.clip(bleed(o.reshape(rc, rc, 3), cov.copy()), 0, 255).astype(np.uint8)[..., ::-1]); log('colour written'); del X, P, img, o, C, srgb
     # ---------- height (8k), only where the camera can come close
@@ -92,7 +92,7 @@ def main(cfg):
     cells = []
     for sp, w, dep, sd in ((.62, .085, .020, 5), (.30, .05, .0085, 6)): c, _, _ = F.blue_points(tr3, act, sp, np.random.default_rng(sd)); cells.append((sp, w, dep, c, F.grid_build(c, sp * 1.6))); log('relief points', len(c))
     dens = lambda q: np.clip(.10 + 1.0 * q['nose'] + .85 * q['cheek_in'] + .35 * q['cheek'] + .35 * q['fore'] + .35 * q['chin'], 0, 1); zt = zones(tr3.mean(1).astype(np.float32))
-    c, _, _ = F.blue_points(tr3, act * dens(zt), .74, np.random.default_rng(8)); zc = zones(c.astype(np.float32)); pr_, pa_ = .10 + .10 * rng.random(len(c)) * (.6 + .4 * zc['nose']), (.022 + .062 * dens(zc)) * rng.uniform(.35, 1.15, len(c)); pg = F.grid_build(c, 1.25); log('pores', len(c))
+    c, _, _ = F.blue_points(tr3, act * dens(zt), .74, np.random.default_rng(8)); zc = zones(c.astype(np.float32)); pr_, pa_ = .10 + .11 * rng.random(len(c)) * (.6 + .4 * zc['nose']), (.030 + .072 * dens(zc)) * rng.uniform(.35, 1.15, len(c)); pg = F.grid_build(c, 1.25); log('pores', len(c))
     out16 = {nm: np.full(rh * rh, 32768, np.uint16) for nm in ('height', 'wrinkle')}; lo, hi = 9., -9.
     for i0 in range(0, len(K), 3_000_000):      # small slices keep memory low
         k = K[i0:i0 + 3_000_000]; P = P0[k]; z = zones(P); L = lipm[k].astype(np.float32); Pd = P.astype(np.float64); h = np.zeros(len(k), np.float32); dy = np.zeros(len(k), np.float32)
@@ -103,7 +103,7 @@ def main(cfg):
         for p, sd, dd, w in wr:
             r, s = dist2poly(P, p, w * 6); m = r < 1e2; r, s = r[m], s[m]; t = np.sin(np.pi * np.clip(s, .02, .98)) ** .6; pr = -np.exp(-(r / w) ** 1.5) + .30 * np.exp(-((r - 2.1 * w) / (1.1 * w)) ** 2); h[m] += sd * t * pr; dy[m] += dd * t * pr
         # chin dimpling appears only when the chin muscle tightens
-        dy += z['chin'] * .16 * F.fbm(P, 1 / 2.4, 2, 71); Lq = P.copy(); Lq[:, 1] *= .10; Lq[:, 2] *= .25; gl = np.abs(F.fbm(Lq, 1 / 1.5, 2, 81)); lh = -.11 * ss(.22, 0, gl) + .03 * F.fbm(P, 1 / .9, 2, 82) - .035 * ss(.2, 0, np.abs(F.fbm(Lq, 1 / .6, 2, 83))); h = h * (1 - .85 * L) + L * lh
+        dy += z['chin'] * .16 * F.fbm(P, 1 / 2.4, 2, 71); Lq = P.copy(); Lq[:, 1] *= .10; Lq[:, 2] *= .25; gl = np.abs(F.fbm(Lq, 1 / 1.5, 2, 81)); lh = -.15 * ss(.20, 0, gl) + .035 * F.fbm(P, 1 / .9, 2, 82) - .055 * ss(.2, 0, np.abs(F.fbm(Lq, 1 / .6, 2, 83))) - .018 * ss(.2, 0, np.abs(F.fbm(Lq, 1 / .3, 2, 84))); h = h * (1 - .85 * L) + L * lh
         lo, hi = min(lo, h.min()), max(hi, h.max())
         for nm, a in (('height', h), ('wrinkle', dy)): out16[nm][k] = np.clip((a + 1) * 32767.5, 0, 65535).astype(np.uint16)
     for nm in out16: cv2.imwrite(f'{out}/{nm}.png', out16[nm].reshape(rh, rh), [cv2.IMWRITE_PNG_COMPRESSION, 1])

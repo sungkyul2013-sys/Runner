@@ -52,7 +52,7 @@ class Hair:
         P = []
         for sg in (1, -1):
             n = int(430 * cfg.get('brow_density', 1.)); u = np.clip(rng.beta(1.12, 1.18, n), .003, .997); v = np.clip(rng.normal(0, .47, n), -1.15, 1.15); tx, ty = cx(u, 1), cy(u, 1); tl = np.hypot(tx, ty); tx, ty = tx / tl, ty / tl; x, y = cx(u) - ty * v * half(u), cy(u) + tx * v * half(u)
-            ang = np.interp(u, [0, .1, .25, .5, .8, 1], [78, 58, 34, 20, 6, -4]) - v * np.interp(u, [0, .2, .5, 1], [4, 16, 24, 10]) + rng.normal(0, 8, n); ln = np.interp(u, [0, .1, .4, .75, 1], [5.2, 7.2, 8.6, 6.8, 4.2]) * rng.uniform(.62, 1.12, n); a = np.radians(ang) + np.arctan2(ty, tx); bend = rng.normal(-.30, .22, n)
+            ang = np.interp(u, [0, .1, .25, .5, .8, 1], [78, 58, 34, 20, 6, -4]) - v * np.interp(u, [0, .2, .5, 1], [4, 16, 24, 10]) + rng.normal(0, 11, n) + rng.choice([0., 1.], n, p=[.93, .07]) * rng.normal(0, 26, n); ln = np.interp(u, [0, .1, .4, .75, 1], [5.2, 7.2, 8.6, 6.8, 4.2]) * rng.uniform(.46, 1.16, n); a = np.radians(ang) + np.arctan2(ty, tx); bend = rng.normal(-.30, .22, n)
             K = 8; pts = [np.c_[x, y]]
             for k in range(1, K): aa = a + bend * (k / K) * 1.6; pts.append(pts[-1] + np.c_[np.cos(aa), np.sin(aa)] * (ln / (K - 1))[:, None])
             pts = np.stack(pts, 1); f = pts.reshape(-1, 2).copy(); sp, nn = surf(f); lift = (np.linspace(0, 1, K) ** .8)[None] * rng.uniform(.35, 1.35, n)[:, None]; sp = (sp + nn * lift.reshape(-1, 1)).reshape(n, K, 3); sp[:, 0] -= nn.reshape(n, K, 3)[:, 0] * .3
@@ -67,7 +67,7 @@ class Hair:
         for a in H.q: pass
         s._lids(rng, browm, coll, cfg)
         # ------ scalp hair
-        st = cfg.get('style', 'lowtie'); sc = s.scalp = groom.Scalp(S0, N0, canon, tri, ear, sock, groom.LINES[st]); set_attr(H.skin, 'scalp', sc.vdens); s.head = [(Strands(nm, P_, r_, black, tp, coll), P_) for nm, P_, r_, tp in groom.STYLES[st](sc, cfg, rng)]
+        st = cfg.get('style', 'lowtie'); sc = s.scalp = groom.Scalp(S0, N0, canon, tri, ear, sock, groom.LINES[st]); set_attr(H.skin, 'scalp', sc.vdens); s.cfg = cfg; s.head = [(Strands(nm, P_, r_, black, tp, coll), P_, nm) for nm, P_, r_, tp in groom.STYLES[st](sc, cfg, rng)]; s.style = st
         s.ref = np.unique(tri[sc.ok & (sc.edge > 8)])[::7]
     def add(s, name, b, P, r, mat, taper, coll): s.items.append((Strands(name, P, r, mat, taper, coll), b))
     # ---------------- lashes
@@ -82,14 +82,14 @@ class Hair:
             up, lo = (A, B) if V[A][:, 1].mean() > V[B][:, 1].mean() else (B, A); c = H.eyes[sd]['c']; out = {}
             for v in lp: w = [x for x in nb[v] if x not in lp]; out[v] = max(w, key=lambda x: np.linalg.norm(V[x] - c)) if w else v
             for nm, ch, n, l0 in (('up', up, 105, (4.6, 7.6, 8.2, 6.6)), ('lo', lo, 70, (2.2, 3.2, 4.2, 3.6))):
-                u = np.sort(np.clip((np.arange(n) + rng.uniform(-.5, .5, n)) / n, 0, 1)) * (.93 if nm == 'up' else .84) + (.05 if nm == 'up' else .12); ln = np.interp(u, [0, .35, .72, 1], l0) * rng.uniform(.72, 1.1, n); clump = np.round(u * (n / 3.4) + rng.uniform(-.2, .2, n)); 
+                u = np.sort(np.clip((np.arange(n) + rng.uniform(-.5, .5, n)) / n, 0, 1)) * (.93 if nm == 'up' else .84) + (.05 if nm == 'up' else .12); ln = np.interp(u, [0, .35, .72, 1], l0) * rng.uniform(.52, 1.14, n); clump = np.round(u * (n / 3.1) + rng.uniform(-.45, .45, n)); 
                 s.lash.append(dict(sd=sd, sg=sg, kind=nm, ch=np.array(ch), out=np.array([out[v] for v in ch]), u=u, ln=ln, clump=clump, j=rng.normal(0, 1, (n, 4)), row=rng.uniform(0, 1, n)))
         s.lashcfg = dict(clump=cfg.get('lash_clump', .35)); P = s._lash_pose(H.V0); s.lash_s = Strands('lashes', P, rng.uniform(.036, .052, len(P)), mat, .88, coll)
     def _lash_pose(s, V, wet=None):
         H = s.H; S = H.M @ V; out = []; cl = s.lashcfg['clump'] if wet is None else wet
         for L in s.lash:
             e = H.eyes[L['sd']]; c = e.get('pos', e['c']); I, O = S[H.back[L['ch']]], S[H.back[L['out']]]; t = np.linspace(0, 1, len(I)); f = lambda A: CubicSpline(t, A)(L['u']); inn, ou = f(I), f(O); root = inn + (ou - inn) * (.55 + .5 * L['row'])[:, None]; tang = nrm(CubicSpline(t, I)(L['u'], 1)); r = nrm(root - c); top = nrm(np.cross(r, tang)); top *= np.sign(top[:, 1:2] + 1e-9); lat = tang * np.sign((tang[:, 0] * L['sg'])[:, None] + 1e-9)
-            j = L['j']; spl = (L['u'] - .38)[:, None]; K = 9; ln = L['ln'][:, None]; p = [root * 1000]; dn = L['kind'] == 'lo'
+            j = L['j']; spl = (L['u'] - .38)[:, None] + .055 * j[:, 2:3]; K = 9; ln = L['ln'][:, None]; p = [root * 1000]; dn = L['kind'] == 'lo'
             for k in range(1, K):
                 w = k / (K - 1)
                 if dn: d = r * (.80 - .25 * w) + top * (-.62 + .28 * w) + lat * (spl * 1.0 + .10 * j[:, :1])
@@ -101,13 +101,15 @@ class Hair:
                 if m.sum() > 1: P[m] += (P[m].mean(0, keepdims=True) - P[m]) * (cl * np.linspace(0, 1, K) ** 1.3)[None, :, None]
             out.append(P)
         return np.concatenate(out)
-    def pose(s, V, wet=None):
+    def pose(s, V, wet=None, down=None):
+        """down: direction hair falls, in the performer's frame (lagging gravity). Loose strands are re-hung for it."""
         S = s.H.M @ V * 1000
         for st, b in s.items: st.set(b.pose(S))
         s.lash_s.set(s._lash_pose(V, wet))
         if hasattr(s, 'head'):
             R, t = kabsch(s.H.S0[s.ref] * 1000, S[s.ref]); s.R, s.t = R, t
-            for st, P in s.head: st.set(P @ R.T + t)
+            loose = {n: P for n, P, *_ in groom.framing(s.scalp, s.cfg, R.T @ (np.asarray(down) / np.linalg.norm(down)))} if down is not None and s.style == 'lowtie' else {}
+            for st, P, nm in s.head: st.set(loose.get(nm, P) @ R.T + t)
 
 
 def attach(H, cfg, V):

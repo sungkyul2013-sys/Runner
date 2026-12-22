@@ -32,4 +32,11 @@ def relax(P):
     return R
 
 
-POSES = dict(read=read, relax=relax)
+def write(P):
+    """Bent over a desk: right hand holds the pencil on the page, left forearm keeps the paper still."""
+    R = lean({}, 21., 2.5, -3.); H = P.J[P.j('hips')]; y = H[1] + .255
+    R['left_shoulder'], R['right_shoulder'] = rot(ey, -11) @ rot(ez, -5), rot(ey, 12) @ rot(ez, 4)
+    R = P.reach(R, 'left', [.125, y, H[2] + .37], [.52, y - .30, H[2] - .05]); return P.reach(R, 'right', [-.115, y + .012, H[2] + .395], [-.50, y - .30, H[2] - .05])
+
+
+POSES = dict(read=read, relax=relax, write=write)

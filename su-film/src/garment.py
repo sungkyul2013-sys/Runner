@@ -36,7 +36,7 @@ def pattern(P, c, R1):
     for side, dep in (('f', c['front']), ('b', c['back'])):
         a = np.abs(xs); yt = np.where(a >= nk, -c['slope'] * (a - nk) / (W - nk), -dep * np.sqrt(np.clip(1 - (a / nk) ** 1.9, 0, 1))); v = np.linspace(0, 1, nv); ya = -c['slope'] - c['arm']; X = np.repeat(xs[:, None], nv, 1); Y = np.empty((nu, nv)); lo = nv - 1 - na
         Y[:, :lo + 1] = np.linspace(-c['length'], ya, lo + 1)[None]; t = np.linspace(0, 1, na + 1)[None]; Y[:, lo:] = ya + (yt[:, None] - ya) * t; flat = np.stack([X, Y, np.zeros_like(X)], -1); th = X / W * math.pi / 2; up = np.clip((Y - ya) / -ya, 0, 1); A, B = .205 * W / .27, (.150 - .075 * up ** 1.5) * W / .27; s = 1 if side == 'f' else -1
-        st = np.stack([np.where(up > 0, A * np.sin(th) * (1 - up) + X * .80 * up, A * np.sin(th)), top + Y * .98 + .012, cz + s * (B * np.cos(th) + .012)], -1); q = gridq(nu, nv); st = torso(st); ids[side] = pc.add(st.reshape(-1, 3), flat.reshape(-1, 3), q if side == 'f' else q[:, ::-1], 0) + np.arange(nu * nv).reshape(nu, nv)
+        st = np.stack([np.where(up > 0, A * np.sin(th) * (1 - up) + X * .80 * up, A * np.sin(th)), top + Y * .98 + .012, cz + s * (B * np.cos(th) + .012)], -1); q = gridq(nu, nv); st = torso(st); ids[side] = pc.add(st.reshape(-1, 3), flat.reshape(-1, 3), q if side == 'f' else q[:, ::-1], 0 if side == 'f' else 3) + np.arange(nu * nv).reshape(nu, nv)
     f, b = ids['f'], ids['b']; seams = []
     for i in (0, nu - 1): seams += list(zip(f[i, :lo + 1], b[i, :lo + 1]))
     for i in list(range(0, ns + 1)) + list(range(nu - 1 - ns, nu)): seams.append((f[i, -1], b[i, -1]))
@@ -52,12 +52,12 @@ def pattern(P, c, R1):
     flat = np.stack([np.repeat(a[:m, None], nb_, 1), np.repeat(np.linspace(0, c['band'], nb_)[None], m, 0), np.zeros((m, nb_))], -1); cen = pts.mean(0); st = pts[:, None] + np.linspace(0, 1, nb_)[None, :, None] * ((cen - pts) * np.array([.16, 0, .16]) + np.array([0, c['band'], 0]))[:, None]; q = gridq(m, nb_, True); R = pc.add(st.reshape(-1, 3), flat.reshape(-1, 3), q, 2) + np.arange(m * nb_).reshape(m, nb_); seams += list(zip(R[:, 0], ring))
     # the band closes on itself: give wrapped quads the right rest length by rolling it into a cylinder
     rr = L * c['band_ease'] / (2 * np.pi); F = np.concatenate(pc.F); t = a[:m] / rr; F[R.ravel()] = np.stack([np.repeat((rr * np.cos(t))[:, None], nb_, 1), flat[..., 1], np.repeat((rr * np.sin(t))[:, None], nb_, 1)], -1).reshape(-1, 3)
-    uv = np.concatenate(pc.F)[:, :2] * 1000; uv[R.ravel()] = flat.reshape(-1, 3)[:, :2] * 1000; return np.concatenate(pc.V), F, uv, np.concatenate(pc.Q), np.concatenate(pc.kind), np.array(seams), R, (rr, L * c['band_ease'] * 1000)
+    uv = np.concatenate(pc.F)[:, :2] * 1000; uv[R.ravel()] = flat.reshape(-1, 3)[:, :2] * 1000; return np.concatenate(pc.V), F, uv, np.concatenate(pc.Q), np.concatenate(pc.kind), np.array(seams), R, (rr, L * c['band_ease'] * 1000), {sd: ids[sd][:, -1] for sd in ('left', 'right')}
 
 
 def simulate(P, R1, c, frames=88):
     mixp = lambda t: {n: bd.rodr(bd.rlog(R1[n]) * (t if ('arm' in n or 'elbow' in n or 'hand' in n) else 1.)) for n in R1}      # arms start gently bent, then move into the pose
-    t0_ = c.get('start', .38); V0, F, uv, Q, kind, S, band, br = pattern(P, c, mixp(t0_)); G, o = P.fk(mixp(t0_)); fa, fb = 26, max(frames - 26, 40); bpy.ops.wm.read_factory_settings(use_empty=True); sc = bpy.context.scene; sc.frame_start, sc.frame_end = 1, frames; last = None
+    t0_ = c.get('start', .38); V0, F, uv, Q, kind, S, band, br, cuffs = pattern(P, c, mixp(t0_)); G, o = P.fk(mixp(t0_)); fa, fb = 26, max(frames - 26, 40); bpy.ops.wm.read_factory_settings(use_empty=True); sc = bpy.context.scene; sc.frame_start, sc.frame_end = 1, frames; last = None
     # collider: torso, arms, neck and hands in the final pose, starting slim so nothing begins inside the cloth
     y = P.V[:, 1]; keep = (y > .80) & (y < P.J[P.j('head')][1] + .02) & (P.w[[P.j(k) for k in ('head', 'left_eye', 'right_eye')]].sum(0) < .6); q = P.quads[keep[P.quads].all(1)]; ids = np.unique(q); inv = np.full(len(P.V), -1); inv[ids] = np.arange(len(ids)); X1 = P.verts(G, o)[ids]; qi = inv[q]; fn = np.cross(X1[qi[:, 2]] - X1[qi[:, 0]], X1[qi[:, 3]] - X1[qi[:, 1]]); N = np.zeros_like(X1)
     for k in range(4): np.add.at(N, qi[:, k], fn)
@@ -68,7 +68,21 @@ def simulate(P, R1, c, frames=88):
         for kp in fc.keyframe_points: kp.interpolation = 'LINEAR'
     cm = bo.modifiers.new('c', 'COLLISION'); bo.collision.thickness_outer = .004; bo.collision.cloth_friction = 12.; bo.collision.damping = .6
     me = bpy.data.meshes.new('g'); me.from_pydata(Z(V0).tolist(), [tuple(map(int, e)) for e in S], Q.tolist()); ob = bpy.data.objects.new('g', me); sc.collection.objects.link(ob); ob.shape_key_add(name='Basis'); rk = ob.shape_key_add(name='rest'); rk.data.foreach_set('co', F.astype(np.float32).ravel()); rk.value = 0.
-    cl = ob.modifiers.new('cloth', 'CLOTH'); s = cl.settings; s.quality = 7; s.mass = c['mass'] * .02; s.tension_stiffness = s.compression_stiffness = c['tension']; s.shear_stiffness = c['shear']; s.bending_stiffness = c['bend']; s.tension_damping = s.compression_damping = 6; s.shear_damping = 5; s.bending_damping = .6; s.air_damping = 2.5; s.use_sewing_springs = True; s.sewing_force_max = 14.; s.rest_shape_key = rk; k = cl.collision_settings; k.collision_quality = 3; k.distance_min = .0035; k.use_self_collision = c.get('selfc', True); k.self_distance_min = .0035; k.self_friction = 5.
+    # ring targets: a circle around each wrist, carried by the forearm
+    def rings(G_, o_):
+        V = V0.copy()
+        for sd, idx in cuffs.items():
+            e, h = o_[P.j(sd + '_elbow')], o_[P.j(sd + '_hand')]; ax = (h - e) / np.linalg.norm(h - e); m = len(idx); a = np.linspace(0, 2 * np.pi, m); dn = np.array([0, -1., 0]); dn = dn - ax * (dn @ ax); dn /= np.linalg.norm(dn); fw = np.cross(ax, dn) * (-1 if sd == 'left' else 1); V[idx] = h - ax * c.get('cuff_back', .004) + (np.cos(a)[:, None] * dn + np.sin(a)[:, None] * fw) * (c['cuff'] / np.pi * .97)
+        return V
+    if c.get('pin', True):
+        vg = ob.vertex_groups.new(name='pin'); vg.add([int(i) for r in cuffs.values() for i in r], 1., 'REPLACE'); W0 = rings(G, o); b0 = ob.data.shape_keys.key_blocks['Basis']; co = W0.copy(); b0.data.foreach_set('co', Z(co).astype(np.float32).ravel()); me.vertices.foreach_set('co', Z(co).astype(np.float32).ravel()); pv = None
+        for k in range(1, K + 1):
+            t = k / K; t = t * t * (3 - 2 * t); s2 = ob.shape_key_add(name=f'c{k}'); s2.data.foreach_set('co', Z(rings(*P.fk(mixp(t0_ + (1 - t0_) * t)))).astype(np.float32).ravel()); s2.value = 0.; s2.keyframe_insert('value', frame=fa + (fb - fa) * (k - 1) / K); s2.value = 1.; s2.keyframe_insert('value', frame=fa + (fb - fa) * k / K)
+            if pv: pv.value = 1.; pv.keyframe_insert('value', frame=fa + (fb - fa) * (k - 1) / K); pv.value = 0.; pv.keyframe_insert('value', frame=fa + (fb - fa) * k / K)
+            pv = s2
+        for fc in fcurves(ob.data.shape_keys):
+            for kp in fc.keyframe_points: kp.interpolation = 'LINEAR'
+    cl = ob.modifiers.new('cloth', 'CLOTH'); s = cl.settings; s.quality = 7; s.mass = c['mass'] * .02; s.tension_stiffness = s.compression_stiffness = c['tension']; s.shear_stiffness = c['shear']; s.bending_stiffness = c['bend']; s.tension_damping = s.compression_damping = 6; s.shear_damping = 5; s.bending_damping = c.get('bdamp', .8); s.air_damping = 2.5; s.use_sewing_springs = True; s.sewing_force_max = 14.; s.rest_shape_key = rk; s.vertex_group_mass = 'pin' if c.get('pin', True) else ''; s.pin_stiffness = 1.; k = cl.collision_settings; k.collision_quality = 3; k.distance_min = .0035; k.use_self_collision = c.get('selfc', True); k.self_distance_min = .0035; k.self_friction = 5.
     cl.point_cache.frame_start, cl.point_cache.frame_end = 1, sc.frame_end; t0 = time.time()
     for f in range(1, sc.frame_end + 1):
         sc.frame_set(f)
@@ -86,7 +100,19 @@ def weld(X, uv, Q, kind, S):
     r = np.array([find(i) for i in range(n)]); u, inv = np.unique(r, return_inverse=True); cnt = np.bincount(inv); W = np.stack([np.bincount(inv, X[:, k]) / cnt for k in range(3)], 1); q = inv[Q]; ok = np.array([len(set(f)) == 4 for f in q.tolist()]); return W, q[ok], uv[Q][ok], kind[ok]
 
 
+def press(X, q, body, it=30, gap=.0045):
+    """Iron the drape: Taubin smoothing drops short wrinkles without shrinking, then clear the body again."""
+    e = np.r_[q[:, [0, 1]], q[:, [1, 2]], q[:, [2, 3]], q[:, [3, 0]]]; e = np.unique(np.sort(e, 1), axis=0); e = np.r_[e, e[:, ::-1]]; dg = np.bincount(e[:, 0], minlength=len(X)); L = lambda Y: np.stack([np.bincount(e[:, 0], Y[e[:, 1], k], minlength=len(Y)) for k in range(3)], 1) / dg[:, None] - Y; cnt = {}
+    for a, b in np.sort(np.r_[q[:, [0, 1]], q[:, [1, 2]], q[:, [2, 3]], q[:, [3, 0]]], 1).tolist(): cnt[(a, b)] = cnt.get((a, b), 0) + 1
+    rim = np.zeros(len(X), bool); rim[[v for k, n in cnt.items() if n == 1 for v in k]] = True; B, N = body; kd = cKDTree(B)
+    for i in range(it):
+        for lam in (.5, -.52): D = L(X); D[rim] = 0; X = X + lam * D
+        if i % 6 == 5 or i == it - 1: d, j = kd.query(X, k=4); w = 1 / (d + 1e-4); w /= w.sum(1, keepdims=True); p = (B[j] * w[..., None]).sum(1); n = (N[j] * w[..., None]).sum(1); n /= np.linalg.norm(n, axis=1, keepdims=True); h = ((X - p) * n).sum(1); X = X + n * (np.clip(gap - h, 0, .02) * (d[:, 0] < .06))[:, None]
+    return X
+
+
 if __name__ == '__main__':
-    a = json.loads(sys.argv[sys.argv.index('--') + 1]); A = a['actor']; P = bd.Person(A['body'], A['h2b'], A['base'], np.load(A['shape'])); c = {**CUT, **a.get('cut', {})}; R1 = poses.POSES[a['pose']](P); X, uv, Q, kind, S, band, br = simulate(P, R1, c, a.get('frames', 88)); q0 = Q.copy(); W, q, cuv, kd = weld(X, uv, Q, kind, S)
+    a = json.loads(sys.argv[sys.argv.index('--') + 1]); A = a['actor']; P = bd.Person(A['body'], A['h2b'], A['base'], np.load(A['shape'])); c = {**CUT, **a.get('cut', {})}; R1 = poses.POSES[a['pose']](P); X, uv, Q, kind, S, band, br = simulate(P, R1, c, a.get('frames', 88)); q0 = Q.copy(); W, q, cuv, kd = weld(X, uv, Q, kind, S); raw = W.copy()
+    if c.get('press', 26): import headmesh as hm; G, o = P.fk(R1); B = P.verts(G, o); W = press(W, q, (B, hm.normals(B, P.quads)), c.get('press', 26))
     # unwrap the last column of the neckband
-    k = kd == 2; u = cuv[k]; wrap = (u[..., 0].max(1) - u[..., 0].min(1)) > br[1] / 2; u[..., 0] = np.where(wrap[:, None] & (u[..., 0] < br[1] / 2), u[..., 0] + br[1], u[..., 0]); cuv[k] = u; np.savez_compressed(a['out'], V=W, quads=q, uv=cuv, kind=kd, pose=a['pose']); print('saved', W.shape, q.shape)
+    k = kd == 2; u = cuv[k]; wrap = (u[..., 0].max(1) - u[..., 0].min(1)) > br[1] / 2; u[..., 0] = np.where(wrap[:, None] & (u[..., 0] < br[1] / 2), u[..., 0] + br[1], u[..., 0]); cuv[k] = u; np.savez_compressed(a['out'], V=W, quads=q, uv=cuv, kind=kd, pose=a['pose'], cut=json.dumps(c), raw=raw); print('saved', W.shape, q.shape)
