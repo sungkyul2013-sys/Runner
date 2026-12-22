@@ -6,7 +6,7 @@ import { setShip } from '../lib/fleet.js';
 export default async function(ctx){
   const{renderer:r,W,H}=ctx;const R=rng(77);const p=await spacePass(['cruiser','raider','fighter','wreck0','wreck1'],14);const U=p.u;U.uPR.value.copy(globe(16,-72,62));
   const cam=new THREE.PerspectiveCamera(50,ctx.asp,p.near,p.far),e=new THREE.Euler(),q=new THREE.Quaternion(),M=new THREE.Matrix4(),v=new THREE.Vector3(),w=new THREE.Vector3(),e3=new THREE.Vector3();
-  const pt=bokehPoints(5200,{soft:1}),ps=new THREE.Scene();ps.add(pt);const bm=beamRibbons(90);ps.add(bm);const gl=bokehPoints(500,{soft:2}),gls=new THREE.Scene();gls.add(gl);
+  const pt=bokehPoints(5200,{soft:1}),ps=new THREE.Scene();ps.add(pt);const bm=beamRibbons(90);ps.add(bm);const gl=bokehPoints(500,{soft:2,pull:1.6}),gls=new THREE.Scene();gls.add(gl);
   const mk=(x,y,z,rx=0,ry=0,rz=0,s=1)=>new THREE.Matrix4().compose(new THREE.Vector3(x,y,z),new THREE.Quaternion().setFromEuler(new THREE.Euler(rx,ry,rz,'YXZ')),new THREE.Vector3(s,s,s));
   // the doomed sister ship, broadside on
   const A1=t=>mk(-9-1.2*t,-3.5+.6*t,-104,.05+.03*t,1.12+.05*t,-.10-.10*sstep(1.9,3.3,t)*t*.4),R0=t=>mk(25-2*t,9,-98,.02,2.75,.12+.35*sstep(1.6,3.2,t)),R1=t=>mk(46-3*t,20,-190,0,2.4,.1),R2=t=>mk(-62+3*t,17,-215,.03,-2.5,-.16),A2=t=>mk(-46,-16,-150-2*t,0,.35,.05),A3=t=>mk(70,-13,-250-2*t,0,-.2,0);

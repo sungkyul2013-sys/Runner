@@ -6,11 +6,11 @@ import { setShip } from '../lib/fleet.js';
 export default async function(ctx){
   const{renderer:r,W,H}=ctx;const R=rng(44);const p=await spacePass(['cruiser','fighter','ringYard'],9);const U=p.u;U.uPR.value.copy(globe(35.5,121,14));
   const cam=new THREE.PerspectiveCamera(42,ctx.asp,p.near,p.far),e=new THREE.Euler(),q=new THREE.Quaternion(),M=new THREE.Matrix4(),v=new THREE.Vector3();
-  const pt=bokehPoints(1600,{soft:2}),ps=new THREE.Scene();ps.add(pt);const pl=bokehPoints(900),pls=new THREE.Scene();pls.add(pl);
+  const pt=bokehPoints(1600,{soft:2,pull:1.2}),ps=new THREE.Scene();ps.add(pt);const pl=bokehPoints(900),pls=new THREE.Scene();pls.add(pl);
   const rnd=[...Array(420)].map(()=>[R(),R(),R(),R()]);const mk=(x,y,z,rx=0,ry=0,rz=0,s=1)=>new THREE.Matrix4().compose(new THREE.Vector3(x,y,z),new THREE.Quaternion().setFromEuler(new THREE.Euler(rx,ry,rz)),new THREE.Vector3(s,s,s));
   const ring=t=>mk(6,-15,-98,.10,.12+t*.035,-.07);
   const F=t=>[0,1,2].map(i=>{const o=[[0,0,0],[-1.5,-.42,1.5],[1.7,-.30,2.2]][i];const z=key([[-.4,8.6],[.25,-2.6],[.8,-20],[1.35,-58],[2.4,-160]],t);return[key([[-.4,.0],[.6,-.5],[1.3,-3.2],[2.4,-9]],t)+o[0]*(1+.7*sstep(.5,1.8,t)),key([[-.4,.1],[.5,-.25],[1.2,-1.6],[2.4,2]],t)+o[1],z+o[2],key([[-.4,.0],[.45,.22],[1.0,.75],[1.6,.2],[2.4,0]],t-i*.05)];});
-  return{spp:44,shutter:.5,cap:160,denoise:.40,
+  return{spp:54,shutter:.5,cap:160,denoise:.40,
     look:t=>({exposure:lerp(1.35,1.05,sstep(.9,1.4,t)),bloom:.22,halation:.05,streak:.055,streakC:[1,.70,.44],grain:.028,vig:.40,contrast:1.22,sat:1.12,bloomThr:1.1,streakThr:6}),
     draw(t,target,c){
       const sh=.5/24/c.n;const adv=t=>key([[-.4,14],[.4,0],[1.1,-26],[1.8,-44],[2.4,-54]],t);
@@ -28,7 +28,7 @@ export default async function(ctx){
       n=0;for(let i=0;i<3;i++){M.copy(U.fI.value[1+i]);for(const x of[-.09,.09]){for(let k=0;k<44;k++){const a=k/44;v.set(x,0,.72+a*.95).applyMatrix4(M);const b=.34*(1-a)*(1-a)*(.8+.6*Math.pow(.5+.5*Math.cos(a*26),2));pt.setP(n++,v.x,v.y,v.z,.060*(1-.55*a),6*b,2.5*b,(.8+1.2*(1-a))*b,.55);}v.set(x,0,.75).applyMatrix4(M);pt.setP(n++,v.x,v.y,v.z,.30,.30,.12,.045,1);}}
       for(let i=0;i<4;i++){M.copy(U.fI.value[4+i]);for(const[x,y]of[[1.22,.82],[-1.22,.82],[1.22,-.78],[-1.22,-.78]]){for(let k=0;k<12;k++){const a=k/12;v.set(x,y,19.6+a*7).applyMatrix4(M);const b=(1-a)*(1-a);pt.setP(n++,v.x,v.y,v.z,.62*(1-.4*a),2.4*b,1.05*b,.42*b,.5);}v.set(x,y,20).applyMatrix4(M);pt.setP(n++,v.x,v.y,v.z,2.0,.14,.062,.026,1);}}
       // navigation strobes and welding sparks on the unfinished arc
-      M.copy(U.fI.value[0]);for(let k=0;k<60;k++){const a=k/60*6.28318;v.set(Math.cos(a)*62.6,1.8,Math.sin(a)*62.6).applyMatrix4(M);const on=((t*1.5+k*.05)%1)<.12?1:.12;const red=k%3===0;pt.setP(n++,v.x,v.y,v.z,.10,(red?9:6)*on,(red?.8:4.6)*on,(red?.4:3.2)*on,1);}
+      M.copy(U.fI.value[0]);for(let k=0;k<60;k++){const a=k/60*6.28318;v.set(Math.cos(a)*62.8,2.05,Math.sin(a)*62.8).applyMatrix4(M);const on=((t*1.5+k*.05)%1)<.12?1:.12;const red=k%3===0;pt.setP(n++,v.x,v.y,v.z,.10,(red?9:6)*on,(red?.8:4.6)*on,(red?.4:3.2)*on,1);}
       for(let k=0;k<300;k++){const w=rnd[k];const a=(10+(k%7))/60*6.28318+.05;const ph=(t*3.1+w[0])%1;v.set(Math.cos(a)*(60+(k%2?2.2:-2.2)),1.5,Math.sin(a)*(60+(k%2?2.2:-2.2)));v.x+=(w[1]-.5)*4*ph;v.y+=(w[2]-.3)*4*ph;v.z+=(w[3]-.5)*4*ph;v.applyMatrix4(M);const b=(1-ph)*(1-ph)*14;pt.setP(n++,v.x,v.y,v.z,.03,b,b*.72,b*.45,1);}
       pt.material.uniforms.uPx.value=1/H;pt.commit(n);r.render(ps,cam);r.autoClear=true;
     }};

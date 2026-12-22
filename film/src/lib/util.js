@@ -42,7 +42,7 @@ const fsCam=new THREE.OrthographicCamera(-1,1,1,-1,0,1);
 export class FSPass{
   constructor(frag,uniforms={},opt={}){
     this.mat=new THREE.ShaderMaterial({glslVersion:THREE.GLSL3,vertexShader:FSVERT,fragmentShader:'precision highp float;precision highp int;layout(location=0) out vec4 O;\n'+frag,
-      uniforms,depthTest:false,depthWrite:false,...opt});
+      uniforms,.../* passes that output depth must really store it, or everything behind them shows through */(frag.includes('gl_FragDepth')?{depthTest:true,depthFunc:THREE.AlwaysDepth,depthWrite:true}:{depthTest:false,depthWrite:false}),...opt});
     this.u=this.mat.uniforms;this.mesh=new THREE.Mesh(tri,this.mat);this.mesh.frustumCulled=false;
     this.scene=new THREE.Scene();this.scene.add(this.mesh);
   }
@@ -58,7 +58,7 @@ export class RayPass extends FSPass{
 export function rt(w,h,opt={}){return new THREE.WebGLRenderTarget(w,h,{type:THREE.HalfFloatType,format:THREE.RGBAFormat,minFilter:THREE.LinearFilter,magFilter:THREE.LinearFilter,depthBuffer:false,...opt});}
 
 // Radial soft sprite particles with analytic circle-of-confusion and streak-free HDR energy conservation.
-export function bokehPoints(n,{additive=true,soft=.5}={}){
+export function bokehPoints(n,{additive=true,soft=.5,pull=0}={}){ // pull: test depth this many radii closer, so a glow is hidden by other things but not cut by its own source
   const g=new THREE.InstancedBufferGeometry();
   g.setAttribute('position',new THREE.BufferAttribute(new Float32Array([-1,-1,0,1,-1,0,1,1,0,-1,1,0]),3));g.setIndex([0,1,2,0,2,3]);
   const p=new THREE.InstancedBufferAttribute(new Float32Array(n*4),4),c=new THREE.InstancedBufferAttribute(new Float32Array(n*4),4);
@@ -66,16 +66,16 @@ export function bokehPoints(n,{additive=true,soft=.5}={}){
   p.setUsage(THREE.DynamicDrawUsage);c.setUsage(THREE.DynamicDrawUsage);v.setUsage(THREE.DynamicDrawUsage);
   g.setAttribute('iP',p);g.setAttribute('iC',c);g.setAttribute('iV',v);g.instanceCount=n;
   const m=new THREE.ShaderMaterial({transparent:true,depthWrite:false,blending:additive?THREE.AdditiveBlending:THREE.NormalBlending,
-    uniforms:{uFocus:{value:10},uAperture:{value:0},uPx:{value:1/800},uSoft:{value:soft},uMaxCoc:{value:.2}},
+    uniforms:{uFocus:{value:10},uAperture:{value:0},uPx:{value:1/800},uSoft:{value:soft},uMaxCoc:{value:.2},uPull:{value:pull}},
     vertexShader:/*glsl*/`attribute vec4 iP;attribute vec4 iC;attribute vec3 iV;varying vec2 vU;varying vec4 vC;varying float vL,vB;
-     uniform float uFocus,uAperture,uPx,uMaxCoc;
+     uniform float uFocus,uAperture,uPx,uMaxCoc,uPull;
      void main(){vec4 a=modelViewMatrix*vec4(iP.xyz,1.);float z=max(-a.z,1e-3);
       float coc=min(uAperture*abs(z-uFocus)/z/uFocus*z,uMaxCoc*z); // world radius at depth z
       float r0=iP.w;float mn=uPx*z/projectionMatrix[1][1]*1.2;float r=sqrt(r0*r0+coc*coc+mn*mn);
       vec4 b=modelViewMatrix*vec4(iP.xyz+iV,1.);vec2 d=(b.xy/max(-b.z,1e-3)-a.xy/z)*z;float L=length(d);vec2 dir=L>1e-5?d/L:vec2(1,0);
       vec2 o=dir*(position.x*(r+L*.5))+vec2(-dir.y,dir.x)*position.y*r;
       a.xy+=d*.5+o;vU=position.xy*vec2((r+L*.5)/r,1.);vL=L*.5/r;vB=clamp(coc/r,0.,1.);
-      float area=(r0*r0)/(r*r)*(1./(1.+L*.64/r));vC=vec4(iC.rgb,iC.a*area);gl_Position=projectionMatrix*a;}`,
+      float area=(r0*r0)/(r*r)*(1./(1.+L*.64/r));vC=vec4(iC.rgb,iC.a*area);gl_Position=projectionMatrix*a;if(uPull>0.){float zp=max(z-uPull*r0,z*.02);gl_Position.z=(projectionMatrix[2][2]*-zp+projectionMatrix[3][2])/zp*gl_Position.w;}}`,
     fragmentShader:/*glsl*/`varying vec2 vU;varying vec4 vC;varying float vL,vB;uniform float uSoft;
      void main(){vec2 q=vec2(max(abs(vU.x)-vL,0.),vU.y);float d=length(q);
       float gauss=uSoft>1.5?max(exp(-d*d*5.5)-.0041,0.)*1.9*pow(1.-min(d,1.),.6):exp(-d*d*3.5)*1.6*smoothstep(1.,.75,d);float disc=smoothstep(1.,.9,d)*(.8+.35*d*d);
