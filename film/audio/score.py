@@ -78,11 +78,17 @@ while t<war+4*BEAT-1e-6:
 # risers into the big cuts
 for c,l,g in((dna,1.2,.10),(ai,1.0,.12),(city,.8,.12),(race,1.1,.20),(jet,1.2,.26),(war,1.6,.30)):
     n=int(l*SR); t=np.arange(n)/SR/l; x=noise(n); x=flt(x,300)*t**2.6; f=200*2**(t*3.6); y=np.sin(2*np.pi*np.cumsum(f)/SR)*t**2.5*.5; put(space,wide(x*.5+y,.007),c-l,g)
-# --- fire: roar, crackle, one strike of flint
-f=flt(noise(),40,420)*(.55+.45*flt(noise(),None,3.)*14)*(1-ramp(dna-.4,dna+.9))*ramp(0,.8); sfx+=wide(f*.22,.017)
+# --- fire: two strikes of flint in the dark (picture: 0.42 s and 0.92 s), then the tinder catches - no fire is heard before it is seen
+f=flt(noise(),40,420)*(.55+.45*flt(noise(),None,3.)*14)*(1-ramp(dna-.4,dna+.9))*ramp(.96,1.9); sfx+=wide(f*.22,.017)
 for _ in range(150):
-    t0=rng.uniform(.25,dna+.4); d=rng.uniform(.004,.035); n=int(d*SR); x=noise(n)*np.exp(-np.arange(n)/n*6); put(sfx,flt(x,900,9000,1),t0,rng.uniform(.02,.22)**1.2,rng.uniform(-.9,.9))
-n=int(.5*SR);x=flt(noise(n),2500,11000)*np.exp(-np.arange(n)/SR*28); put(sfx,x,.12,.35,.1); put(space,x,.12,.35,0)
+    t0=1.02+(rng.uniform(.25,dna+.4)-.25)*(dna-.62)/(dna+.15); d=rng.uniform(.004,.035); n=int(d*SR); x=noise(n)*np.exp(-np.arange(n)/n*6); put(sfx,flt(x,900,9000,1),t0,rng.uniform(.02,.22)**1.2,rng.uniform(-.9,.9))
+n=int(.5*SR);scr=flt(noise(n),2500,11000); r2=np.random.default_rng(5)
+for t0,g,det in((.417,.80,1.),(.917,1.,.93)):
+    t=np.arange(n)/SR; x=scr*np.exp(-t*28)*.9+scr[::-1]*np.exp(-((t-.028)/.016)**2)*.45  # the scrape
+    for fr,dc,a in((2140,70,.34),(3390,95,.26),(5230,130,.18),(1180,60,.24),(310,42,.55)): x=x+np.sin(2*np.pi*fr*det*t)*np.exp(-t*dc)*a*.5  # stone on stone
+    put(sfx,x,t0,.42*g,.05); put(space,x,t0,.40*g,0)
+    for _ in range(34):  # hot iron falling through the air
+        k=int(r2.uniform(.002,.010)*SR); put(sfx,flt(r2.standard_normal(k)*np.exp(-np.arange(k)/k*6),3500,12000,1),t0+.02+r2.random()**1.7*.42,r2.uniform(.02,.09)*g,r2.uniform(-.5,.5))
 # --- biology: fluid, slow breath
 x=flt(noise(),90,700)*np.clip(env(dna-.3,.6,BEAT*3.3,.5),0,1)*(1+.6*np.sin(2*np.pi*.9*T)); sfx+=wide(x*.16,.021)
 for i in range(44):
