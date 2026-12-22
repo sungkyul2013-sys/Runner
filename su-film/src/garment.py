@@ -36,7 +36,7 @@ def pattern(P, c, R1):
     for side, dep in (('f', c['front']), ('b', c['back'])):
         a = np.abs(xs); yt = np.where(a >= nk, -c['slope'] * (a - nk) / (W - nk), -dep * np.sqrt(np.clip(1 - (a / nk) ** 1.9, 0, 1))); v = np.linspace(0, 1, nv); ya = -c['slope'] - c['arm']; X = np.repeat(xs[:, None], nv, 1); Y = np.empty((nu, nv)); lo = nv - 1 - na
         Y[:, :lo + 1] = np.linspace(-c['length'], ya, lo + 1)[None]; t = np.linspace(0, 1, na + 1)[None]; Y[:, lo:] = ya + (yt[:, None] - ya) * t; flat = np.stack([X, Y, np.zeros_like(X)], -1); th = X / W * math.pi / 2; up = np.clip((Y - ya) / -ya, 0, 1); A, B = .205 * W / .27, (.150 - .075 * up ** 1.5) * W / .27; s = 1 if side == 'f' else -1
-        st = np.stack([np.where(up > 0, A * np.sin(th) * (1 - up) + X * .80 * up, A * np.sin(th)), top + Y * .98 + .012, cz + s * (B * np.cos(th) + .012)], -1); q = gridq(nu, nv); st = torso(st); ids[side] = pc.add(st.reshape(-1, 3), flat.reshape(-1, 3), q if side == 'f' else q[:, ::-1], 0 if side == 'f' else 3) + np.arange(nu * nv).reshape(nu, nv)
+        st = np.stack([np.where(up > 0, A * np.sin(th) * (1 - up) + X * .80 * up, A * np.sin(th)), top + Y * .98 + .012 + c.get('lift', 0.), cz + s * (B * np.cos(th) + .012)], -1); q = gridq(nu, nv); st = torso(st); ids[side] = pc.add(st.reshape(-1, 3), flat.reshape(-1, 3), q if side == 'f' else q[:, ::-1], 0 if side == 'f' else 3) + np.arange(nu * nv).reshape(nu, nv)
     f, b = ids['f'], ids['b']; seams = []
     for i in (0, nu - 1): seams += list(zip(f[i, :lo + 1], b[i, :lo + 1]))
     for i in list(range(0, ns + 1)) + list(range(nu - 1 - ns, nu)): seams.append((f[i, -1], b[i, -1]))
