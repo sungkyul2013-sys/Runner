@@ -88,7 +88,7 @@ void main(){
         else if (h1 < .78) { vec2 j = abs(fract(w/2.9+h2)-.5)*2.9; float jt = 1.-smoothstep(.012,.02+px,1.45-max(j.x,j.y)); lotC = mix(vec3(.19,.187,.178),vec3(.27,.262,.245),h2)*(.7+.45*dirt)*mix(1.,.5,jt); lotC = mix(lotC, vec3(.1,.095,.085), smoothstep(.62,.8,dirt)*.5); lotR = .85; }
         else if (h1 < .92) { vec2 b = w/vec2(.2,.1); b.x += floor(b.y)*.5; vec2 bf = min(fract(b),1.-fract(b))*vec2(.2,.1); float jt = smoothstep(.002,.006+px*.6,min(bf.x,bf.y)); vec3 c = h2<.4?vec3(.24,.17,.13):h2<.7?vec3(.2,.2,.195):vec3(.27,.24,.19); lotC = c*(.75+.4*hash12(floor(b)))*mix(1.,mix(.5,1.,jt),k2)*(.75+.35*dirt); lotR = .82; }
         else { lotC = vec3(.2,.188,.165)*(.6+.55*vnoise(w*9.))*(.8+.3*dirt); }
-        lotC *= mix(.62,1.,smoothstep(.02,.1+px,e)); } vec3 base = (vec3(.058,.085,.026)*grass+vec3(.045,.05,.022)*forest+vec3(.16,.12,.08)*soil+vec3(.2,.18,.155)*rock+lotC*paved)/max(grass+forest+soil+rock+paved,.001);
+        lotC *= mix(.62,1.,smoothstep(.02,.1+px,e)); } vec3 base = (vec3(.064,.08,.034)*grass+vec3(.045,.05,.022)*forest+vec3(.16,.12,.08)*soil+vec3(.2,.18,.155)*rock+lotC*paved)/max(grass+forest+soil+rock+paved,.001);
       base *= mix(clamp(lum/max(dot(base,vec3(.3,.6,.1)),.01),.6,1.5), 1., saturate(paved*1.2)); base *= .8+.4*vnoise(w*.045); alb = mix(alb, base, mix(.72,.94,saturate(paved))*smoothstep(520.,90.,dist)*(1.-beach)); s.alb = mix(alb, alb*dc.rgb*2., k); // detail is stored around mid grey
       if (beach>.01) s.alb = mix(s.alb, vec3(.34,.285,.205)*dc.rgb*2., beach*k*.8);
       s.rough = mix(.95, clamp(dr,.35,1.), k); if (lotR > 0.) s.rough = mix(s.rough, lotR, paved*k); s.n = normalize(n + vec3(dn.x,0.,dn.y)*k*(.35+.65*k2)*.9);

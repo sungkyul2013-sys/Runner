@@ -37,7 +37,7 @@ export class CarRide implements Ride {
   sea = -1e9;
   sync(a: number, dt: number) {
     const b = this.b, p = this.p0, v = this.v, q = v.q; q.set(p[3], p[4], p[5], p[6]); Q.set(b.qx, b.qy, b.qz, b.qw); q.slerp(Q, a); O.set(-this.com[0], -this.com[1], -this.com[2]).applyQuaternion(q); v.x = p[0] + (b.px - p[0]) * a + O.x; v.y = p[1] + (b.py - p[1]) * a + O.y; v.z = p[2] + (b.pz - p[2]) * a + O.z; this.speed = b.fwd; const k = this.car;
-    for (let i = 0; i < 4; i++) { const w = k.w[i], s = w.s; v.setWheel(i, s.x, s.y + w.c + this.com[1], s.z + this.com[2], w.steer, s.camber * (i % 2 ? 1 : 1) + w.lean * 0, w.ang); } v.setSteer(k.delta * 14 * (this.spec.cls === '포뮬러' ? .55 : 1)); this.blink += dt;
+    for (let i = 0; i < 4; i++) { const w = k.w[i], s = w.s; v.setWheel(i, s.x, s.y + w.c + this.com[1], s.z + this.com[2], w.steer, s.camber * (i % 2 ? 1 : 1) + w.lean * 0, w.ang); } { let g = 0; for (const w of k.w) g += Math.hypot(w.px - b.px - w.cx, w.py - b.py - w.cy, w.pz - b.pz - w.cz) / w.s.R - 1; v.gnd = clamp(g / 4 - .04, 0, 1); } v.setSteer(k.delta * 14 * (this.spec.cls === '포뮬러' ? .55 : 1)); this.blink += dt;
     const L = v.lamp, on = this.lights; L[LAMP.head] = on; L[LAMP.tail] = on ? 1 : 0; L[LAMP.drl] = this.idle ? 0 : 1; const br = !this.idle && (k.gear < 0 ? this.raw.thr > .05 : this.raw.brk > .05); L[LAMP.brake] = br ? 3 : 0; L[LAMP.rev] = !this.idle && k.gear < 0 ? 2 : 0;
   }
   /** where the driver steps out */

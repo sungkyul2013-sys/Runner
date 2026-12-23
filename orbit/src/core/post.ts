@@ -35,7 +35,7 @@ void main(){
   float ex=texelFetch(uExp,ivec2(0),0).r; vec3 bl=textureLod(uBloom,uv,0.).rgb; col=mix(col,bl,uBloomK);
   // sun ghosts
   if (uSunS.z>0.) { vec2 s=uSunS.xy-.5; float as=uRes.x/uRes.y; vec3 f=vec3(0.); for(int i=0;i<5;i++){ float k=float(i)*.42-.9; vec2 q=(c+s*k*1.1)*vec2(as,1.); float R=.018+.026*float((i*3)%5); float g=smoothstep(R,R*.86,length(q))*.6+exp(-dot(q,q)/(R*R*2.))*.5; f+=g*(i%2==0?vec3(.9,.55,.3):vec3(.35,.7,.9))*.0016*(1.+float(i)*.2); } vec2 q=(uv-uSunS.xy)*vec2(as,1.); f+=vec3(1.,.82,.6)*.0011/(.02+abs(q.y)*8.+dot(q,q)*3.); col+=f*uSunS.z; }
-  col*=ex; col=agx(max(col,0.)); float l=dot(col,vec3(.2126,.7152,.0722)); col=pow(max(col*uGain+uLift*(1.-col),0.),vec3(uCon)); l=dot(col,vec3(.2126,.7152,.0722)); col=max(l+(col-l)*uSat,0.); col=agxE(col); col=pow(max(col,0.),vec3(2.2));
+  col*=ex; col=agx(max(col,0.)); float l=dot(col,vec3(.2126,.7152,.0722)); col=pow(max(col*uGain+uLift*(1.-col),0.),vec3(uCon)); l=dot(col,vec3(.2126,.7152,.0722)); { float hi=max(col.r,max(col.g,col.b)), ch=(hi-min(col.r,min(col.g,col.b)))/max(hi,1e-3); col=max(l+(col-l)*mix(1.,uSat,smoothstep(.06,.34,ch)),0.); } col=agxE(col); col=pow(max(col,0.),vec3(2.2));
   col*=mix(1.,smoothstep(.95,.12,r2*1.25),uVig); if (uDmg>0.) col=mix(col,vec3(.42,.02,.01)*(.25+l),smoothstep(.08,.5,r2)*uDmg);
   col=mix(col,uFadeC,uFade); col=mix(col*12.92,1.055*pow(max(col,0.),vec3(1./2.4))-.055,step(.0031308,col)); col+=(h12(gl_FragCoord.xy+fract(uTime*7.13)*317.)-.5)*(uGrain*(1.-l*.6)+1./255.);
   if (uLetter.x>0.) { col*=step(uLetter.x,uv.y)*step(uLetter.x,1.-uv.y); } o=vec4(col,1.);
