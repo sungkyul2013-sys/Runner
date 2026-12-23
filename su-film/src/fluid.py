@@ -20,7 +20,7 @@ class Film:
     def dist(s, x, y, out=-50.):
         """Signed distance to the edge in metres, positive under the liquid."""
         u, v = (np.asarray(x) - s.x[0]) / s.step, (np.asarray(y) - s.y[0]) / s.step; return S.remap(s.d, u, v, cv2.INTER_LINEAR, cv2.BORDER_REPLICATE) - np.hypot(np.maximum(np.maximum(-u, u - len(s.x) + 1), 0), np.maximum(np.maximum(-v, v - len(s.y) + 1), 0)) * s.step
-    def mesh(s, sheet, mat, name='film', fine=2, ripple=.0, dent=None):
+    def mesh(s, sheet, mat, name='film', fine=1, ripple=.0, dent=None):
         """The skin of the liquid, cut exactly at its edge and lying on the paper there."""
         X, Y = s.X, s.Y; h = s.h; base = cv2.GaussianBlur(sheet.hill(X, Y).astype(np.float32), (0, 0), .12 / s.step)
         if dent is not None: base = base + dent(X, Y)
@@ -51,8 +51,8 @@ def cloud(name, npz, at, turn=0., tilt=(0., 0.), scale=S.K, mat=None, cells=.42,
 def blood_skin(name='blood', glow=1.):
     """Whole blood: a mirror-smooth wet skin over a red that is scarlet where a millimetre of light gets through and nearly black where it is deep."""
     m, t, out = nodes(name); g = G(t); d = g.attr('deep').outputs['Fac']; tc = g.new('NewGeometry'); n = g.new('TexNoise', Scale=1.7, Detail=3., Roughness=.5); g.set(n, 'Vector', tc.outputs['Position']); bp = g.new('Bump', Strength=.10, Distance=.05, Height=n.outputs[0])
-    c = g.mix(g.ramp(d, .02, .50), (.56, .022, .012, 1), (.215, .0052, .0044, 1)); c = g.mix(g.ramp(d, .35, 1.9), c, (.060, .0012, .0015, 1)); p = g.new('BsdfPrincipled', Roughness=.018, IOR=1.38); g.set(p, 'Base Color', c); g.set(p, 'Specular IOR Level', .5); g.set(p, 'Normal', bp.outputs[0]); g.set(p, 'Subsurface Weight', g.m('ADD', .25, g.m('MULTIPLY', g.ramp(d, .9, .05), .6))); g.set(p, 'Subsurface Radius', (.34, .014, .010)); g.set(p, 'Subsurface Scale', 1.)
-    tr = g.new('BsdfTranslucent'); g.set(tr, 'Color', (.70 * glow, .020, .010, 1)); mx = g.new('MixShader'); g.set(mx, 0, g.ramp(d, .55, .04, 0., .42)); g.set(mx, 1, p.outputs[0]); g.set(mx, 2, tr.outputs[0]); t.links.new(mx.outputs[0], out.inputs[0]); return m
+    c = g.mix(g.ramp(d, .02, .50), (.44, .0125, .0095, 1), (.185, .0042, .0040, 1)); c = g.mix(g.ramp(d, .35, 1.9), c, (.050, .0010, .0014, 1)); p = g.new('BsdfPrincipled', Roughness=.018, IOR=1.38); g.set(p, 'Base Color', c); g.set(p, 'Specular IOR Level', .5); g.set(p, 'Normal', bp.outputs[0]); g.set(p, 'Subsurface Weight', g.m('ADD', .25, g.m('MULTIPLY', g.ramp(d, .9, .05), .6))); g.set(p, 'Subsurface Radius', (.34, .014, .010)); g.set(p, 'Subsurface Scale', 1.)
+    tr = g.new('BsdfTranslucent'); g.set(tr, 'Color', (.52 * glow, .0105, .0075, 1)); mx = g.new('MixShader'); g.set(mx, 0, g.ramp(d, .55, .04, 0., .34)); g.set(mx, 1, p.outputs[0]); g.set(mx, 2, tr.outputs[0]); t.links.new(mx.outputs[0], out.inputs[0]); return m
 
 
 class Stain:

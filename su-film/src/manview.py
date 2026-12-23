@@ -1,4 +1,5 @@
 """Puts the simulated man into a Blender scene."""
+from scipy.spatial import cKDTree
 import bpy, os, sys, json, math, numpy as np
 from mathutils import Matrix, Vector
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -86,12 +87,15 @@ class View:
     def set(s, X, G_, o_, swing=(0., 0.)):
         """X: cloak vertices (his frame, y up); G_, o_: joint frames; swing: lantern angles (forward, side) in radians."""
         set_co(s.cl, Z(s.sh(X)[0])); s.set_mantle(X); p = s.p; V = p.verts(G_, o_)
+        nc = s.man.info['nc']; Tc = s.man.T[:s.man.info['first']]; cn = np.zeros((nc, 3)); fn = np.cross(X[Tc[:, 1]] - X[Tc[:, 0]], X[Tc[:, 2]] - X[Tc[:, 0]]); [np.add.at(cn, Tc[:, k], fn) for k in range(3)]; cn = inkman.nrm(cn); kd = cKDTree(X[:nc]); ax = o_[p.j('spine_1')]; sg = np.sign((cn * ((X[:nc] - ax) * [1, 0, 1])).sum(1).mean()); cn = cn * sg
+        def tuck(v, gap=.017, reach=.075):
+            d, i = kd.query(v, k=3, distance_upper_bound=.10); ok = np.isfinite(d[:, 0]); i0 = np.where(ok, i[:, 0], 0); w = v - X[i0]; h = (w * cn[i0]).sum(1); lat = np.linalg.norm(w - h[:, None] * cn[i0], axis=1); q = ok & (h > -gap) & (h < reach) & (lat < .020); return np.where(q[:, None], v - cn[i0] * (h + gap)[:, None], v)
         for o, ids, f, puff in s.parts:
             import headmesh as hm; v = V[ids]
             if puff > .005:
                 for _ in range(26): v = v * .45 + (s.even @ v) * .55
-            N = hm.normals(v, f); set_co(o, Z(v + N * (puff + (0 if puff < .005 else s.loose[ids]))[..., None] if puff >= .005 else v + N * puff))
-        set_co(s.under, Z(s.dr(G_, o_)[0])); c = o_[p.j('head')] + G_[p.j('head')] @ np.array([0, .062, .012]); M = np.eye(4); M[:3, :3] = np.stack([Z(G_[p.j('head')] @ e) for e in (ex, -ez, ey)], 1) @ np.diag([.088, .100, .128]); M[:3, 3] = Z(c); s.head.matrix_local = Matrix(M.tolist())
+            N = hm.normals(v, f); set_co(o, Z(tuck(v + N * (puff + s.loose[ids])[..., None]) if puff >= .005 else tuck(v + N * puff)))
+        set_co(s.under, Z(tuck(s.dr(G_, o_)[0], .020))); c = o_[p.j('head')] + G_[p.j('head')] @ np.array([0, .062, .012]); M = np.eye(4); M[:3, :3] = np.stack([Z(G_[p.j('head')] @ e) for e in (ex, -ez, ey)], 1) @ np.diag([.084, .094, .106]); M[:3, 3] = Z(c); s.head.matrix_local = Matrix(M.tolist())
         for (o, W), sd in zip(s.bt, ('left', 'right')):
             k, f, tb = p.j(sd + '_knee'), p.j(sd + '_foot'), p.j(sd + '_toe_base'); J = p.J; R0 = J[f] - J[k]; base = np.array([J[f][0], 0., J[f][2] + .062]); Y = W * [1, 1, 1] + base; ang = np.arctan2(J[tb][0] - J[f][0], J[tb][2] - J[f][2]); Y = (W @ rot(ey, np.degrees(ang) + 1e-6).T) + base; a = inkman.ss(.075, .20, W[:, 1])[:, None]; b = inkman.ss(.045, .10, W[:, 2] - .0)[:, None]; sh = (Y - J[k]) @ G_[k].T + o_[k]; ft = (Y - J[f]) @ G_[f].T + o_[f]; tt = (Y - J[tb]) @ G_[tb].T + o_[tb]; ft = ft * (1 - b * .8) + tt * b * .8; set_co(o, Z(ft * (1 - a) + sh * a))
         if s.lan:

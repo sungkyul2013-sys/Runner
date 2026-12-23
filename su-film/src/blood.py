@@ -14,7 +14,7 @@ class Sim:
         s.X, s.V = np.ascontiguousarray(X, np.float32).copy(), np.ascontiguousarray(V, np.float32).copy(); s.st = np.zeros(len(X), np.uint8); s.d = d; H = 2.05 * d; s.t = 0.; gam = GAM(d) if gam is None else gam; s.p = Par(d, H, RHO, c, mu, gam, GRAV, 400. / d * .045 if wall else 0., (2.2 * mu / RHO / d ** 2) if fric is None else fric, adh, 0., 0.); s.rough = None; s.c = c
         if wall: r = np.random.default_rng(seed); q = np.stack(np.meshgrid(np.arange(256), np.arange(256)), -1).reshape(-1, 2) / 256.; n = F.fbm(np.c_[np.cos(q * 6.283), np.sin(q * 6.283)][:, [0, 1, 2]].astype(np.float64) * 1.0, 9., 4, 3, .6); s.rough = np.exp(1.1 * n / n.std()).astype(np.float32); s.rstep = .11
     def run(s, ms):
-        v = float(np.abs(s.V).max()); dt = .25 * s.p.H / (s.c + v); k = max(1, int(round(ms / dt))); r = s.rough; L.advance(fp(s.X), fp(s.V), fp(s.st), len(s.X), k, C.c_float(ms / k), C.byref(s.p), fp(r) if r is not None else None, 256, C.c_float(getattr(s, 'rstep', 1.))); s.t += ms; return k
+        v = float(np.percentile(np.abs(s.V[::7]), 99.9)) * 1.3; dt = .25 * s.p.H / (s.c + v); k = max(1, int(round(ms / dt))); r = s.rough; L.advance(fp(s.X), fp(s.V), fp(s.st), len(s.X), k, C.c_float(ms / k), C.byref(s.p), fp(r) if r is not None else None, 256, C.c_float(getattr(s, 'rstep', 1.))); s.t += ms; return k
 
 
 def GAM(d): return GAM0 * (.045 / d) ** 2      # mm/ms^2 per neighbour

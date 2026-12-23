@@ -98,10 +98,12 @@ def _wind(V, X, T, inv, W, rho, h, F):
 
 
 class Cloth:
-    def __init__(s, X, T, UV, rest=None, gsm=520., stretch=1e-7, bend=((1, 3e-2),), thick=.006, pins=None, long_=(), long_c=.05, hold=None):
+    def __init__(s, X, T, UV, rest=None, gsm=520., stretch=1e-7, bend=((1, 3e-2),), thick=.006, pins=None, long_=(), long_c=.05, hold=None, cut=None):
         """rest: positions that define the cut lengths. UV: (u, v, piece). bend: compliance of the facing pairs. long_: stiffness pairs over larger distances."""
         s.X, s.V, s.T, s.UV, s.th = X.astype(np.float64).copy(), np.zeros_like(X, dtype=np.float64), T.astype(np.int64), UV.astype(np.float64), thick; R = X if rest is None else rest; ln = lambda E: np.linalg.norm(R[E[:, 0]] - R[E[:, 1]], axis=1); s.rest = R; A = .5 * np.linalg.norm(np.cross(R[T[:, 1]] - R[T[:, 0]], R[T[:, 2]] - R[T[:, 0]]), axis=1); m = np.bincount(T.ravel(), np.repeat(A / 3, 3), minlength=len(X)) * gsm * .001; s.w = 1. / m; s.pin = np.zeros(0, np.int64) if pins is None else pins; s.w0 = s.w.copy(); s.w[s.pin] = 0.; s.sets = []
-        for E, c in ((edges_of(T), stretch), (hinges(T), bend[0][1])) + (((long_, long_c),) if len(long_) else ()): o, off = coloured(E, len(X)); s.sets.append([E[o].astype(np.int64), ln(E[o]), off, c])
+        for E, c, k in ((edges_of(T), stretch, 'edge'), (hinges(T), bend[0][1], 'hinge')) + (((long_, long_c, 'long'),) if len(long_) else ()):
+            if cut is not None: _, ok = cut(E, k); E = E[ok]
+            o, off = coloured(E, len(X)); s.sets.append([E[o].astype(np.int64), ln(E[o]) if cut is None else cut(E[o], k)[0], off, c])
         s.F = np.zeros_like(s.X); s.edge = float(np.median(s.sets[0][1])); s.lra = None
     def leash(s, anchor, length): s.lra = (anchor.astype(np.int64), length)
     def frame(s, C0, C1, D, pin0=None, pin1=None, dt=1 / 24, sub=36, g=9.81, wind=None, rho=1.2, drag=.6, mu=.45, floor=None, goal=None, selfc=True):

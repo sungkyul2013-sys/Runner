@@ -73,10 +73,10 @@ def open_land(c, **sh):
     if c.get('dent'): s.dent = lambda x, y: sum(-d * np.exp(-((np.hypot(x - a, y - b) / r) ** 2)) + .32 * d * np.exp(-((np.hypot(x - a, y - b) - 1.5 * r) / (.45 * r)) ** 2) for a, b, r, d in c['dent'])
     else: s.dent = None
     e, a = list(c['eye']), list(c['at']); e[2] += H(e[0], e[1]); a[2] += H(a[0], a[1]); eye, at = np.array(e, float), np.array(a, float); lens = c.get('lens', 35.); fv = s.fov(lens); da = fv / s.w * c.get('px', 1.5); hd = math.atan2(at[1] - eye[1], at[0] - eye[0]); half = fv * .64; k = c.get('tile', 'a'); red = c.get('soak', False); m = s.mat = S.paper(q, 'paper', k, soak=red, through=c.get('through', .25), sss=c.get('sss', 0.), **c.get('paper', {})); ex = list(getattr(s, 'extra', []))
-    if red: s.pool(c); ex.append(('red', s.redness))
+    if red: s.pool(c); ex += [('red', s.redness), ('room', s.stain.roomy)]
     s.extra = ex; lid = c.get('lid'); hy = -(98. - q.o[1]) * S.K; cut = (lambda x, y: np.where(y > hy + .02, np.nan, 0.)) if lid is not None else None
     def lay(pts, name, kk=k):
-        lf = [f for f in (s.dent,) if f]; o = S.ground(q, pts, m, name, kk, ex, lift=(lambda x, y: sum(f(x, y) for f in lf)) if lf else None); return o
+        lf = [f for f in (s.dent,) if f]; o = S.ground(q, pts, m, name, kk, ex, lift=(lambda x, y: sum(f(x, y) for f in lf)) if lf else None, vecs=[('redg', s.redgrad)] if red else ()); return o
     if c.get('above'):
         W = c['above']; hh = W / c.get('aspect', 2.388); st = W / s.w * c.get('px', 1.5); X, Y, sp = S.square(at[0], at[1], W * 1.12, hh * 1.25, st); th = rad(c.get('twist', 0.)); X, Y = at[0] + (X - at[0]) * math.cos(th) - (Y - at[1]) * math.sin(th), at[1] + (X - at[0]) * math.sin(th) + (Y - at[1]) * math.cos(th); lay((X, Y, sp), 'near')
     else:
@@ -118,15 +118,17 @@ def lid(s, ang, eye, hd, half, da, m, k, c):
 
 
 def pool(s, c):
-    """Blood on the letter: a standing film, and the paper that has already drunk some of it."""
-    b = c['blood']; L = b['blobs']; f = fluid.blobs(L, b.get('seed', 1), b.get('rough', .10), spikes=b.get('spikes', 0.)); big = [q for q in L]; box = (min(q[0] - 1.5 * q[2] for q in big), max(q[0] + 1.5 * q[2] for q in big), min(q[1] - 1.5 * q[2] for q in big), max(q[1] + 1.5 * q[2] for q in big)); s.film = fluid.Film(box, b.get('step', .03), f, b.get('height', .95)); sp = b.get('spread', .7); s.redness = lambda x, y: s.film.dist(x, y) / S.K + sp
+    """Blood on the letter, exactly where the simulated splash left it."""
+    b = dict(c['blood']); s.stain = fluid.Stain(R0 + '/work/blood/' + b.pop('npz'), b.pop('at'), **b); s.redness = s.stain.red
+    def grad(x, y): e = .10; d = lambda a, b: s.stain.at(s.stain.d, a, b, -40.); g = np.stack([d(x + e, y) - d(x - e, y), d(x, y + e) - d(x, y - e), np.zeros_like(x)], -1); return g / np.maximum(np.linalg.norm(g, axis=-1, keepdims=True), 1e-6)
+    s.redgrad = grad
 
 
 def skin_of(s, c):
-    if c.get('soak'): s.film.mesh(s.sh, S.liquid('bloodfilm'), dent=s.dent)
+    if c.get('soak'): s.stain.mesh(s.sh, fluid.blood_skin('bloodfilm'), dent=s.dent)
+    for i, a in enumerate(c.get('air', [])): a = dict(a); z = a.pop('at'); fluid.cloud(f'air{i}', R0 + '/work/blood/' + a.pop('npz'), (z[0], z[1], s.H(z[0], z[1]) + z[2]), **a)
     if c.get('wet'):      # fresh ink standing in the strokes inside a disc
         x, y, r = c['wet'][:3]; q = s.sh; h = c['wet'][3] if len(c['wet']) > 3 else .05; fl = fluid.Film((x - r, x + r, y - r, y + r), c.get('wet_step', .02), lambda X, Y: np.where(np.hypot(X - x, Y - y) < r, q.ink(X, Y) - .015, -1.), h, lc=.5); fl.mesh(q, S.liquid('inkfilm', 'ink'), 'inkfilm', dent=s.dent); s.inkfilm = fl
-    if c.get('drop'): x, y, z, r = c['drop'][:4]; fluid.drop('drop', (x, y, s.H(x, y) + z), r); [fluid.drop(f'bead{i}', (a, b, s.H(a, b) + z_), r_, 3 + i, .98) for i, (a, b, z_, r_) in enumerate(c.get('beads', []))]
 
 
 Set.dusting, Set.beyond, Set.lid, Set.pool, Set.skin_of = dusting, beyond, lid, pool, skin_of
