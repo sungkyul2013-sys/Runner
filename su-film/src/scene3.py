@@ -2,7 +2,7 @@
 import bpy, os, sys, json, math, time, numpy as np
 from mathutils import Matrix, Vector
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import sheet as S, stage as T, war, fields as F
+import sheet as S, stage as T, war, fields as F, cv2
 from actor import G, nodes, mesh_obj, set_co, set_attr
 from scene2 import Set, hdri, A, R0, ss, rad, SUNAZ
 TEX = A + '/polyhaven/tex'
@@ -125,7 +125,7 @@ def tiled(I, x, y, size, turn=0.):
 class Pit(War):
     """The shell hole that is the full stop of the hill: churned mud, rain water, roots, what two men left lying."""
     def __init__(s, c):
-        super().__init__(c); z0 = min(s.hill.z(np.array([a], np.float32), np.array([b], np.float32))[0] for a in np.linspace(-.5, .5, 9) for b in np.linspace(-.5, .5, 9)); s.z0 = float(z0) + .13; s.gap = c.get('gap', 1.); s.mud = gray('brown_mud_03'); s.fine = gray('muddy_tracks'); s.press = []
+        super().__init__(c); h = s.hill; gx, gy = np.meshgrid(h.box[0] + h.cell * np.arange(h.H.shape[1], dtype=np.float32), h.box[2] + h.cell * np.arange(h.H.shape[0], dtype=np.float32)); k = 1 - ss(8., 15., np.hypot(gx, gy)); h.H = h.H * (1 - k) + cv2.GaussianBlur(h.H, (0, 0), .30 / h.cell) * k; z0 = min(s.hill.z(np.array([a], np.float32), np.array([b], np.float32))[0] for a in np.linspace(-.5, .5, 9) for b in np.linspace(-.5, .5, 9)); s.z0 = float(z0) + .13; s.gap = c.get('gap', 1.); s.mud = gray('brown_mud_03'); s.fine = gray('muddy_tracks'); s.press = []
     def z(s, x, y, detail=1.):
         x, y = np.asarray(x, np.float32), np.asarray(y, np.float32); z = s.hill.z(x, y) - s.z0; r = np.hypot(x, y); near = 1 - ss(9., 26., r)
         if s.gap: lane = ss(2.1, 1.0, np.abs(x + .18 * y + .15 * np.sin(y * 1.3))) * ss(.2, -.7, y) * ss(-9., -5., y); z = z * (1 - lane) + np.minimum(z, .05 + .055 * np.clip(-y - .8, 0, 9)) * lane
@@ -134,8 +134,47 @@ class Pit(War):
         for a, b, rx, ry, t, dep in s.press: c_, s_ = math.cos(t), math.sin(t); u, v = ((x - a) * c_ + (y - b) * s_) / rx, (-(x - a) * s_ + (y - b) * c_) / ry; q = np.sqrt(u * u + v * v); z = z - dep * ss(1.05, .55, q) + dep * .55 * np.exp(-((q - 1.22) / .20) ** 2)
         return z
     def H(s, x, y): return float(s.z(np.array([float(x)]), np.array([float(y)]))[0])
+    def earthwork(s, eye, at, lens, w, aspect=2.388, R=13., px=1.3, seed=3, look=None):
+        """The hole itself: rings of real earth, as fine as the picture needs where the camera sees it, coarse where it only keeps the light out."""
+        import earth as E; eye, at = np.asarray(eye, float), np.asarray(at, float); f = at - eye; f /= np.linalg.norm(f); rt = np.cross(f, [0, 0, 1.]); rt /= np.linalg.norm(rt); up = np.cross(rt, f); tw = 18. / lens; th = tw / aspect; ang = 2 * tw / w; look = look or {}
+        def sees(P, m=.06, pad=.25): q = P - eye; d = q @ f; return (d > .05) & (np.abs(q @ rt) < d * tw * (1 + m) + pad) & (np.abs(q @ up) < d * th * (1 + m) + pad)
+        rs = np.linspace(0, R, 520); an = np.linspace(0, 2 * np.pi, 24, endpoint=False); pz = np.array([s.z(rs * math.cos(a), rs * math.sin(a), 0.) for a in an]); arc = np.concatenate([[0], np.cumsum(np.sqrt(np.diff(rs) ** 2 + (np.diff(pz, axis=1) ** 2).mean(0)))]); old = np.median(pz[:, (rs > 3.6) & (rs < 6.)], axis=1); mat = E.soil('earth', **look.get('mat', {})); parts = []; s.old = float(np.median(old))
+        def ring(a, b, d):
+            sa, sb = np.interp([a, b], rs, arc); r = np.interp(np.linspace(sa, sb, max(3, int((sb - sa) / d) + 1)), arc, rs); t = np.linspace(0, 2 * np.pi, max(48, int(2 * np.pi * b / d)) + 1); r_, t_ = np.meshgrid(r, t, indexing='ij'); x, y = r_ * np.cos(t_), r_ * np.sin(t_); z = s.z(x, y, 0.); return np.stack([x, y, z], -1)
+        def normals(P): a, b = np.gradient(P, axis=0), np.gradient(P, axis=1); n = np.cross(a, b); n = n / np.maximum(np.linalg.norm(n, axis=-1, keepdims=True), 1e-9); return n * np.where(n[..., 2:] < 0, -1, 1)
+        def dress(P, N, least):
+            r = np.hypot(P[:, 0], P[:, 1]); ot = s.old; n1 = E.fbm(P, .55, 4, 91); n2 = E.fbm(P, 2.3, 3, 92); dep = ot - P[:, 2] + .10 * n1; mix = ss(2.75, 4.4, r + .9 * n2 + .35 * n1); floor = ss(1.0, .45, r); calm = 1 - .62 * floor
+            for a, b, rx, ry, t, d_ in s.press: calm = calm * (1 - .45 * np.exp(-((P[:, 0] - a) ** 2 + (P[:, 1] - b) ** 2) / (1.3 * max(rx, ry)) ** 2))
+            Q, A_ = E.skin(P, N, seed, mix=mix, k=calm, least=least, mid=1 - .55 * floor); A_['humus'] = (ss(-.06, .04, dep) * ss(.42, .24, dep) * (r > 1.2) + .55 * ss(.35, .9, n1) * ss(2.2, 2.7, r) * ss(4.4, 3.2, r)).clip(0, 1); A_['damp'] = np.maximum(ss(.62, .02, P[:, 2] + .10 * n1), 0) * ss(1.7, .9, r) + .25 * ss(.3, .9, n2); A_['soot'] = .75 * np.exp(-(r / 1.35) ** 2) * ss(-.5, .6, n1 + .4 * n2) + .5 * ss(.25, .9, n2 + .5 * n1) * ss(1.5, 3., r); return Q, A_
+        cuts = [.02, .55, 1.05, 1.55, 2.05, 2.55, 3.1, 3.9, 5., 6.6, 9., R]; tot = 0
+        for a, b in zip(cuts[:-1], cuts[1:]):
+            t = ring(a, b, .12).reshape(-1, 3); v = sees(t, .1, .35)
+            if not v.any(): continue
+            d = max(.0022, float(np.percentile(np.linalg.norm(t[v] - eye, axis=1), 12)) * ang * px); P = ring(max(a - .5 * d, .02), b + 1.5 * d, d); N = normals(P); v = sees(P.reshape(-1, 3)); m = v.reshape(P.shape[:2]); i = np.arange(m.size).reshape(m.shape); q = np.stack([i[:-1, :-1], i[1:, :-1], i[1:, 1:], i[:-1, 1:]], -1).reshape(-1, 4); q = q[v[q].all(1)]
+            if not len(q): continue
+            use = np.zeros(m.size, bool); use[q.ravel()] = True; new = np.cumsum(use) - 1; q = new[q]; P0 = P.reshape(-1, 3)[use]; N0 = N.reshape(-1, 3)[use]; Q, A_ = dress(P0.astype(float), N0.astype(float), 2.3 * d); o = mesh_obj('earth', Q, q, mat); E.attach(o, A_); nn = np.empty(len(Q) * 3, np.float32); o.data.vertices.foreach_get('normal', nn); nn = nn.reshape(-1, 3); flip = np.sign((nn * N0).sum(1).mean()); parts.append((Q, nn * flip, np.full(len(Q), d * d), N0)); tot += len(Q)
+        P = ring(.02, R, .045); N = normals(P); p_ = P.reshape(-1, 3); v = sees(p_, -.03, -.03); i = np.arange(len(p_)).reshape(P.shape[:2]); q = np.stack([i[:-1, :-1], i[1:, :-1], i[1:, 1:], i[:-1, 1:]], -1).reshape(-1, 4); q = q[~v[q].all(1)]; Q, A_ = dress(p_.astype(float), N.reshape(-1, 3).astype(float), .10); o = mesh_obj('earth_far', Q - np.array([0, 0, .012]), q, mat); E.attach(o, A_)
+        s.P, s.N, s.Aw, s.N0 = (np.concatenate([p[i] for p in parts]) for i in range(4)); s.mat = mat; s.eye_ = eye; from scipy.spatial import cKDTree; s.tree = cKDTree(s.P[:, :2]); s.tree2 = cKDTree(Q[:, :2]); s.Q2 = Q; s.log('earth', tot)
+    def Hs(s, x, y, r=.05):
+        """Height of the finished ground."""
+        i = s.tree.query_ball_point([x, y], r)
+        if len(i) > 5: return float(np.percentile(s.P[i, 2], 70))
+        return float(s.Q2[s.tree2.query([x, y])[1], 2])
+    def litter(s, n=(60000, 15000, 1000, 70, 300, 170), seed=5, clear=(), look=None):
+        """Everything loose: dust to clods as big as a head, stones, torn roots."""
+        import earth as E; r = np.random.default_rng(seed); P, N = s.P, s.N.astype(float); R = np.hypot(P[:, 0], P[:, 1]); d = np.linalg.norm(P - s.eye_, axis=1); ok = (d > .55).astype(float)
+        for a, b, c in clear: ok *= np.hypot(P[:, 0] - a, P[:, 1] - b) > c
+        foot = np.exp(-((R - 1.05) / .42) ** 2); rim = np.exp(-((R - 2.55) / .55) ** 2); out_ = ss(2.9, 3.6, R); base = s.Aw * ok; patch = np.clip(.55 + 1.2 * E.fbm(P, .8, 3, 77), .08, 2.)
+        def pick(m, f): f = np.maximum(f, 0); c = np.cumsum(f); return np.searchsorted(c, r.random(m) * c[-1])
+        L = lambda sz, lv, k, sd: [(E.lump(sd + j, sz, lv, s.mat, name=f'l{lv}'), sz) for j in range(k)]; sz = lambda m, a, sg, lo, hi: np.clip(np.exp(r.normal(math.log(a), sg, m)), lo, hi)
+        j = pick(n[0], base * patch * (.35 + .9 * foot + 1.0 * rim + .30 * out_)); E.strew(L(.007, 3, 6, 40), P[j], N[j], sz(len(j), .0056, .38, .002, .014), 1, name='tiny')
+        j = pick(n[1], base * patch * (.22 + 1.0 * foot + 1.2 * rim + .22 * out_)); E.strew(L(.02, 4, 8, 60), P[j], N[j], sz(len(j), .0150, .42, .006, .045), 2, name='small')
+        j = pick(n[2], base * patch * (.10 + 1.0 * foot + 1.5 * rim + .20 * out_)); E.strew(L(.06, 5, 8, 80), P[j], N[j], sz(len(j), .048, .40, .018, .13), 3, sink=.24, name='mid')
+        j = pick(n[3], base * (.02 + .35 * foot + 1.6 * rim + .10 * out_)); E.strew(L(.17, 6, 7, 100), P[j], N[j], sz(len(j), .150, .33, .08, .34), 4, sink=.24, name='big')
+        j = pick(n[4], base * (.45 + .4 * foot + .8 * rim + .35 * out_)); E.strew(E.stones(), P[j], N[j], sz(len(j), .040, .62, .010, .19), 5, sink=.40, name='stone')
+        dep = s.old - P[:, 2]; f = base * np.exp(-((dep - .17) / .13) ** 2) * (R > 1.5) * (R < 2.75); f.sum() > 0 and (j := pick(n[5], f), E.roots(P[j], N[j], 7)); s.log('litter', *n)
     def ground(s, eye, hd, half, r0, r1, da, alt, near=1.):
-        X, Y, st = S.fan(eye, hd, half, r0, r1, da, alt); Z = s.z(X, Y); a = s.hill.attrs(X, Y); r = np.hypot(X, Y); a = [(k, np.maximum(v, ss(2.2, .9, r) * .75) if k == 'bowl' else np.maximum(v, ss(3.4, 1.6, r) * .55) if k == 'burnt' else v) for k, v in a]; o = S.surface('pit', X, Y, Z, hillside(near), a); q = o.data.attributes.new('at', 'FLOAT_VECTOR', 'POINT'); q.data.foreach_set('vector', np.stack([X, Y, np.zeros_like(X)], -1).astype(np.float32).ravel()); s.log('pit', X.size); return o
+        X, Y, st = S.fan(eye, hd, half, r0, r1, da, alt); Z = s.z(X, Y); a = s.hill.attrs(X, Y); r = np.hypot(X, Y); hide = r < s.cut if getattr(s, 'cut', 0) else None; a = [(k, np.maximum(v, ss(2.2, .9, r) * .75) if k == 'bowl' else np.maximum(v, ss(3.4, 1.6, r) * .55) if k == 'burnt' else v) for k, v in a]; o = S.surface('pit', X, Y, Z, hillside(near), a, hide); q = o.data.attributes.new('at', 'FLOAT_VECTOR', 'POINT'); q.data.foreach_set('vector', np.stack([X, Y, np.zeros_like(X)], -1).astype(np.float32).ravel()); s.log('pit', X.size); return o
     def rubble(s, n, box, seed=4, size=(.013, .85, .15), clear=(), eye=None):
         """Clods and crumbs of the same earth, thickest on the slopes and round the lip."""
         import props; r = np.random.default_rng(seed); s.E = getattr(s, 'E', None) or props.Earth(props.soil('clods', 'brown_mud_03', size=1.1, dark=.70, wet=.15), seed); x, y = r.uniform(box[0], box[1], n * 3), r.uniform(box[2], box[3], n * 3); q = np.hypot(x, y); p = (.18 + .82 * np.exp(-((q - 2.3) / .9) ** 2) + .35 * (q > 3)) * np.where(q < .9, .35, 1.); k = r.random(n * 3) < p
@@ -182,8 +221,9 @@ def pit(c):
     for k in ('south', 'north'):
         for sg in ('left', 'right'):
             kn, ft = d[k + '_o'][p.j(sg + '_knee')], d[k + '_o'][p.j(sg + '_foot')]; x, y = W2(kn); fx, fy = W2(ft); t = math.atan2(fy - y, fx - x); base.append((kn[1] - .062, x, y)); s.press.append([x, y, .15, .13, t, .035]); s.press.append([(x * .35 + fx * .65), (y * .35 + fy * .65), .26, .075, t, .018])
-    P0 = s.press; s.press = []; dz = float(np.mean([s.H(x, y) - h for h, x, y in base])) - .030; s.press = P0; M = Matrix.Translation((0, 0, dz)) @ M; s.log('men stand at', round(dz, 3)); s.men2 = soldiers.pair_of(R0 + '/work/pair/' + c.get('pair', 'two0.npz'), M)
-    hd = math.atan2(at[1] - eye[1], at[0] - eye[0]); da = s.fov(lens) / s.w * c.get('px', 1.5); s.ground(eye, hd, s.fov(lens) * .62, .32, 9000., da, max(eye[2], .8), near=c.get('bump', .35)); lv = s.pool(c.get('water', .012), 1.75) if c.get('water') is not None else None; s.rubble(c.get('crumbs', 9000), (-5.5, 5.5, -4.5, 6.5), clear=[(*W2((0, 0, 0)), .62)], eye=eye)
+    if not c.get('old'): s.cut = 12.85; s.earthwork(eye, at, lens, s.w, c.get('aspect', 2.388), px=c.get('px', 1.3), look=c.get('look')); s.H = s.Hs; s.litter(tuple(c.get('litter', (60000, 15000, 1000, 70, 300, 170))), clear=[(*W2((0, 0, 0)), .50)])
+    P0 = s.press; s.press = [] if c.get('old') else s.press; dz = float(np.mean([s.H(x, y) - h for h, x, y in base])) - c.get('settle', .030 if c.get('old') else .012); s.press = P0; M = Matrix.Translation((0, 0, dz)) @ M; s.log('men stand at', round(dz, 3)); s.men2 = soldiers.pair_of(R0 + '/work/pair/' + c.get('pair', 'two0.npz'), M)
+    hd = math.atan2(at[1] - eye[1], at[0] - eye[0]); da = s.fov(lens) / s.w * c.get('px', 1.5); s.ground(eye, hd, s.fov(lens) * .62, .32, 9000., da, max(eye[2], .8), near=c.get('bump', .35)); lv = s.pool(c.get('water', .012), 1.75) if c.get('water') is not None else None; c.get('old') and s.rubble(c.get('crumbs', 9000), (-5.5, 5.5, -4.5, 6.5), clear=[(*W2((0, 0, 0)), .62)], eye=eye)
     for k in c.get('props', []):
         x, y, z, yaw, tx, ty, sc_ = k[1:8]; prop(k[0], Matrix.Translation((x, y, s.H(x, y) + z)) @ Matrix.Rotation(rad(yaw), 4, 'Z') @ Matrix.Rotation(rad(tx), 4, 'X') @ Matrix.Rotation(rad(ty), 4, 'Y') @ Matrix.Scale(sc_, 4), k[8] if len(k) > 8 else None, dark=k[9] if len(k) > 9 else .55)
     if c.get('helmet'): x, y, z, yaw, tx, ty = c['helmet']; soldiers.lost_helmet(Matrix.Translation((x, y, s.H(x, y) + z)) @ Matrix.Rotation(rad(yaw), 4, 'Z') @ Matrix.Rotation(rad(tx), 4, 'X') @ Matrix.Rotation(rad(ty), 4, 'Y'))

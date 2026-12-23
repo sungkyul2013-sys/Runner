@@ -56,7 +56,7 @@ def blood_film(name='bloodfilm'):
 def blood_skin(name='blood', glow=1.):
     """Whole blood: a mirror-smooth wet skin over a red that is scarlet where a millimetre of light gets through and nearly black where it is deep."""
     m, t, out = nodes(name); g = G(t); d = g.attr('deep').outputs['Fac']; tc = g.new('NewGeometry'); n = g.new('TexNoise', Scale=1.7, Detail=3., Roughness=.5); g.set(n, 'Vector', tc.outputs['Position']); bp = g.new('Bump', Strength=.10, Distance=.05, Height=n.outputs[0])
-    c = g.mix(g.ramp(d, .02, .40), (.340, .0085, .0062, 1), (.150, .0030, .0028, 1)); c = g.mix(g.ramp(d, .25, 1.9), c, (.046, .0009, .0011, 1)); p = g.new('BsdfPrincipled', Roughness=.018, IOR=1.38); g.set(p, 'Base Color', c); g.set(p, 'Specular IOR Level', .5); g.set(p, 'Normal', bp.outputs[0]); g.set(p, 'Subsurface Weight', g.m('ADD', .06, g.m('MULTIPLY', g.ramp(d, .7, .05), .34))); g.set(p, 'Subsurface Radius', (.34, .014, .010)); g.set(p, 'Subsurface Scale', 1.)
+    c = g.mix(g.ramp(d, .02, .40), (.340, .0085, .0062, 1), (.150, .0030, .0028, 1)); c = g.mix(g.ramp(d, .25, 1.9), c, (.046, .0009, .0011, 1)); p = g.new('BsdfPrincipled', Roughness=.018, IOR=1.38); g.set(p, 'Base Color', c); g.set(p, 'Specular IOR Level', .44); g.set(p, 'Specular Tint', (1., .52, .46, 1)); g.set(p, 'Normal', bp.outputs[0]); g.set(p, 'Subsurface Weight', g.m('ADD', .06, g.m('MULTIPLY', g.ramp(d, .7, .05), .34))); g.set(p, 'Subsurface Radius', (.34, .014, .010)); g.set(p, 'Subsurface Scale', 1.)
     tr = g.new('BsdfTranslucent'); g.set(tr, 'Color', (.30 * glow, .0050, .0036, 1)); mx = g.new('MixShader'); g.set(mx, 0, g.ramp(d, .45, .04, 0., .26)); g.set(mx, 1, p.outputs[0]); g.set(mx, 2, tr.outputs[0]); t.links.new(mx.outputs[0], out.inputs[0]); return m
 
 

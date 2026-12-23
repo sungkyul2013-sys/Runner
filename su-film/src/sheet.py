@@ -148,14 +148,14 @@ def finish_paper(g, t, out, q, col, wet=None, sss=0., through=.30, bump=1., roug
 def paper(s, name='paper', k='a', soak=False, **kw):
     """soak: the sheet also drinks blood; attribute `red` is the signed distance to the wet edge in mm, positive inside."""
     f = {q: kw.pop(q) for q in ('sss', 'through', 'bump', 'rough', 'spec') if q in kw}; m, t, out = nodes(name); g = G(t); q = paper_nodes(g, s, k, **kw); col, wet = q['col'], None
-    if soak: rd = g.attr('red').outputs['Fac']; room = g.attr('room').outputs['Fac']; reach = g.m('MULTIPLY', room, g.m('ADD', g.m('MULTIPLY', g.m('MULTIPLY', g.m('POWER', q['own'], 3.), 1.05), g.m('ADD', .06, g.m('MULTIPLY', along(g, q['dr'], 'redg'), .94))), g.m('ADD', g.m('MULTIPLY', q['own'], .10), g.m('MULTIPLY', g.m('SUBTRACT', q['h'], .5), -.22)))); front = g.m('ADD', rd, reach); wet = g.ramp(front, .0, .16); deep = g.ramp(front, .1, 2.0); serum = g.ramp(front, -.85, .05); col = g.mix(g.m('MULTIPLY', serum, .30), col, (.74, .47, .33, 1), 'MULTIPLY'); red = g.mix(deep, (.128, .0066, .0056, 1), (.040, .0014, .0015, 1)); red = g.mix(g.m('MULTIPLY', g.m('SUBTRACT', 1., q['mass']), .55), red, (.024, .0009, .0011, 1)); col = g.mix(g.m('MULTIPLY', wet, .97), col, g.mix(q['ink'], red, (.006, .0008, .0010, 1)))
+    if soak: rd = g.attr('red').outputs['Fac']; room = g.attr('room').outputs['Fac']; reach = g.m('MULTIPLY', room, g.m('ADD', g.m('MULTIPLY', g.m('MULTIPLY', g.m('POWER', q['own'], 3.), 1.05), g.m('ADD', .06, g.m('MULTIPLY', along(g, q['dr'], 'redg'), .94))), g.m('ADD', g.m('MULTIPLY', q['own'], .10), g.m('MULTIPLY', g.m('SUBTRACT', q['h'], .5), -.22)))); front = g.m('ADD', rd, reach); wet = g.ramp(front, .0, .16); deep = g.ramp(front, .1, 2.0); serum = g.ramp(front, -.85, .05); col = g.mix(g.m('MULTIPLY', serum, .30), col, (.74, .47, .33, 1), 'MULTIPLY'); red = g.mix(deep, (.172, .0058, .0044, 1), (.060, .0014, .0011, 1)); red = g.mix(g.m('MULTIPLY', g.m('SUBTRACT', 1., q['mass']), .55), red, (.024, .0009, .0011, 1)); col = g.mix(g.m('MULTIPLY', wet, .97), col, g.mix(q['ink'], red, (.006, .0008, .0010, 1)))
     finish_paper(g, t, out, q, col, wet=wet, k=k, s=s, **f); return m
 
 
 def liquid(name, kind='blood'):
     """The film standing on the paper. Its colour follows its thickness: scarlet where it thins out, nearly black where it is deep."""
     m, t, out = nodes(name); g = G(t); d = g.attr('deep').outputs['Fac']; p = g.new('BsdfPrincipled', Roughness=.035 if kind == 'blood' else .05, IOR=1.36); g.set(p, 'Specular IOR Level', .5)
-    if kind == 'blood': c = g.mix(g.ramp(d, .0, .16), (.215, .0070, .0050, 1), (.105, .0024, .0024, 1)); c = g.mix(g.ramp(d, .10, .70), c, (.030, .0009, .0011, 1)); g.set(p, 'Subsurface Weight', .10); g.set(p, 'Subsurface Radius', (.30, .010, .008)); g.set(p, 'Specular IOR Level', .42)
+    if kind == 'blood': c = g.mix(g.ramp(d, .0, .16), (.245, .0064, .0042, 1), (.135, .0024, .0019, 1)); c = g.mix(g.ramp(d, .10, .70), c, (.048, .0010, .0009, 1)); g.set(p, 'Specular Tint', (1., .50, .44, 1)); g.set(p, 'Subsurface Weight', .10); g.set(p, 'Subsurface Radius', (.30, .010, .008)); g.set(p, 'Specular IOR Level', .42)
     else: c = g.mix(g.ramp(d, 0., .10), (.012, .014, .024, 1), (.0022, .0026, .0050, 1))
     g.set(p, 'Base Color', c); t.links.new(p.outputs[0], out.inputs[0]); return m
 
