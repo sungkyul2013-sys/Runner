@@ -445,6 +445,8 @@ position:fixed;inset:0;z-index:5;color:var(--bone);font:500 calc(14px*var(--k))/
 .task .hx{display:flex;align-items:stretch}
 .hud.port .task{flex-direction:column;gap:calc(7px*var(--k))}
 .hud.port .task .v{gap:calc(18px*var(--k))}
+/* clear of the gear and flap words on the right */
+.hud.land[data-m=plane] .task{margin-right:calc(118px*var(--k))}
 .hud.land:not([data-m=plane]) .task{flex-direction:column;gap:calc(6px*var(--k))}
 .hud.land:not([data-m=plane]) .task .h{padding-block:calc(3.5px*var(--k));font-size:calc(12px*var(--k))}
 .task .end{position:relative;isolation:isolate;width:calc(34px*var(--k));display:grid;place-items:center}
@@ -536,6 +538,8 @@ position:fixed;inset:0;z-index:5;color:var(--bone);font:500 calc(14px*var(--k))/
 .act{position:absolute!important;left:50%;bottom:calc(var(--b) + 262px*var(--k));translate:-50% 0;text-shadow:none;animation:tin .3s var(--ease)}
 .act kbd{font:800 calc(13px*var(--k))/calc(22px*var(--k)) Sai,sans-serif;min-width:calc(22px*var(--k));padding:0 6px;text-align:center;background:var(--ink);color:var(--bone)}
 .hud.land .act{bottom:calc(var(--b) + (var(--gh,84) - 2)*1px*var(--k))}
+/* road, sideways phone: the start button hangs under the messages, clear of the car and the speedometer */
+.hud.land .mid .act{position:relative!important;left:auto;bottom:auto;translate:none;pointer-events:auto}
 .hud.wide .act{bottom:calc(var(--b) + (var(--gh,84)*1.25 + 30)*1px*var(--k))}
 
 .looks{display:grid;grid-template-columns:1fr 1fr;gap:calc(14px*var(--k));padding:calc(4px*var(--k)) calc(8px*var(--k)) calc(6px*var(--k))}
