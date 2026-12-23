@@ -1,0 +1,19 @@
+import type { Game } from '../game/game';
+import type { CarRide, Ride } from '../game/drive';
+import type { PlaneRide } from '../game/fly';
+import { S, keep } from '../game/store';
+import { h, icon } from './dom';
+/** The free button: one action of the player's own choice for each kind of machine. */
+export interface OptAct { id: string; /** in the list */ n: string; /** on the button */ s: string; ic: string; /** works for as long as the finger stays */ hold?: boolean; on?: (r: Ride, G: Game) => boolean; can?: (r: Ride) => boolean }
+const P = (f: (r: PlaneRide) => boolean) => (r: Ride) => f(r as PlaneRide), C = (f: (r: CarRide) => boolean) => (r: Ride) => f(r as CarRide);
+const BOTH: OptAct[] = [{ id: 'back', n: '뒤 보기 (누르는 동안)', s: '뒤 보기', ic: 'back', hold: true }, { id: 'cam', n: '시점 바꾸기', s: '시점', ic: 'cam' }, { id: 'slow', n: '슬로 모션', s: '슬로', ic: 'clock', on: (_r, G) => G.slow < 1 }, { id: 'map', n: '지도 열기', s: '지도', ic: 'map' }, { id: 'garage', n: '탈것 바꾸기', s: '격납고', ic: 'door' }, { id: 'hide', n: '윗부분 숨기기', s: '숨기기', ic: 'eye', on: () => S.bare }, { id: 'photo', n: '화면 비우기 (사진)', s: '사진', ic: 'photo' }, { id: 'reset', n: '다시 시작', s: '다시', ic: 'reset' }];
+export const OPTS: Record<string, OptAct[]> = {
+  plane: [
+    { id: 'gear', n: '랜딩 기어', s: '기어', ic: 'gear', on: P((r) => r.p.gearDn), can: P((r) => !r.s.fixed) }, { id: 'flap', n: '플랩', s: '플랩', ic: 'flap', on: P((r) => r.p.flapI > 0), can: P((r) => r.s.flaps.length > 1) }, { id: 'sbrk', n: '스피드 브레이크', s: '제동판', ic: 'sbrk', on: P((r) => r.p.sb), can: P((r) => !!(r.s.bd || r.s.spoil)) }, { id: 'ab', n: '최대 추력', s: '최대', ic: 'fire', on: P((r) => r.lev > .95) }, { id: 'level', n: '자동 수평', s: '수평', ic: 'level', on: P((r) => r.p.level && r.p.law !== 'real') }, { id: 'ap', n: '자동 조종', s: '자동', ic: 'plane', on: P((r) => r.pilot.mode === 'hold') }, { id: 'land', n: '자동 착륙', s: '착륙', ic: 'target', on: P((r) => r.pilot.mode === 'land') }, { id: 'hook', n: '착함 후크', s: '후크', ic: 'down', on: P((r) => r.p.hookDn), can: P((r) => !!r.s.hook) }, { id: 'lights', n: '등화', s: '등화', ic: 'lamp', on: P((r) => !!r.lights) }, { id: 'fhud', n: '계기 모양 바꾸기', s: '계기', ic: 'data', on: () => S.fhud === 'green' }, ...BOTH],
+  car: [
+    { id: 'hb', n: '핸드 브레이크 (누르는 동안)', s: '핸드', ic: 'park', hold: true, on: C((r) => r.raw.hb > .5) }, { id: 'drift', n: '드리프트 모드', s: '드리프트', ic: 'drift', on: C((r) => r.set.drift) }, { id: 'lights', n: '전조등', s: '전조등', ic: 'lamp', on: C((r) => !!r.lights) }, { id: 'data', n: '계측 화면', s: '계측', ic: 'data', on: () => S.hud === 'eng' }, { id: 'manual', n: '자동·수동 변속', s: '변속', ic: 'set', on: () => S.manual }, { id: 'tc', n: '구동력 제어', s: 'TCS', ic: 'wheel', on: C((r) => !!r.car.as.tc) }, { id: 'esc', n: '자세 제어', s: 'ESC', ic: 'car', on: C((r) => !!r.car.as.esc) }, { id: 'abs', n: 'ABS', s: 'ABS', ic: 'park', on: C((r) => !!r.car.as.abs) }, ...BOTH] };
+export const optOf = (k: string): OptAct | null => (OPTS[k] || []).find((a) => a.id === S.opt[k]) || null;
+/** the list to choose from: covers the picture while the world waits */
+export function chooser(k: string, r: Ride | null, done: (picked: boolean) => void): HTMLElement {
+  const end = (v: boolean) => { e.remove(); done(v); }, cur = S.opt[k] || '', L = (OPTS[k] || []).filter((a) => !a.can || !r || a.can(r)); const e = h('div.optp', { role: 'dialog', 'aria-label': 'OPT 버튼 기능 고르기', onclick: (v: any) => { if (v.target === e) end(false); } }, h('div.ob', null, h('div.gt', null, h('b', null, 'OPT'), h('small', null, k === 'plane' ? '비행 중 이 버튼이 할 일' : '운전 중 이 버튼이 할 일')), h('button.ib', { 'aria-label': '닫기', onclick: () => end(false) }, icon('close')), h('div.og', null, L.map((a) => h('button' + (a.id === cur ? '.on' : ''), { 'data-id': a.id, onclick: () => { S.opt[k] = a.id; keep(); end(true); } }, icon(a.ic), h('span', null, a.n)))), h('p', null, '버튼을 길게 누르면 언제든 다시 고를 수 있어요.'))) as HTMLElement; return e;
+}

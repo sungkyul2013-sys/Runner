@@ -40,6 +40,7 @@ export class PlaneRide implements Ride {
     else if (x.wheel) s.gear.forEach((_g, i) => { const id = s.gear[i].id, q = x.wheel[id], n = `g${id}w`; if (q && has(n)) this.legs.push({ i, id, P: V(q), A: V([1, 0, 0]), d: 0, U: V([0, 1, 0]), H: V(q), b: 0, parts: [{ k: 'w', n, m: v.part(n), O: V(v.origin(n)) }] }); });
     if (x.prop && has('prop')) this.prop = { m: v.part('prop'), P: V(x.prop), O: V(v.origin('prop')), r: x.prop[3], a: 0 };
   }
+  private tk = false;
   get still() { return this.idle && this.p.wow && this.b.speed < .06; }
   put(x: number, y: number, z: number, yaw: number) { this.p.place(x, y, z, yaw); this.lev = 0; this.clean(); }
   /** in flight, trimmed; v true airspeed */
@@ -56,7 +57,7 @@ export class PlaneRide implements Ride {
     const bk = this.brk = Math.max(i.touch.brk, p.wow && i.keys.has('Space') ? 1 : 0); if (A.mode !== 'off') { p.stick.p = p.stick.r = p.stick.y = 0; p.brake = 0; p.park = false; A.step(dt); this.lev = p.thr; }
     else {
       let q = P; const over = Math.max(p.ias / s.vmo, p.mach / s.mmo); if (S.law !== 'real' && s.cls !== 'jet') { this.lim = clamp(this.lim + (1.002 - over) * dt * (over > 1 ? 9 : 2.5), 0, 1); if (over > 1.01) q = Math.max(q, clamp((over - 1.01) * 5, 0, .5)); } else this.lim = 1;
-      p.stick.p = q; p.stick.r = R; p.stick.y = p.wow && p.gs < s.vr * .75 && Math.abs(Y) < .05 && easy ? R * .9 : Y; p.thr = this.lev * this.lim; const roll = easy && p.wow && this.lev < .03 && p.wowT > .7 && p.gs > .4; p.brake = Math.max(bk, roll ? (p.gs > 8 ? .5 : .3) : 0); p.park = p.wow && this.lev < .03 && p.gs < .5; if (S.auto) this.helper(dt);
+      /* beginners: at flying speed the nose comes up by itself and holds a gentle climb until the ground is well below */ if (easy && Math.abs(P) < .05) { if (p.wow && this.lev > .55 && p.gs > 8) this.tk = true; if (this.lev < .4 || p.agl > 70) this.tk = false; if (this.tk && p.ias > s.vr * 1.02) { const up = s.cls === 'prop' ? .12 : s.cls === 'jet' ? .2 : .18; q = clamp(((p.wow ? Math.min(.14, up) : up) - this.b.pitch) * 4.5 + .12, -.3, .7); } } else this.tk = false; p.stick.p = q; p.stick.r = R; p.stick.y = p.wow && p.gs < s.vr * .75 && Math.abs(Y) < .05 && easy ? R * .9 : Y; p.thr = this.lev * this.lim; const roll = easy && p.wow && this.lev < .03 && p.wowT > .7 && p.gs > .4; p.brake = Math.max(bk, roll ? (p.gs > 8 ? .5 : .3) : 0); p.park = p.wow && this.lev < .03 && p.gs < .5; if (S.auto) this.helper(dt);
     }
     this.wt += dt; if (this.wt > .2) { this.wt = 0; this.near = this.closest(); }
   }
