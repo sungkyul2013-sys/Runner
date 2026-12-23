@@ -151,9 +151,10 @@ export function buildChunk(C: Cell, k: number, h: Float32Array, veg: Uint8Array,
   return { ...buildings(C, k, g, false), ...(full ? roads(C, k, g, u) : EMPTY) } as ChunkOut;
 }
 export const CELLS = new Map<string, Cell>();
-export async function opCell(a: { key: string; ci: number; cj: number; r: string; b: string }): Promise<boolean> {
-  const get = async (u: string) => { if (!u) return ''; const r = await fetch(u); if (!r.ok) throw new Error(u + ' ' + r.status); const t = await r.text(); return t.slice(t.indexOf('"') + 1, t.lastIndexOf('"')); };
-  const [r, b] = await Promise.all([get(a.r), get(a.b)]); CELLS.set(a.key, decodeCell(r, b, a.ci, a.cj)); return true;
+/** one file per cell: ["roads","buildings"], either may be empty */
+export async function opCell(a: { key: string; ci: number; cj: number; u: string }): Promise<boolean> {
+  const r = await fetch(a.u); if (!r.ok) throw new Error(a.u + ' ' + r.status); const t = await r.text(), q = [t.indexOf('"')]; q.push(t.indexOf('"', q[0] + 1)); q.push(t.indexOf('"', q[1] + 1)); q.push(t.indexOf('"', q[2] + 1));
+  CELLS.set(a.key, decodeCell(t.slice(q[0] + 1, q[1]), t.slice(q[2] + 1, q[3]), a.ci, a.cj)); return true;
 }
 export function opChunk(a: { key: string; k: number; h: Float32Array; veg: Uint8Array; full: boolean }): ChunkOut { const C = CELLS.get(a.key); if (!C) throw new Error('cell gone'); return buildChunk(C, a.k, a.h, a.veg, a.full); }
 export function opDrop(key: string) { CELLS.delete(key); return true; }

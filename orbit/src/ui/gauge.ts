@@ -1,6 +1,6 @@
 import { clamp } from '../game/body';
 import { S, type Dials } from '../game/store';
-import { Dial, Phosphor, Slim, type Face } from './dials';
+import { Dial, Phosphor, Plain, type Face } from './dials';
 import { AMB, BONE, INK, Pad, SKY, VER, bone, ink, plate, text } from './ink';
 /** Road instruments in the language of the title. The revs climb a curve that widens towards the red, with the light trailing behind the needle; the gear turns over on its plate; streaks run behind the number as fast as the road does. */
 export interface Dash { v: number; unit: string; rpm: number; idle: number; red: number; max: number; gear: string; thr: number; brk: number; boost: number; abs: number; tcs: number; esc: number; ev: boolean; hb: boolean; man: boolean; /** end of the speed scale */ top: number }
@@ -9,7 +9,7 @@ const mix = (a: number[], b: number[], t: number) => `rgb(${a.map((v, i) => Math
 export class Gauge {
   pad = new Pad(W, H); c = this.pad.c; private rp = 0; private pk = 0; private fl = 0; private on = [0, 0, 0]; private t = 0; private dt = 0; private g0 = ''; private g1 = ''; private gt = 1; private up = 1; private st: number[][] = []; private glow: HTMLCanvasElement; private col: string[] = [];
   /** the instrument the driver chose, or the one asked for */ private face: Face | null = null; private is: Dials = 'race';
-  fit(k: number, most = 2.5): [number, number] { const l = this.fix || S.dash; if (l !== this.is) { this.is = l; this.face = l === 'dial' ? new Dial() : l === 'green' ? new Phosphor() : l === 'slim' ? new Slim() : null; } const w = this.face?.W ?? W, h = this.face?.H ?? H; this.pad.fit(k, w, h, most); return [w, h]; }
+  fit(k: number, most = 2.5): [number, number] { const l = this.fix || S.dash; if (l !== this.is) { this.is = l; this.face = l === 'dial' ? new Dial() : l === 'green' ? new Phosphor() : l === 'plain' ? new Plain() : null; } const w = this.face?.W ?? W, h = this.face?.H ?? H; this.pad.fit(k, w, h, most); return [w, h]; }
   constructor(private fix?: Dials) { const c = (this.glow = document.createElement('canvas')); c.width = c.height = 64; const g = c.getContext('2d')!, q = g.createRadialGradient(32, 32, 0, 32, 32, 32); q.addColorStop(0, 'rgba(255,214,170,.95)'); q.addColorStop(.25, 'rgba(255,150,84,.45)'); q.addColorStop(1, 'rgba(255,75,43,0)'); g.fillStyle = q; g.fillRect(0, 0, 64, 64); for (let i = 0; i < 7; i++) this.st.push([Math.random(), Math.random(), .4 + Math.random() * .6]); for (let i = 0; i <= N; i++) { const u = i / N; this.col.push(u < .45 ? `rgb(${C0})` : u < .75 ? mix(C0, C1, (u - .45) / .3) : mix(C1, C2, Math.min(1, (u - .75) / .13))); } }
   draw(s: Dash, dt: number) {
     this.t += dt; this.dt += dt; if (this.t < .015) return; const d = this.dt; this.t = 0; this.dt = 0; const g = this.pad.begin(); if (this.face) { this.face.draw(g, s, d); return; } const max = Math.ceil(s.max / 1000) * 1000; this.rp += (s.rpm - this.rp) * Math.min(1, d * 28); const q = clamp(this.rp / max, 0, 1), rk = s.red / max, hot = this.rp > s.red * .985, near = this.rp > s.red * .955; this.pk = Math.max(q, this.pk - d * .85); this.fl += d; const flash = near && (this.fl * 14 | 0) % 2 === 0;

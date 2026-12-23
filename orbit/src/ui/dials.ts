@@ -38,11 +38,10 @@ export class Phosphor implements Face {
   }
 }
 /** a number and a line */
-export class Slim implements Face {
-  W = 146; H = 50; private r = 0;
+export class Plain implements Face {
+  W = 150; H = 54; private r = 0;
   draw(g: G2, s: Dash, d: number) {
-    this.r += (s.rpm - this.r) * Math.min(1, d * 28); const u = clamp(this.r / s.max, 0, 1), rk = s.red / s.max; g.textBaseline = 'alphabetic'; g.textAlign = 'left'; g.font = '800 45px Sai, sans-serif'; const t = String(Math.round(s.v)), w = g.measureText(t).width; text(g, t, 2, 38, BONE, .5); g.font = '600 12px Sai, sans-serif'; text(g, s.unit, 7 + w, 38, bone(.82), .4); g.font = '800 22px Sai, sans-serif'; g.textAlign = 'right'; text(g, s.gear, 142, 38, u > rk * .97 ? VER : BONE, .5); const L = [s.abs === 2 && 'ABS', s.tcs === 2 && 'TCS', s.esc === 2 && 'ESC', s.hb && 'P'].filter(Boolean) as string[]; g.font = '800 10.5px Sai, sans-serif'; if (L.length) text(g, L.join(' '), 142, 16, AMB, .5);
-    g.fillStyle = ink(.4); g.fillRect(2, 43.6, 141, 4.2); g.fillStyle = bone(.3); g.fillRect(2.6, 44.4, 139.8, 2.6); g.fillStyle = 'rgba(255,75,43,.7)'; g.fillRect(2.6 + 139.8 * rk, 44.4, 139.8 * (1 - rk), 2.6); g.fillStyle = u > rk * .97 ? VER : BONE; g.fillRect(2.6, 44.4, 139.8 * u, 2.6);
+    this.r += (s.rpm - this.r) * Math.min(1, d * 28); const hot = this.r / s.max > s.red / s.max * .97, t = String(Math.round(s.v)); g.textBaseline = 'alphabetic'; g.textAlign = 'left'; g.shadowColor = 'rgba(5,7,10,.3)'; g.shadowBlur = 6; g.fillStyle = BONE; g.font = '800 40px Sai, sans-serif'; g.fillText(t, 16, 41); const w = g.measureText(t).width; g.font = '600 12px Sai, sans-serif'; g.fillStyle = bone(.75); g.fillText(s.unit, 20 + w, 41); g.textAlign = 'right'; g.font = '800 24px Sai, sans-serif'; g.fillStyle = hot ? VER : BONE; g.fillText(s.gear, 134, 41); const L = [s.abs === 2 && 'ABS', s.tcs === 2 && 'TCS', s.esc === 2 && 'ESC', s.hb && 'P'].filter(Boolean) as string[]; g.font = '800 10.5px Sai, sans-serif'; g.fillStyle = AMB; if (L.length) g.fillText(L.join(' '), 134, 15); g.shadowBlur = 0;
   }
 }
 void INK; void OK;
