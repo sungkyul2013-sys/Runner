@@ -9,12 +9,12 @@ from body import rot
 ez_ = np.array([0, 0, 1.])
 nrm = lambda v: v / np.maximum(np.linalg.norm(v, axis=-1, keepdims=True), 1e-12)
 ss = lambda a, b, x: (lambda t: t * t * (3 - 2 * t))(np.clip((np.asarray(x, float) - a) / (b - a), 0, 1))
-R0, R1, SWEEP, STEP = .150, 1.450, 268., .0170              # cape pattern: inner and outer radius, angle, vertex spacing
+R0, R1, SWEEP, STEP = .160, 1.500, 206., .0132              # cape pattern: inner and outer radius, angle, vertex spacing
 
 
-def ring(th, y=1.418, a=.102, b=.112, cz=-.004):
+def ring(th, y=1.402, a=.124, b=.112, cz=-.006):
     """Neckline: th = 0 in front, positive to his left, +-pi at the nape. It climbs at the back."""
-    th = np.asarray(th, float); return np.stack([a * np.sin(th) * 1.08, y + .052 * (1 - np.cos(th)) / 2, cz + b * np.cos(th)], -1)
+    th = np.asarray(th, float); return np.stack([a * np.sin(th) * 1.08, y + .058 * (1 - np.cos(th)) / 2, cz + b * np.cos(th)], -1)
 
 
 def cloak():
@@ -27,10 +27,10 @@ def cloak():
     th = arc[:, 1] / (w / 2) * np.pi; th = -np.sign(th) * (np.pi - np.abs(th))   # the split of the pattern is worn in front
     th[np.abs(arc[:, 1]) < 1e-9] = np.pi; rho = arc[:, 0] - R0; k = np.array([np.sin(th) * 1.0, np.zeros(len(th)), np.cos(th)]).T; base = ring(th); s_ = f; X = base + k * (rho * s_)[:, None]; X[:, 1] = base[:, 1] - rho * math.sqrt(1 - s_ ** 2); nc = len(X); nk = n0
     # hood: arches from one side of the neckline to the other, swinging from the brow to the nape
-    na = 44; phi = np.linspace(0, 1, na); H, UVh = [], []; top = np.array([[0, 1.752, .245], [0, 1.842, .150], [0, 1.868, .020], [0, 1.838, -.120], [0, 1.735, -.212], [0, 1.600, -.205], [0, 1.472, -.118]]); L = np.r_[0, np.cumsum(np.linalg.norm(np.diff(top, axis=0), axis=1))]; from scipy.interpolate import CubicSpline; cs = CubicSpline(L / L[-1], top); idx = []; m = 57; u = np.linspace(-1, 1, m)
+    na = 44; phi = np.linspace(0, 1, na); H, UVh = [], []; top = np.array([[0, 1.664, .162], [0, 1.742, .112], [0, 1.774, .020], [0, 1.766, -.078], [0, 1.712, -.156], [0, 1.590, -.166], [0, 1.462, -.114]]); L = np.r_[0, np.cumsum(np.linalg.norm(np.diff(top, axis=0), axis=1))]; from scipy.interpolate import CubicSpline; cs = CubicSpline(L / L[-1], top); idx = []; m = 57; u = np.linspace(-1, 1, m)
     tn = th[:nk]; o = np.argsort(tn); half = (nk - 1) // 2
     for i, p in enumerate(phi):
-        apex = cs(p); e = half * (1 - p) if i < na - 1 else 0; front = np.pi * (1 - (1 - .055) * (1 - p) ** 1.0); th_e = np.pi * (.055 + .945 * p); lo, hi = ring(-th_e), ring(th_e); mid = (lo + hi) / 2; wd = .150 * (1 - p ** 3.2) ** .5 * (1 + .12 * np.sin(np.pi * p)) + 1e-4; up = apex - mid; ang = u * np.pi / 2; q = 2.5; cx = np.sign(np.sin(ang)) * np.abs(np.sin(ang)) ** (2 / q); cy = np.abs(np.cos(ang)) ** (2 / q); t = np.abs(u)[:, None]; side = (lo + hi) * 0
+        apex = cs(p); e = half * (1 - p) if i < na - 1 else 0; front = np.pi * (1 - (1 - .055) * (1 - p) ** 1.0); th_e = np.pi * (.055 + .945 * p); lo, hi = ring(-th_e), ring(th_e); mid = (lo + hi) / 2; wd = .112 * (1 - p ** 3.2) ** .5 * (1 + .16 * np.sin(np.pi * p)) + 1e-4; up = apex - mid; ang = u * np.pi / 2; q = 2.5; cx = np.sign(np.sin(ang)) * np.abs(np.sin(ang)) ** (2 / q); cy = np.abs(np.cos(ang)) ** (2 / q); t = np.abs(u)[:, None]; side = (lo + hi) * 0
         A = mid + up * cy[:, None]; A[:, 0] += cx * (wd * (1 - t[:, 0] ** 6) + np.abs(hi[0]) * t[:, 0] ** 6); A[0], A[-1] = lo, hi; H.append(A); ln = np.r_[0, np.cumsum(np.linalg.norm(np.diff(A, axis=0), axis=1))]; UVh.append(np.c_[ln - ln[-1] / 2, np.full(m, p * L[-1])])
     H = np.array(H); UVh = np.array(UVh); g = np.arange(na * m).reshape(na, m); hv = H.reshape(-1, 3); ht = []
     for i in range(na - 1):
@@ -43,7 +43,7 @@ def cloak():
 
 
 CAPS = [  # joint a, joint b, radius a, radius b, offsets (his frame at rest)
-    ('hips', 'spine_1', .135, .128, (0, -.02, -.01), (0, .03, -.01)), ('spine_1', 'spine_3', .128, .130, (0, 0, -.005), (0, .02, .005)), ('hips', 'left_leg', .115, .105, (.04, -.03, -.01), (.01, -.06, -.02)), ('hips', 'right_leg', .115, .105, (-.04, -.03, -.01), (-.01, -.06, -.02)), ('spine_3', 'spine_3', .118, .118, (.065, .05, .01), (-.065, .05, .01)), ('left_arm', 'right_arm', .064, .064, (-.02, -.006, 0), (.02, -.006, 0)), ('neck', 'head', .064, .062, (0, -.02, -.005), (0, .0, -.01)), ('head', 'head', .100, .096, (0, .085, .000), (0, .035, .028)),
+    ('hips', 'spine_1', .135, .128, (0, -.02, -.01), (0, .03, -.01)), ('spine_1', 'spine_3', .128, .130, (0, 0, -.005), (0, .02, .005)), ('hips', 'left_leg', .115, .105, (.04, -.03, -.01), (.01, -.06, -.02)), ('hips', 'right_leg', .115, .105, (-.04, -.03, -.01), (-.01, -.06, -.02)), ('spine_3', 'spine_3', .118, .118, (.070, .05, .005), (-.070, .05, .005)), ('left_arm', 'right_arm', .068, .068, (.004, .004, 0), (-.004, .004, 0)), ('neck', 'head', .064, .062, (0, -.02, -.005), (0, .0, -.01)), ('head', 'head', .094, .086, (0, .080, -.006), (0, .030, .018)),
     ('left_arm', 'left_elbow', .062, .050, (0, 0, 0), (0, 0, 0)), ('left_elbow', 'left_hand', .050, .040, (0, 0, 0), (0, 0, 0)), ('right_arm', 'right_elbow', .062, .050, (0, 0, 0), (0, 0, 0)), ('right_elbow', 'right_hand', .050, .040, (0, 0, 0), (0, 0, 0)), ('left_hand', 'left_hand_middle_2', .040, .034, (0, 0, 0), (0, 0, 0)), ('right_hand', 'right_hand_middle_2', .040, .034, (0, 0, 0), (0, 0, 0)),
     ('left_leg', 'left_knee', .092, .066, (0, 0, 0), (0, 0, 0)), ('left_knee', 'left_foot', .070, .062, (0, 0, -.01), (0, .02, 0)), ('right_leg', 'right_knee', .092, .066, (0, 0, 0), (0, 0, 0)), ('right_knee', 'right_foot', .070, .062, (0, 0, -.01), (0, .02, 0)), ('left_foot', 'left_toe_base', .058, .046, (0, -.02, -.02), (0, .03, .03)), ('right_foot', 'right_toe_base', .058, .046, (0, -.02, -.02), (0, .03, .03))]
 
@@ -60,21 +60,34 @@ def fist(R, side, amt=1.):
     return R
 
 
+def outfit(r1=.500):
+    """Two garments cut from the same melton: a long cloak gathered at the collar and, worn over it, a hooded shoulder cape.
+    The hood is not modelled into shape: its pattern has room at the neck, and weight and friction decide how it falls."""
+    import scipy.sparse as sp, subdiv, fields as F
+    X, T, UV, i = cloak(); nc = i['nc']; r = i['r']; cp = UV[:, 2] == 0; an = np.arctan2(UV[:, 0], UV[:, 1]); lim = r1 + .050 * np.cos(an * 1.7) + .010 * np.sin(an * 5 + 1); k2 = np.where(cp, r < lim, True)[T].all(1); k1 = (T < nc).all(1); f = T[k2]; ids = np.unique(f); inv = np.full(len(X), -1); inv[ids] = np.arange(len(ids)); f = inv[f]
+    a, b = f.ravel(), np.roll(f, -1, 1).ravel(); W = sp.coo_matrix((np.ones(2 * len(a)), (np.r_[a, b], np.r_[b, a])), (len(ids),) * 2).tocsr(); W.data[:] = 1.; W = sp.diags(1 / np.asarray(W.sum(1)).ravel()) @ W; q = X[ids]; hood = ~cp[ids]; E = np.sort(np.r_[f[:, [0, 1]], f[:, [1, 2]], f[:, [2, 0]]], 1); U, c = np.unique(E, axis=0, return_counts=True); bd = np.zeros(len(ids), bool); bd[U[c == 1].ravel()] = True
+    m = (np.where(hood, 1 - ss(1.56, 1.68, q[:, 1]), 1 - ss(.30, .435, r[ids])) * np.where(bd, .30, 1.))[:, None]; w = q.copy()
+    for _ in range(int(110 * (.0170 / STEP) ** 2)): w = w + m * .92 * (W @ w - w)
+    N = subdiv.normals(w, f); g = q.mean(0); N = np.where((N * np.c_[q[:, 0] - g[0], np.full(len(q), .02), q[:, 2] - g[2]]).sum(1).mean() > 0, 1., -1.) * N; Y = np.where(m > .02, q + N * np.maximum(((w - q) * N).sum(1), 0)[:, None] + (w - q) * .35, q) + N * (.017 + .010 * m)
+    U2 = UV[ids].copy(); U2[:, 2] = np.where(hood, 6, 5); e = [np.nonzero((U2[:, 2] == 5) & (np.abs(an[ids] - z * np.radians(SWEEP) / 2) < 1e-6) & (r[ids] > R0 + .004))[0] for z in (-1, 1)]; e = [v[np.argsort(r[ids][v])] for v in e]; n = min(map(len, e)); st = np.c_[e[0][:n], e[1][:n]] + nc
+    A = np.r_[X[:nc], Y]; Tn = np.r_[T[k1], f + nc]; info = dict(nc=nc, neck=i['neck'], hood=nc + np.nonzero(hood)[0], cowl=nc + np.arange(len(ids)), r=np.r_[r[:nc], r[ids]], cuv=np.r_[i['cuv'][k1], i['cuv'][k2]], stitch=st, first=int(k1.sum())); return A, Tn, np.r_[UV[:nc], U2], info
+
+
 class Man:
     def __init__(s, paths, who='son'):
-        P = json.load(open(paths)) if isinstance(paths, str) else paths; s.p = body.Person(P['body'], P['h2b'], f"{P['actors']}/{who}/base.npz"); s.X0, s.T, s.UV, s.info = cloak(); i = s.info; e = drape.edges_of(s.T); s.rest = s.X0.copy()
+        P = json.load(open(paths)) if isinstance(paths, str) else paths; s.p = body.Person(P['body'], P['h2b'], f"{P['actors']}/{who}/base.npz"); s.X0, s.T, s.UV, s.info = outfit(); i = s.info; e = drape.edges_of(s.T); s.rest = s.X0.copy()
         # stiffness over a hand's breadth makes broad wool folds instead of crumples
-        kd = cKDTree(s.UV * [1, 1, 50]); d, q = kd.query(s.UV * [1, 1, 50], k=60, distance_upper_bound=.058); a = np.repeat(np.arange(len(q)), q.shape[1]).reshape(q.shape); ok = (q < len(q)) & (d > .047) & (q > a); rng = np.random.default_rng(0); L = np.c_[a[ok], q[ok]]; L = L[rng.permutation(len(L))[:int(len(q) * 2.2)]]; s.long = L; r = s.info['r']; a = np.arctan2(s.UV[:, 0], s.UV[:, 1]); cp = s.UV[:, 2] == 0; w = np.radians(SWEEP) / 2; el, er = (np.nonzero(cp & (np.abs(a - q * w) < 1e-6) & (r > R0 + .012) & (r < R0 + .250))[0] for q in (-1, 1)); el, er = el[np.argsort(r[el])], er[np.argsort(r[er])]; n = min(len(el), len(er)); s.clasp = np.c_[el[:n], er[:n]]
+        kd = cKDTree(s.UV * [1, 1, 50]); d, q = kd.query(s.UV * [1, 1, 50], k=120, distance_upper_bound=.058); a = np.repeat(np.arange(len(q)), q.shape[1]).reshape(q.shape); ok = (q < len(q)) & (d > .047) & (q > a); rng = np.random.default_rng(0); L = np.c_[a[ok], q[ok]]; L = L[rng.permutation(len(L))[:int(len(q) * 2.2)]]; s.long = L; r = s.info['r']; a = np.arctan2(s.UV[:, 0], s.UV[:, 1]); cp = s.UV[:, 2] == 0; w = np.radians(SWEEP) / 2; el, er = (np.nonzero(cp & (np.abs(a - q * w) < 1e-6) & (r > R0 + .012) & (r < R0 + .250))[0] for q in (-1, 1)); el, er = el[np.argsort(r[el])], er[np.argsort(r[er])]; n = min(len(el), len(er)); s.clasp = np.c_[el[:n], er[:n]]
     def frame_of(s, G, o, j='spine_3'): k = s.p.j(j); return G[k], o[k] - G[k] @ s.p.J[k]
     def neck_targets(s, G, o):
         """The neckline rides on the chest and a little on the neck; the hood follows the head."""
         A, a = s.frame_of(G, o); B, b = s.frame_of(G, o, 'neck'); n = s.X0[s.info['neck']]; return (n @ A.T + a) * .6 + (n @ B.T + b) * .4
     def start(s, G, o, **kw):
         kw = {**dict(bend=((1, 5.),), long_c=45.), **kw}
-        A, a = s.frame_of(G, o); X = s.X0 @ A.T + a; h = s.info['hood']; B, b = s.frame_of(G, o, 'head'); t = ss(1.47, 1.60, s.X0[h, 1])[:, None]; X[h] = X[h] * (1 - t) + (s.X0[h] @ B.T + b) * t; s.c = drape.Cloth(X, s.T, s.UV, rest=s.rest, pins=s.info['neck'], long_=s.long, **kw); nk = s.info['neck']; r = s.info['r']; d = np.full(len(X), 9.); cp = np.nonzero(s.UV[:, 2] == 0)[0]; ang = np.arctan2(s.UV[cp, 0], s.UV[cp, 1]); an = np.arctan2(s.UV[nk, 0], s.UV[nk, 1]); anchor = np.full(len(X), nk[0]); anchor[cp] = nk[np.abs(ang[:, None] - an[None]).argmin(1)]; d[cp] = (r[cp] - R0) * 1.012 + .004; s.c.leash(anchor, d); off = np.arange(2); s.c.sets.append([s.clasp.astype(np.int64), np.full(len(s.clasp), .010), np.array([0, len(s.clasp)]), 1e-4]); return s
+        A, a = s.frame_of(G, o); X = s.X0 @ A.T + a; h = s.info['hood']; B, b = s.frame_of(G, o, 'head'); t = ss(1.47, 1.60, s.X0[h, 1])[:, None]; X[h] = X[h] * (1 - t) + (s.X0[h] @ B.T + b) * t; s.c = drape.Cloth(X, s.T, s.UV, rest=s.rest, pins=s.info['neck'], long_=s.long, **kw); nk = s.info['neck']; r = s.info['r']; d = np.full(len(X), 9.); cp = np.nonzero(s.UV[:, 2] == 0)[0]; ang = np.arctan2(s.UV[cp, 0], s.UV[cp, 1]); an = np.arctan2(s.UV[nk, 0], s.UV[nk, 1]); anchor = np.full(len(X), nk[0]); anchor[cp] = nk[np.abs(ang[:, None] - an[None]).argmin(1)]; d[cp] = (r[cp] - R0) * 1.012 + .004; s.c.leash(anchor, d); off = np.arange(2); s.c.sets.append([s.clasp.astype(np.int64), np.full(len(s.clasp), .010), np.array([0, len(s.clasp)]), 1e-4]); st = s.info['stitch']; s.c.sets.append([st.astype(np.int64), np.full(len(st), .008), np.array([0, len(st)]), 1e-4]); return s
     def hood_goal(s, G, o, c=1.):
         """Soft pull that keeps the hood deep over the brow."""
-        h = s.info['hood']; B, b = s.frame_of(G, o, 'head'); A, a = s.frame_of(G, o); t = ss(1.47, 1.62, s.X0[h, 1])[:, None]; X = (s.X0[h] @ A.T + a) * (1 - t) + (s.X0[h] @ B.T + b) * t; v = s.UV[h, 1] - 3.; return h, X, c * (7000. + 90000. * ss(.02, .14, v))
+        h = s.info['hood']; B, b = s.frame_of(G, o, 'head'); A, a = s.frame_of(G, o); t = ss(1.47, 1.62, s.X0[h, 1])[:, None]; X = (s.X0[h] @ A.T + a) * (1 - t) + (s.X0[h] @ B.T + b) * t; v = s.UV[h, 1] - 3.; return h, X, c * (9000. + 6e6 * ss(.025, .13, v))
     def join(s, a, b): return np.r_[a[0], b[0]], np.r_[a[1], b[1]], np.r_[np.broadcast_to(a[2], len(a[0])), np.full(len(b[0]), 600.)]
     def curtain(s, G, o, left, right, band=.16, r0=.22):
         """Targets that hold the two front edges apart (degrees from straight ahead) while the cloak settles."""

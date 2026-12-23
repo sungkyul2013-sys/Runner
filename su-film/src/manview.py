@@ -9,19 +9,32 @@ from body import rot, ex, ey, ez
 POLY = os.environ.get('POLY', '/tmp/claude-0/s/673020358756/scratchpad/assets/polyhaven/models/')
 
 
-def wool(name='wool', col=(.0040, .0043, .0054), dust=True):
-    """Felted black wool: matte, faint nap, a cooler sheen at grazing angles, pale dust where it has settled."""
-    m, t, out = nodes(name); g = G(t); uv = g.new('UVMap'); mp = g.new('Mapping'); g.set(mp, 'Vector', uv.outputs[0]); mp.inputs['Scale'].default_value = (420, 420, 420); w = g.new('TexWave', {'wave_type': 'BANDS', 'bands_direction': 'DIAGONAL'}, Scale=.5, Distortion=2.2, Detail=3.); g.set(w, 'Vector', mp.outputs[0]); m2 = g.new('Mapping'); g.set(m2, 'Vector', uv.outputs[0]); m2.inputs['Scale'].default_value = (60, 60, 60); n = g.new('TexNoise', Scale=9., Detail=6., Roughness=.7); g.set(n, 'Vector', m2.outputs[0]); b = g.new('TexNoise', Scale=.10, Detail=4.); g.set(b, 'Vector', m2.outputs[0])
-    h = g.m('ADD', g.m('MULTIPLY', w.outputs['Color'], .35), g.m('MULTIPLY', n.outputs[0], .9)); hd = g.attr('hem').outputs['Fac']; sm = g.m('SUBTRACT', 1., g.ramp(g.m('ABSOLUTE', g.m('SUBTRACT', hd, .0262)), .0004, .0022)); h = g.m('SUBTRACT', h, g.m('MULTIPLY', sm, 1.6)); bp = g.new('Bump', Strength=.45, Distance=.0012, Height=h); c = g.mix(g.ramp(b.outputs[0], .35, .7), (*col, 1), (*[x * 2.2 for x in col], 1)); c = g.mix(g.ramp(n.outputs[0], .45, .8, 0, .5), c, (*[x * 3.4 for x in col], 1))
-    if dust: d = g.attr('dust').outputs['Fac']; k = g.m('MULTIPLY', g.ramp(g.m('ADD', d, g.m('MULTIPLY', g.m('SUBTRACT', n.outputs[0], .5), 1.1)), .32, .62), g.ramp(d, .02, .2)); c = g.mix(k, c, (.42, .40, .36, 1))
-    p = g.new('BsdfPrincipled', Roughness=.92); g.set(p, 'Base Color', c); g.set(p, 'Normal', bp.outputs[0]); g.set(p, 'Specular IOR Level', .22); g.set(p, 'Sheen Weight', .30); g.set(p, 'Sheen Roughness', .42); g.set(p, 'Sheen Tint', (.55, .60, .75, 1)); t.links.new(p.outputs[0], out.inputs[0]); return m
+TEX = os.environ.get('TEX', '/tmp/claude-0/s/673020358756/scratchpad/assets/polyhaven/tex/')
 
 
+def wool(name='wool', dark=(.0130, .0134, .0160), dust=True, scale=.34, uvn='UVMap', bump=1.):
+    """Heavy melton: a photographed coat cloth dyed ink-black, with seams, a nap that catches light and dust in the folds."""
+    m, t, out = nodes(name); g = G(t); uv = g.new('UVMap', {'uv_map': uvn}) if uvn else g.new('TexCoord'); mp = g.new('Mapping'); g.set(mp, 'Vector', uv.outputs[0] if uvn else uv.outputs['Object']); mp.inputs['Scale'].default_value = (1 / scale,) * 3; pj = {} if uvn else {'projection': 'BOX', 'projection_blend': .25}
+    def im(f, data): n = g.img(f'{TEX}caban/{f}.jpg', data, 'Linear', 'REPEAT', mp.outputs[0]); [setattr(n, k, v) for k, v in pj.items()]; return n.outputs[0]
+    d, h, r = im('Diffuse', False), im('Displacement', True), im('Rough', True); bw = g.new('RGBToBW'); g.set(bw, 0, d); hb = g.new('RGBToBW'); g.set(hb, 0, h); k = g.ramp(bw.outputs[0], .02, .42); m2 = g.new('Mapping'); g.set(m2, 'Vector', uv.outputs[0] if uvn else uv.outputs['Object']); n = g.new('TexNoise', Scale=5.5, Detail=5., Roughness=.62); g.set(n, 'Vector', m2.outputs[0]); f = g.new('TexNoise', Scale=420., Detail=3.); g.set(f, 'Vector', m2.outputs[0])
+    c = g.mix(k, (*[x * .30 for x in dark], 1), (*[x * 1.05 for x in dark], 1)); c = g.mix(g.ramp(n.outputs[0], .40, .75, 0, .55), c, (*[x * 1.5 for x in (dark[0] * 1.1, dark[1] * 1.0, dark[2] * .82)], 1)); hd = g.attr('hem').outputs['Fac']; sm = g.m('SUBTRACT', 1., g.ramp(g.m('ABSOLUTE', g.m('SUBTRACT', hd, .0262)), .0004, .0022)); edge = g.ramp(hd, .006, .0); c = g.mix(g.m('MULTIPLY', edge, .45), c, (*[x * 2.6 for x in dark], 1)); hh = g.m('ADD', g.m('ADD', hb.outputs[0], g.m('MULTIPLY', f.outputs[0], .30)), g.m('MULTIPLY', sm, -1.5)); bp = g.new('Bump', Strength=.85 * bump, Distance=.0016, Height=hh)
+    if dust: q = g.attr('dust').outputs['Fac']; e = g.m('MULTIPLY', g.ramp(g.m('ADD', q, g.m('MULTIPLY', g.m('SUBTRACT', n.outputs[0], .5), 1.1)), .32, .62), g.ramp(q, .02, .2)); c = g.mix(e, c, (.42, .36, .27, 1))
+    p = g.new('BsdfPrincipled'); g.set(p, 'Base Color', c); g.set(p, 'Roughness', .88); g.set(p, 'Normal', bp.outputs[0]); g.set(p, 'Specular IOR Level', .20); g.set(p, 'Sheen Weight', .11); g.set(p, 'Sheen Roughness', .38); g.set(p, 'Sheen Tint', (.70, .70, .74, 1)); t.links.new(p.outputs[0], out.inputs[0]); return m
+
+
+R0_ = inkman.R0
 ss_ = lambda q: np.clip(q * 1.2, -.8, 1.2)
 
 
 def plain(name, col, rough=.5, spec=.4, coat=0., sheen=0.):
     m, t, out = nodes(name); g = G(t); tc = g.new('TexCoord'); n = g.new('TexNoise', Scale=60., Detail=6.); g.set(n, 'Vector', tc.outputs['Object']); bp = g.new('Bump', Strength=.35, Distance=.002, Height=n.outputs[0]); p = g.new('BsdfPrincipled', Roughness=rough); g.set(p, 'Base Color', (*col, 1)); g.set(p, 'Specular IOR Level', spec); g.set(p, 'Coat Weight', coat); g.set(p, 'Sheen Weight', sheen); g.set(p, 'Sheen Roughness', .4); g.set(p, 'Normal', bp.outputs[0]); t.links.new(p.outputs[0], out.inputs[0]); return m
+
+
+def leather(name='boot'):
+    """Issue boots after a long road: black leather gone grey at the creases and toes, dust in every pore."""
+    m, t, out = nodes(name); g = G(t); tc = g.new('TexCoord'); ob = tc.outputs['Object']; n = g.new('TexNoise', Scale=26., Detail=8., Roughness=.65); g.set(n, 'Vector', ob); v = g.new('TexVoronoi', Scale=620.); g.set(v, 'Vector', ob); mp = g.new('Mapping'); g.set(mp, 'Vector', ob); mp.inputs['Scale'].default_value = (1, 1, 6.5); cr = g.new('TexNoise', Scale=9., Detail=6., Roughness=.55, Distortion=1.4); g.set(cr, 'Vector', mp.outputs[0]); cz = g.ramp(g.m('ABSOLUTE', g.m('SUBTRACT', cr.outputs[0], .5)), .055, .0); sp = g.new('SeparateXYZ'); g.set(sp, 0, ob); low = g.ramp(sp.outputs[2], .16, .0)
+    geo = g.new('NewGeometry'); wear = g.ramp(g.m('ADD', geo.outputs['Pointiness'], g.m('MULTIPLY', g.m('SUBTRACT', n.outputs[0], .5), .16)), .515, .60); c = g.mix(g.ramp(n.outputs[0], .3, .75), (.0105, .0088, .0078, 1), (.0230, .0185, .0150, 1)); c = g.mix(g.m('MULTIPLY', wear, .7), c, (.085, .066, .050, 1)); du = g.m('MULTIPLY', g.ramp(g.m('ADD', n.outputs[0], g.m('MULTIPLY', low, .55)), .55, .98), .75); c = g.mix(du, c, (.30, .25, .185, 1)); h = g.m('ADD', g.m('ADD', g.m('MULTIPLY', v.outputs[0], .16), g.m('MULTIPLY', cz, -1.)), g.m('MULTIPLY', n.outputs[0], .5)); bp = g.new('Bump', Strength=.8, Distance=.0032, Height=h)
+    p = g.new('BsdfPrincipled'); g.set(p, 'Base Color', c); g.set(p, 'Roughness', g.m('ADD', .50, g.m('MULTIPLY', g.m('MAXIMUM', du, g.m('MULTIPLY', n.outputs[0], .5)), .38))); g.set(p, 'Specular IOR Level', .38); g.set(p, 'Normal', bp.outputs[0]); t.links.new(p.outputs[0], out.inputs[0]); return m
 
 
 def void(): m, t, out = nodes('void'); g = G(t); d = g.new('BsdfDiffuse'); g.set(d, 'Color', (.0004, .0004, .0005, 1)); t.links.new(d.outputs[0], out.inputs[0]); return m
@@ -30,19 +43,32 @@ def void(): m, t, out = nodes('void'); g = G(t); d = g.new('BsdfDiffuse'); g.set
 class View:
     """The man as Blender objects; call set() for every frame."""
     def __init__(s, man, place=Matrix.Identity(4), sub=1, dust=None, fuzz=0, seed=1, lantern='left', power=1.):
-        s.man, s.p = man, man.p; s.M = bpy.data.objects.new('man', None); bpy.context.scene.collection.objects.link(s.M); s.M.matrix_world = place; T = man.T; s.sh = subdiv.Shell(T, man.info['cuv'], len(man.X0), sub); d = s.sh.rim_distance(s.sh.S @ man.rest, .06); d = np.where(np.isfinite(d), d, 1.); s.sh.th = .0040 + .0034 * (1 - inkman.ss(.024, .031, d)) * inkman.ss(0, .005, d); s.cl = mesh_obj('cloak', Z(s.sh(man.X0)[0]), s.sh.F, wool(), s.sh.uv.reshape(-1, 2)); s.cl.parent = s.M; set_attr(s.cl, 'hem', np.r_[d, d])
+        s.man, s.p = man, man.p; s.M = bpy.data.objects.new('man', None); bpy.context.scene.collection.objects.link(s.M); s.M.matrix_world = place @ Matrix.Diagonal((1., 1., 1.075, 1.)); T = man.T; kp = man.info['first']; s.sh = subdiv.Shell(T[:kp], man.info['cuv'][:kp], len(man.X0), sub); d = s.sh.rim_distance(s.sh.S @ man.rest, .06); d = np.where(np.isfinite(d), d, 1.); s.sh.th = .0027 + .0026 * (1 - inkman.ss(.024, .031, d)) * inkman.ss(0, .005, d); s.cl = mesh_obj('cloak', Z(s.sh(man.X0)[0]), s.sh.F, wool(), s.sh.uv.reshape(-1, 2)); s.cl.parent = s.M; set_attr(s.cl, 'hem', np.r_[d, d]); s.mantle(man, sub)
         q = s.p.quads; names = s.p.names; own = s.p.w.argmax(0); isl = np.array([('leg' in names[j] or 'knee' in names[j] or 'hips' in names[j] or 'spine' in names[j] or 'foot' in names[j] or 'toe' in names[j]) for j in own]); isa = np.array([('arm' in names[j] or 'elbow' in names[j] or 'shoulder' in names[j]) for j in own]); ish = np.array(['hand' in names[j] for j in own]); s.parts = []
-        for nm, sel, mat, puff in (('legs', isl, plain('trousers', (.0070, .0070, .0078), .9, .18, sheen=.25), .010), ('arms', isa, plain('sleeve', (.0070, .0070, .0078), .9, .18, sheen=.25), .012), ('gloves', ish, plain('glove', (.012, .011, .0105), .52, .45), .0022)):
-            f = q[sel[q].any(1) & ~s.p.isHead[q].any(1)]; ids = np.unique(f); inv = np.full(len(s.p.V), -1); inv[ids] = np.arange(len(ids)); o = mesh_obj(nm, Z(s.p.V[ids]), inv[f], mat); o.parent = s.M; s.parts.append((o, ids, inv[f], puff))
-        s.dr = dress.Dress(s.p); s.under = mesh_obj('under', Z(s.dr(*s.p.fk({}, np.zeros(3)))[0]) if False else np.zeros((s.dr.F.max() + 1, 3)), s.dr.F, plain('undercloth', (.0070, .0070, .0078), .9, .18, sheen=.25)); s.under.parent = s.M; V0 = s.p.V; q = F.fbm(np.ascontiguousarray(V0 * [1, .55, 1], np.float64), 9., 4, 7, .5); y = V0[:, 1]; s.loose = np.where(y > 1.02, 1., .35) * (.012 * ss_(q) + .010); s.head = mesh_obj('void', np.zeros((0, 3)), np.zeros((0, 4), int), void()) if False else None; bpy.ops.mesh.primitive_uv_sphere_add(segments=32, ring_count=20); s.head = bpy.context.object; s.head.name = 'void'; s.head.data.materials.append(void()); s.head.parent = s.M
+        for nm, sel, mat, puff in (('coat', isl | isa, wool('coatcloth', (.013, .013, .0155), False, .40, None), .0055), ('gloves', ish, plain('glove', (.012, .011, .0105), .52, .45), .0022)):
+            f = q[sel[q].any(1) & ~s.p.isHead[q].any(1)]; ids = np.unique(f); inv = np.full(len(s.p.V), -1); inv[ids] = np.arange(len(ids)); o = mesh_obj(nm, Z(s.p.V[ids]), inv[f], mat); o.parent = s.M; s.parts.append((o, ids, inv[f], puff)); s.even = s.relax(inv[f], len(ids)) if nm == 'coat' else getattr(s, 'even', None)
+        s.dr = dress.Dress(s.p); s.under = mesh_obj('under', Z(s.dr(*s.p.fk({}, np.zeros(3)))[0]) if False else np.zeros((s.dr.F.max() + 1, 3)), s.dr.F, wool('undercloth', (.013, .013, .0155), False, .40, None)); s.under.parent = s.M; V0 = s.p.V; q = F.fbm(np.ascontiguousarray(V0 * [1, .55, 1], np.float64), 9., 4, 7, .5); y = V0[:, 1]; s.loose = np.where(y > 1.02, .12, .35) * (.012 * ss_(q) + .010); s.head = mesh_obj('void', np.zeros((0, 3)), np.zeros((0, 4), int), void()) if False else None; bpy.ops.mesh.primitive_uv_sphere_add(segments=32, ring_count=20); s.head = bpy.context.object; s.head.name = 'void'; s.head.data.materials.append(void()); s.head.parent = s.M
         s.boots(); s.lan = None
         if lantern: s.lantern(lantern, power)
         s.dust = dust; s.fz = None
         if fuzz: s.nap(fuzz, seed)
+    def mantle(s, man, sub):
+        """The hooded cape is its own simulated garment; here it only gets thickness, hems and stitching."""
+        n = man.info['first']; ids = man.info['cowl']; s.mi, s.mf = ids, man.T[n:] - man.info['nc']; s.msh = subdiv.Shell(s.mf, man.info['cuv'][n:], len(ids), sub); d = s.msh.rim_distance(s.msh.S @ man.rest[ids], .06); d = np.where(np.isfinite(d), d, 1.); s.msh.th = .0030 + .0028 * (1 - inkman.ss(.024, .031, d)) * inkman.ss(0, .005, d); s.mo = mesh_obj('mantle', Z(s.msh(man.X0[ids])[0]), s.msh.F, wool('mantlecloth'), s.msh.uv.reshape(-1, 2)); s.mo.parent = s.M; set_attr(s.mo, 'hem', np.r_[d, d])
+    def set_mantle(s, X): set_co(s.mo, Z(s.msh(X[s.mi])[0]))
+    def scarf(s, X):
+        n = X[s.man.info['neck']]; t = np.linspace(0, 1, 97)[:-1]; o = np.argsort(np.arctan2(n[:, 0] - n[:, 0].mean(), n[:, 2] - n[:, 2].mean())); q = n[o]; L = np.r_[0, np.cumsum(np.linalg.norm(np.diff(np.r_[q, q[:1]], axis=0), axis=1))]; C = np.stack([np.interp(t * L[-1], L, np.r_[q, q[:1]][:, k]) for k in range(3)], 1)
+        for _ in range(12): C = (np.roll(C, 1, 0) + 2 * C + np.roll(C, -1, 0)) / 4
+        T = inkman.nrm(np.roll(C, -1, 0) - np.roll(C, 1, 0)); c = C.mean(0); up = np.array([0, 1., 0]); O = inkman.nrm(np.cross(up, T)); O = np.where(((C - c) * O).sum(1).mean() > 0, 1., -1.) * O; U = np.cross(T, O); U = U * np.sign(U[:, 1].mean()); m = 26; a = np.linspace(0, 2 * np.pi, m, endpoint=False); th = t[:, None] * 2 * np.pi; r = 1 + .20 * np.sin(2 * a[None] + 2 * th + .6 * np.sin(th * 3)) + .11 * np.sin(5 * a[None] - th + 1.3 * np.sin(2 * th + 1)) + .06 * np.sin(9 * a[None] + 3 * th); sag = .010 * np.sin(th * 2 + .8) + .008 * np.sin(th * 5); V = C[:, None] + O[:, None] * ((np.cos(a)[None] * .034 * r + .004)[..., None]) + U[:, None] * ((np.sin(a)[None] * .043 * r + .022 + sag)[..., None])
+        if not hasattr(s, 'sc'): i = np.arange(96 * m).reshape(96, m); j = np.roll(i, -1, 1); F = np.stack([i, np.roll(i, -1, 0), np.roll(j, -1, 0), j], -1).reshape(-1, 4); s.sc = mesh_obj('scarf', Z(V.reshape(-1, 3)), F, wool('scarfcloth', (.0145, .0148, .0170), False, .30, None)); s.sc.parent = s.M; s.sc.modifiers.new('s', 'SUBSURF').render_levels = 2
+        else: set_co(s.sc, Z(V.reshape(-1, 3)))
+    def relax(s, f, n):
+        import scipy.sparse as sp
+        a = f.ravel(); b = np.roll(f, -1, 1).ravel(); W = sp.coo_matrix((np.ones(2 * len(a)), (np.r_[a, b], np.r_[b, a])), (n, n)).tocsr(); W.data[:] = 1.; d = np.asarray(W.sum(1)).ravel(); return sp.diags(1 / np.maximum(d, 1)) @ W
     def boots(s):
         s.bt = []; P = POLY + 'rubber_boots/rubber_boots.blend'
         with bpy.data.libraries.load(P) as (a, b): b.objects = [n for n in a.objects if n in ('rubber_boots_l_LOD0', 'rubber_boots_r_LOD0')]
-        mat = plain('boot', (.010, .010, .011), .34, .5, .15)
+        mat = leather()
         for o in b.objects:
             bpy.context.scene.collection.objects.link(o); bpy.context.view_layer.update(); me = o.data; V = np.empty(len(me.vertices) * 3); me.vertices.foreach_get('co', V); V = V.reshape(-1, 3) @ np.array(o.matrix_world)[:3, :3].T + np.array(o.matrix_world)[:3, 3]; V[:, 0] -= (V[:, 0].min() + V[:, 0].max()) / 2; toe = V[V[:, 2] < .06]; flip = 1 if abs(toe[:, 1].max()) > abs(toe[:, 1].min()) else 1; W = np.stack([V[:, 0], V[:, 2], -V[:, 1]], -1); lo = W[:, 1] < .05; fw = W[lo][:, 2]; heel = W[W[:, 1] > .3][:, 2].mean(); W = W * [-1, 1, -1] if abs(fw.max() - heel) < abs(fw.min() - heel) else W; o.matrix_world = Matrix.Identity(4); o.parent = s.M; me.materials.clear(); me.materials.append(mat); s.bt.append([o, W])
         s.bt.sort(key=lambda b: 0)
@@ -59,9 +85,12 @@ class View:
         rng = np.random.default_rng(seed); T = s.man.T; R = s.man.rest; A = np.linalg.norm(np.cross(R[T[:, 1]] - R[T[:, 0]], R[T[:, 2]] - R[T[:, 0]]), axis=1); i = rng.choice(len(T), n, p=A / A.sum()); b = rng.dirichlet((1, 1, 1), n); L = np.clip(.0042 * np.exp(rng.normal(0, .55, n)), .0012, .016); d = rng.normal(0, 1, (n, 3)); s.fz = dict(i=i, b=b, L=L, d=d, side=np.where(rng.random(n) < .85, 1., -1.)); m, t, out = nodes('nap'); g = G(t); h = g.new('BsdfPrincipled', Roughness=.6); g.set(h, 'Base Color', (.012, .012, .015, 1)); t.links.new(h.outputs[0], out.inputs[0]); import paperworld as W; k = 5; s.fz['c'] = W.Curves('nap', np.zeros((n, k, 3)), np.linspace(1, .35, k)[None] * .000085 * np.ones((n, 1)), m); s.fz['c'].o.parent = s.M
     def set(s, X, G_, o_, swing=(0., 0.)):
         """X: cloak vertices (his frame, y up); G_, o_: joint frames; swing: lantern angles (forward, side) in radians."""
-        set_co(s.cl, Z(s.sh(X)[0])); p = s.p; V = p.verts(G_, o_)
+        set_co(s.cl, Z(s.sh(X)[0])); s.set_mantle(X); p = s.p; V = p.verts(G_, o_)
         for o, ids, f, puff in s.parts:
-            import headmesh as hm; v = V[ids]; N = hm.normals(v, f); set_co(o, Z(v + N * (puff + (0 if puff < .005 else s.loose[ids]))[..., None] if puff >= .005 else v + N * puff))
+            import headmesh as hm; v = V[ids]
+            if puff > .005:
+                for _ in range(26): v = v * .45 + (s.even @ v) * .55
+            N = hm.normals(v, f); set_co(o, Z(v + N * (puff + (0 if puff < .005 else s.loose[ids]))[..., None] if puff >= .005 else v + N * puff))
         set_co(s.under, Z(s.dr(G_, o_)[0])); c = o_[p.j('head')] + G_[p.j('head')] @ np.array([0, .062, .012]); M = np.eye(4); M[:3, :3] = np.stack([Z(G_[p.j('head')] @ e) for e in (ex, -ez, ey)], 1) @ np.diag([.088, .100, .128]); M[:3, 3] = Z(c); s.head.matrix_local = Matrix(M.tolist())
         for (o, W), sd in zip(s.bt, ('left', 'right')):
             k, f, tb = p.j(sd + '_knee'), p.j(sd + '_foot'), p.j(sd + '_toe_base'); J = p.J; R0 = J[f] - J[k]; base = np.array([J[f][0], 0., J[f][2] + .062]); Y = W * [1, 1, 1] + base; ang = np.arctan2(J[tb][0] - J[f][0], J[tb][2] - J[f][2]); Y = (W @ rot(ey, np.degrees(ang) + 1e-6).T) + base; a = inkman.ss(.075, .20, W[:, 1])[:, None]; b = inkman.ss(.045, .10, W[:, 2] - .0)[:, None]; sh = (Y - J[k]) @ G_[k].T + o_[k]; ft = (Y - J[f]) @ G_[f].T + o_[f]; tt = (Y - J[tb]) @ G_[tb].T + o_[tb]; ft = ft * (1 - b * .8) + tt * b * .8; set_co(o, Z(ft * (1 - a) + sh * a))

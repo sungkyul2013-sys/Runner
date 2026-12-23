@@ -28,6 +28,8 @@ def take(name, m, mc):
         return out, dict(pre=66, part=(64, 14), wind=gusts(lambda t: np.array([.4, 0, -.35]), .2, 10), **kw)
     if name == 'cover':        # the land stands up in front of him; he has one thing left to protect
         n = 132; P = [acts.cover(p, ss(56, 92, i), ss(6, 30, i) * (1 - ss(48, 64, i)), np.sin(i / 24 * 2 * np.pi / 3.)) for i in range(n)]; return P, dict(pre=74, part=(52, 34), wind=gusts(lambda t: np.array([.25, .05, -1.]) * (1.1 + 1.3 * ss(1., 3., t)), .3, 21), **kw)
+    if name == 'gale':         # he stands and looks at the country that is being read to him; the wind of the voice takes the cloak
+        L, r = acts.kneel(p, 1., .02, -.12); R = acts.lantern_arm(p, L, r, 'left', .30, 1.02, .30, 74); R = acts.hang(p, R, r); return [(R, r)] * 84, dict(pre=60, part=(64, 14), wind=gusts(lambda t: np.array([-3.4, .2, -1.2]) * (.45 + .75 * ss(.3, 1.6, t)), .55, 31, .30), **kw)
     if name == 'dotwalk': return acts.walk(p, C('105_10'), 4.0, 170), dict(pre=54, part=(64, 14), wind=gusts(lambda t: np.array([1.2, 0, -.6]), .3, 5), **kw)
     if name == 'walk': return acts.walk(p, C('105_18'), 3.0, 200), dict(pre=54, part=(64, 14), wind=gusts(lambda t: np.array([.5, 0, -.5]), .2, 6), **kw)
     if name == 'fall': return acts.walk(p, C('90_18'), 0., 84), dict(pre=54, part=(64, 14), wind=gusts(lambda t: np.array([.4, 0, -.4]), .2, 12), **kw)
@@ -47,4 +49,4 @@ if __name__ == '__main__':
     for k in sys.argv[4:]:
         t = time.time(); q = k.split(':'); P, kw = take(q[0], m, mc); 
         if len(q) > 1: a, b = (int(v) for v in q[1].split('-')); P = P[a:b]
-        X, fk = m.run(P, **kw); np.savez(f'{out}/{q[0]}.npz' if len(q) == 1 else f'{out}/{q[0]}_{a}.npz', X=X, G=np.array([g for g, _ in fk], np.float32), o=np.array([o for _, o in fk], np.float32)); print(k, X.shape, round(time.time() - t, 1), 's', flush=True)
+        kw.setdefault('hood', float(os.environ.get('HOOD', .8))); kw.setdefault('sub', 42); X, fk = m.run(P, **kw); np.savez(f'{out}/{q[0]}.npz' if len(q) == 1 else f'{out}/{q[0]}_{a}.npz', X=X, G=np.array([g for g, _ in fk], np.float32), o=np.array([o for _, o in fk], np.float32)); print(k, X.shape, round(time.time() - t, 1), 's', flush=True)
