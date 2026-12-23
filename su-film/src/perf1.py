@@ -49,4 +49,4 @@ if __name__ == '__main__':
     for k in sys.argv[4:]:
         t = time.time(); q = k.split(':'); P, kw = take(q[0], m, mc); 
         if len(q) > 1: a, b = (int(v) for v in q[1].split('-')); P = P[a:b]
-        kw.setdefault('hood', float(os.environ.get('HOOD', .8))); kw.setdefault('sub', 42); X, fk = m.run(P, **kw); np.savez(f'{out}/{q[0]}.npz' if len(q) == 1 else f'{out}/{q[0]}_{a}.npz', X=X, G=np.array([g for g, _ in fk], np.float32), o=np.array([o for _, o in fk], np.float32)); print(k, X.shape, round(time.time() - t, 1), 's', flush=True)
+        kw.setdefault('hood', float(os.environ.get('HOOD', .8))); kw.setdefault('sub', 42); kw.update(part=tuple(float(v) for v in os.environ['PART'].split(','))) if 'PART' in os.environ else None; X, fk = m.run(P, **kw); np.savez(f'{out}/{q[0]}.npz' if len(q) == 1 else f"{out}/{q[0]}_{a}{os.environ.get('TAG', '')}.npz", X=X, G=np.array([g for g, _ in fk], np.float32), o=np.array([o for _, o in fk], np.float32)); print(k, X.shape, round(time.time() - t, 1), 's', flush=True)

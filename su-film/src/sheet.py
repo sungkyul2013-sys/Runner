@@ -39,8 +39,8 @@ class Sheet:
     def relief(s, crumple, fold, cockle, curl):
         rng = np.random.default_rng(s.seed); nx, ny = int(W_ * s.gp), int(H_ * s.gp); f = 4; X, Y = np.meshgrid((np.arange(nx // f) + .5) * f / s.gp, (np.arange(ny // f) + .5) * f / s.gp); X, Y = X.astype(np.float32), Y.astype(np.float32)
         noise = lambda wave, k: cv2.resize(np.random.default_rng(s.seed * 31 + k).normal(0, 1, (int(H_ / wave) + 4, int(W_ / wave) + 4)).astype(np.float32), (X.shape[1], X.shape[0]), interpolation=cv2.INTER_CUBIC)
-        big = facets(rng, corners(rng, 0, W_, 0, H_, 30.), 1.25, X, Y); mid = facets(rng, corners(rng, 0, W_, 0, H_, 12.5), .40, X, Y); sml = facets(rng, corners(rng, 0, W_, 0, H_, 4.6), .085, X, Y); where = ss(-.7, 1.1, noise(26., 1)); h = big + mid * (.35 + .9 * where) + sml * (.15 + 1.1 * ss(-.2, 1.3, noise(17., 2)))
-        up = lambda a: cv2.resize(a, (nx, ny), interpolation=cv2.INTER_LINEAR); h = up(h); soft = cv2.GaussianBlur(h, (0, 0), .75 * s.gp); sharp = cv2.GaussianBlur(h, (0, 0), .11 * s.gp); k = up(ss(-.9, .9, noise(19., 3))); h = (soft + (sharp - soft) * (.30 + .70 * k)) * crumple
+        big = facets(rng, corners(rng, 0, W_, 0, H_, 30.), 1.25, X, Y); mid = facets(rng, corners(rng, 0, W_, 0, H_, 12.5), .74, X, Y); sml = facets(rng, corners(rng, 0, W_, 0, H_, 5.2), .25, X, Y); tny = facets(rng, corners(rng, 0, W_, 0, H_, 2.1), .062, X, Y); where = ss(-.7, 1.1, noise(26., 1)); near = ss(-.4, 1.2, noise(17., 2)); h = big + mid * (.50 + .75 * where) + sml * (.25 + .95 * near) + tny * (.10 + 1.0 * near * where)
+        up = lambda a: cv2.resize(a, (nx, ny), interpolation=cv2.INTER_LINEAR); h = up(h); soft = cv2.GaussianBlur(h, (0, 0), .42 * s.gp); sharp = cv2.GaussianBlur(h, (0, 0), .075 * s.gp); k = up(ss(-1.1, .5, noise(19., 3))); h = (soft + (sharp - soft) * (.35 + .65 * k)) * crumple
         X, Y = np.meshgrid((np.arange(nx) + .5) / s.gp, (np.arange(ny) + .5) / s.gp); X, Y = X.astype(np.float32), Y.astype(np.float32); wob = up(noise(9., 4)) * .10; fx, fy = 74., 98.; dx, dy = np.abs(X - fx + wob), np.abs(Y - fy + wob); r = .16; a, b = np.sqrt(dx * dx + r * r) - r, np.sqrt(dy * dy + r * r) - r
         # folded in half, then in half again: the second crease turns over at the first
         side = 1 - .72 * ss(-26, 26, Y - fy); h = h + fold * (.36 * b * np.exp(-b / 34.) + .27 * side * a * np.exp(-a / 30.)); h = h + cockle * (.55 * up(noise(48., 5)) + .16 * up(noise(21., 6)) + .020 * up(noise(3.2, 7)))
@@ -112,7 +112,7 @@ def along(g, dr, name):
     v = g.new('SeparateXYZ'); g.set(v, 0, g.attr(name).outputs['Vector']); an = g.m('MULTIPLY', dr, math.pi); d = g.m('ADD', g.m('MULTIPLY', g.m('COSINE', an), v.outputs[0]), g.m('MULTIPLY', g.m('SINE', an), g.m('MULTIPLY', v.outputs[1], -1.))); return g.m('POWER', g.m('ABSOLUTE', d), 3.)
 
 
-def paper_nodes(g, s, k='a', white=(.70, .615, .475), rule=(.30, .36, .50), aged=1., second=True):
+def paper_nodes(g, s, k='a', white=(.725, .660, .545), rule=(.30, .36, .50), aged=1., second=True):
     """Colour, height and masks shared by the sheet and by everything cut out of it. Returns a dict of sockets."""
     t = s.tile(k); size = t[1] * K; po = g.attr('at').outputs['Vector']; off = (-s.o[0] * K, s.o[1] * K, 0.); mp = g.new('VectorMath', {'operation': 'SUBTRACT'}); g.set(mp, 0, po); mp.inputs[1].default_value = off
     uv = g.new('VectorMath', {'operation': 'MULTIPLY'}); g.set(uv, 0, mp.outputs[0]); uv.inputs[1].default_value = (1 / size, 1 / size, 0.); d = f'{s.pulp}/{k}'; m = g.img(d + '/pulp_m.png', True, 'Linear', 'REPEAT', uv.outputs[0]); dr = g.img(d + '/pulp_d.png', True, 'Closest', 'REPEAT', uv.outputs[0]).outputs[0]; h = g.img(d + '/pulp_h.png', True, 'Linear', 'REPEAT', uv.outputs[0]); i = g.img(d + '/pulp_i.png', True, 'Linear', 'REPEAT', uv.outputs[0]); sp = g.new('SeparateColor'); g.set(sp, 0, m.outputs[0]); tint, mass, fleck = sp.outputs[0], sp.outputs[1], sp.outputs[2]; own = i.outputs[0]; hh = h.outputs[0]
@@ -127,7 +127,7 @@ def paper_nodes(g, s, k='a', white=(.70, .615, .475), rule=(.30, .36, .50), aged
     base = g.mix(g.m('MULTIPLY', halo, .20), base, c4(w * (.62, .60, .60))); col = g.mix(g.m('MULTIPLY', creep, .90), base, (.018, .021, .036, 1)); drag = g.new('TexNoise', Scale=1., Detail=4., Roughness=.6); q = g.new('VectorMath', {'operation': 'MULTIPLY'}); g.set(q, 0, po); q.inputs[1].default_value = (.9, 2.6, 1.); g.set(drag, 'Vector', q.outputs[0]); body = g.mix(g.ramp(g.m('ADD', drag.outputs[0], g.m('MULTIPLY', g.m('SUBTRACT', hh, .5), .7)), .42, .74), (.0034, .0040, .0078, 1), (.0150, .0175, .0300, 1)); rim = g.m('MULTIPLY', g.ramp(sd, .20, .04), g.ramp(sd, -.02, .05)); body = g.mix(g.m('MULTIPLY', rim, .7), body, (.0026, .0030, .0056, 1)); col = g.mix(core, col, body)
     met = None; wetk = None
     if s.P is not None:
-        pd = g.attr('lead').outputs['Fac']; when = g.attr('leadt').outputs['Fac']; now = g.new('Value'); now.name = 'lead_now'; now.outputs[0].default_value = 1.; done = g.ramp(g.m('SUBTRACT', now.outputs[0], when), -.002, .012); press = g.ramp(pd, -.10, .55); top = g.m('ADD', g.m('MULTIPLY', hh, 1.25), g.m('MULTIPLY', own, .22)); grain = g.ramp(g.m('ADD', top, g.m('MULTIPLY', press, .72)), .86, 1.14); edge = g.ramp(g.m('ADD', pd, g.m('MULTIPLY', g.m('SUBTRACT', hh, .5), .5)), -.12, .10); lead = g.m('MULTIPLY', g.m('MULTIPLY', grain, edge), done); smear = g.m('MULTIPLY', g.m('MULTIPLY', g.ramp(pd, -.9, .3), .20), done); col = g.mix(smear, col, (.16, .155, .15, 1)); col = g.mix(g.m('MULTIPLY', lead, .96), col, g.mix(own, (.020, .020, .023, 1), (.050, .050, .056, 1))); met = lead
+        pd = g.attr('lead').outputs['Fac']; when = g.attr('leadt').outputs['Fac']; now = g.new('Value'); now.name = 'lead_now'; now.outputs[0].default_value = 1.; done = g.ramp(g.m('SUBTRACT', now.outputs[0], when), -.002, .012); press = g.ramp(pd, -.10, .55); top = g.m('ADD', g.m('MULTIPLY', hh, 1.25), g.m('MULTIPLY', own, .22)); grain = g.ramp(g.m('ADD', top, g.m('MULTIPLY', press, .72)), .86, 1.14); edge = g.ramp(g.m('ADD', pd, g.m('MULTIPLY', g.m('SUBTRACT', hh, .5), .5)), -.12, .10); lead = g.m('MULTIPLY', g.m('MULTIPLY', grain, edge), done); smear = g.m('MULTIPLY', g.m('MULTIPLY', g.ramp(pd, -.9, .3), .20), done); col = g.mix(smear, col, (.16, .155, .15, 1)); col = g.mix(g.m('MULTIPLY', lead, .96), col, g.mix(own, (.046, .046, .051, 1), (.120, .120, .130, 1))); met = lead
     return dict(met=met, col=col, ink=core, creep=creep, h=hh, tint=tint, own=own, crease=crease, pos=po, mass=mass, uv=uv.outputs[0], pool=pool, sd=sd, dr=dr)
 
 
@@ -146,14 +146,14 @@ def finish_paper(g, t, out, q, col, wet=None, sss=0., through=.30, bump=1., roug
 def paper(s, name='paper', k='a', soak=False, **kw):
     """soak: the sheet also drinks blood; attribute `red` is the signed distance to the wet edge in mm, positive inside."""
     f = {q: kw.pop(q) for q in ('sss', 'through', 'bump', 'rough', 'spec') if q in kw}; m, t, out = nodes(name); g = G(t); q = paper_nodes(g, s, k, **kw); col, wet = q['col'], None
-    if soak: rd = g.attr('red').outputs['Fac']; room = g.attr('room').outputs['Fac']; reach = g.m('MULTIPLY', room, g.m('ADD', g.m('MULTIPLY', g.m('MULTIPLY', g.m('POWER', q['own'], 3.), 1.05), g.m('ADD', .06, g.m('MULTIPLY', along(g, q['dr'], 'redg'), .94))), g.m('ADD', g.m('MULTIPLY', q['own'], .10), g.m('MULTIPLY', g.m('SUBTRACT', q['h'], .5), -.22)))); front = g.m('ADD', rd, reach); wet = g.ramp(front, .0, .16); deep = g.ramp(front, .1, 2.0); serum = g.ramp(front, -.85, .05); col = g.mix(g.m('MULTIPLY', serum, .42), col, (.62, .33, .20, 1), 'MULTIPLY'); red = g.mix(deep, (.40, .030, .018, 1), (.105, .0040, .0036, 1)); red = g.mix(g.m('MULTIPLY', g.m('SUBTRACT', 1., q['mass']), .55), red, (.060, .0022, .0022, 1)); col = g.mix(g.m('MULTIPLY', wet, .97), col, g.mix(q['ink'], red, (.006, .0008, .0010, 1)))
+    if soak: rd = g.attr('red').outputs['Fac']; room = g.attr('room').outputs['Fac']; reach = g.m('MULTIPLY', room, g.m('ADD', g.m('MULTIPLY', g.m('MULTIPLY', g.m('POWER', q['own'], 3.), 1.05), g.m('ADD', .06, g.m('MULTIPLY', along(g, q['dr'], 'redg'), .94))), g.m('ADD', g.m('MULTIPLY', q['own'], .10), g.m('MULTIPLY', g.m('SUBTRACT', q['h'], .5), -.22)))); front = g.m('ADD', rd, reach); wet = g.ramp(front, .0, .16); deep = g.ramp(front, .1, 2.0); serum = g.ramp(front, -.85, .05); col = g.mix(g.m('MULTIPLY', serum, .30), col, (.74, .47, .33, 1), 'MULTIPLY'); red = g.mix(deep, (.128, .0066, .0056, 1), (.040, .0014, .0015, 1)); red = g.mix(g.m('MULTIPLY', g.m('SUBTRACT', 1., q['mass']), .55), red, (.024, .0009, .0011, 1)); col = g.mix(g.m('MULTIPLY', wet, .97), col, g.mix(q['ink'], red, (.006, .0008, .0010, 1)))
     finish_paper(g, t, out, q, col, wet=wet, k=k, s=s, **f); return m
 
 
 def liquid(name, kind='blood'):
     """The film standing on the paper. Its colour follows its thickness: scarlet where it thins out, nearly black where it is deep."""
     m, t, out = nodes(name); g = G(t); d = g.attr('deep').outputs['Fac']; p = g.new('BsdfPrincipled', Roughness=.035 if kind == 'blood' else .05, IOR=1.36); g.set(p, 'Specular IOR Level', .5)
-    if kind == 'blood': c = g.mix(g.ramp(d, .0, .20), (.40, .017, .010, 1), (.200, .0042, .0036, 1)); c = g.mix(g.ramp(d, .15, 1.0), c, (.062, .0012, .0014, 1)); g.set(p, 'Subsurface Weight', .30); g.set(p, 'Subsurface Radius', (.30, .010, .008)); g.set(p, 'Specular IOR Level', .42)
+    if kind == 'blood': c = g.mix(g.ramp(d, .0, .16), (.215, .0070, .0050, 1), (.105, .0024, .0024, 1)); c = g.mix(g.ramp(d, .10, .70), c, (.030, .0009, .0011, 1)); g.set(p, 'Subsurface Weight', .10); g.set(p, 'Subsurface Radius', (.30, .010, .008)); g.set(p, 'Specular IOR Level', .42)
     else: c = g.mix(g.ramp(d, 0., .10), (.012, .014, .024, 1), (.0022, .0026, .0050, 1))
     g.set(p, 'Base Color', c); t.links.new(p.outputs[0], out.inputs[0]); return m
 
@@ -169,12 +169,12 @@ def loose(s, rng, n, eye, rmax, near=3., arc=None, m=14, length=(.30, .6), rad=(
 
 
 def fibre(name='fibre', white=(.80, .725, .585)):
-    m, t, out = nodes(name); g = G(t); tone, ink = g.attr('tone').outputs['Fac'], g.attr('ink').outputs['Fac']; w = np.array(white); col = g.mix(tone, (*(w * .74), 1), (*np.minimum(w * 1.15, 1), 1)); col = g.mix(ink, col, (.012, .014, .024, 1)); p = g.new('BsdfPrincipled', Roughness=.42); g.set(p, 'Base Color', col); g.set(p, 'Specular IOR Level', .45); tr = g.new('BsdfTranslucent'); g.set(tr, 'Color', col); mx = g.new('MixShader'); g.set(mx, 0, .38); g.set(mx, 1, p.outputs[0]); g.set(mx, 2, tr.outputs[0]); t.links.new(mx.outputs[0], out.inputs[0]); return m
+    m, t, out = nodes(name); g = G(t); tone, ink = g.attr('tone').outputs['Fac'], g.attr('ink').outputs['Fac']; w = np.array(white); col = g.mix(tone, (*(w * .74), 1), (*np.minimum(w * 1.15, 1), 1)); col = g.mix(ink, col, (.012, .014, .024, 1)); col = g.mix(g.attr('redf').outputs['Fac'], col, (.088, .0036, .0034, 1)); p = g.new('BsdfPrincipled', Roughness=.42); g.set(p, 'Base Color', col); g.set(p, 'Specular IOR Level', .45); tr = g.new('BsdfTranslucent'); g.set(tr, 'Color', col); mx = g.new('MixShader'); g.set(mx, 0, .38); g.set(mx, 1, p.outputs[0]); g.set(mx, 2, tr.outputs[0]); t.links.new(mx.outputs[0], out.inputs[0]); return m
 
 
-def strands(name, d, mat):
+def strands(name, d, mat, more=()):
     P, R, tone, ink = d; n, m = P.shape[:2]; c = bpy.data.hair_curves.new(name); c.add_curves([m] * n); c.position_data.foreach_set('vector', np.ascontiguousarray(P, np.float32).ravel())
-    for k, v in (('radius', R), ('tone', np.broadcast_to(tone[:, None], (n, m))), ('ink', ink)): a = c.attributes.get(k) or c.attributes.new(k, 'FLOAT', 'POINT'); a.data.foreach_set('value', np.ascontiguousarray(v, np.float32).ravel())
+    for k, v in (('radius', R), ('tone', np.broadcast_to(tone[:, None], (n, m))), ('ink', ink), *more): a = c.attributes.get(k) or c.attributes.new(k, 'FLOAT', 'POINT'); a.data.foreach_set('value', np.ascontiguousarray(v, np.float32).ravel())
     c.materials.append(mat); o = bpy.data.objects.new(name, c); bpy.context.scene.collection.objects.link(o); return o
 
 

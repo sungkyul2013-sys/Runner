@@ -3,7 +3,7 @@ python scene2.py '{"shot": "...", "out": "/path/%04d.exr", "w": 960, "spp": 48}'
 import bpy, os, sys, json, math, time, numpy as np
 from mathutils import Matrix, Vector, Quaternion
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import sheet as S, stage as T, manview, inkman, fluid
+import sheet as S, stage as T, manview, inkman, fluid, props
 from actor import G, nodes, mesh_obj, set_co, set_attr
 
 R0 = '/tmp/claude-0/s/673020358756/scratchpad'; A = R0 + '/assets'
@@ -21,16 +21,19 @@ class Set:
     def man(s, take, x, y, yaw, frame=0, dz=0., name='m', **kw):
         """Stand him on the sheet facing `yaw` (degrees, 0 = +x)."""
         if not hasattr(s, 'mm'): s.mm = inkman.Man(R0 + '/paths.json')
-        z = np.load(f'{R0}/work/man3/{take}.npz'); r = z['o'][0][0]; h = float(s.sh.hill(np.array([x]), np.array([y]))[0]); M = Matrix.Translation((x, y, h + dz)) @ Matrix.Rotation(rad(yaw + 90), 4, 'Z') @ Matrix.Translation((-r[0], r[2], 0)); v = manview.View(s.mm, M, **kw); v.X, v.G, v.o = z['X'], z['G'], z['o']; s.men[name] = v; s.pose(name, frame); s.ground_feet(v) if take.split('_')[0] != 'fall' else None; return v
+        z = np.load(f'{R0}/work/man3/{take}.npz'); r = z['o'][0][0]; h = float(s.sh.hill(np.array([x]), np.array([y]))[0]); M = Matrix.Translation((x, y, h + dz)) @ Matrix.Rotation(rad(yaw + 90), 4, 'Z') @ Matrix.Translation((-r[0], r[2], 0)); v = manview.View(s.mm, M, **kw); v.X, v.G, v.o = z['X'], z['G'], z['o']; tp = f'{R0}/work/man3/{take}_tunic.npz'; v.wear(np.load(tp)['X']) if os.path.exists(tp) else None; s.men[name] = v; s.pose(name, frame); s.ground_feet(v) if take.split('_')[0] != 'fall' else None; return v
     def ground_feet(s, v, press=.012):
         """Soles exactly on the paper: neither floating nor sunk."""
         bpy.context.view_layer.update(); g = []
         for o, W in v.bt: X = np.empty(len(o.data.vertices) * 3); o.data.vertices.foreach_get('co', X); M = np.array(o.matrix_world); P = X.reshape(-1, 3) @ M[:3, :3].T + M[:3, 3]; q = P[P[:, 2] < P[:, 2].min() + .02]; h = s.sh.hill(q[:, 0], q[:, 1]) + (s.dent(q[:, 0], q[:, 1]) if getattr(s, 'dent', None) else 0); g.append(float((q[:, 2] - h).min()))
         dz = -min(g) - press; v.M.matrix_world = Matrix.Translation((0, 0, dz)) @ v.M.matrix_world; print('feet', [round(x, 3) for x in g], '-> moved', round(dz, 3), flush=True)
-    def pose(s, name, f, swing=(0., 0.)): v = s.men[name]; f = int(np.clip(f, 0, len(v.X) - 1)); v.set(v.X[f], v.G[f], v.o[f], swing)
+    def pose(s, name, f, swing=(0., 0.)): v = s.men[name]; f = int(np.clip(f, 0, len(v.X) - 1)); v.set(v.X[f], v.G[f], v.o[f], swing, f)
     def felt(s, n, eye, rmax, near=2.5, arc=None, k='a', **kw):
         if not hasattr(s, 'fm'): s.fm = S.fibre()
-        return S.strands('fuzz', S.loose(s.sh, s.rng, n, eye, rmax, near, arc, k=k, **kw), s.fm)
+        d = S.loose(s.sh, s.rng, n, eye, rmax, near, arc, k=k, **kw)
+        if getattr(s, 'pool', False): q = (s.sh.ink(d[0][..., 0], d[0][..., 1]) < .12).all(1); m = len(q); d = tuple(v[q] if isinstance(v, np.ndarray) and len(v) == m else v for v in d)      # nothing floats on the mirror
+        if getattr(s, 'bend', None): P = d[0]; d = (np.stack(s.bend(P[..., 0], P[..., 1], P[..., 2]), -1), *d[1:])
+        return S.strands('fuzz', d, s.fm, [('redf', ss(-.05, .10, s.redness(d[0][..., 0], d[0][..., 1])))] if getattr(s, 'redness', None) else ())
     def cam(s, eye, at, lens, fstop=0., focus=None, roll=0.): s.eye, s.at = np.array(eye, float), np.array(at, float); return T.camera(s.sc, eye, at, lens, fstop, focus, roll, clip=6000.)
     def fov(s, lens): return 2 * math.atan(18. / lens)
 
@@ -46,7 +49,7 @@ def test(c):
 
 def figure(c):
     """He alone, for judging the clothes."""
-    s = Set(c); sh = s.sh; sh.H = sh.H * 0; S.ground(sh, S.square(0, 0, 9, 9, .03), S.paper(sh), 'near'); s.man(c.get('man', 'stand'), 0., 0., 90., c.get('frame', 30), lantern=c.get('hand', 'right'), power=c.get('power', .3), fuzz=c.get('nap', 0)); a, r, h = rad(c.get('az', 0)), c.get('r', 4.2), c.get('h', 1.5); hdri(s.sc, c.get('sky', 'kloofendal_overcast'), c.get('sky_e', .9)); T.sun(s.sc, *c.get('sun', [150, 28, 3., [1., .85, .7], 1.])); s.cam([r * math.cos(a), r * math.sin(a), h], [0, 0, c.get('look', .95)], c.get('lens', 50.)); return s, lambda f: None
+    s = Set(c); sh = s.sh; sh.H = sh.H * 0; S.ground(sh, S.square(0, 0, 9, 9, .03), S.paper(sh), 'near'); s.man(c.get('man', 'stand'), 0., 0., 90., c.get('frame', 30), lantern=c.get('hand', 'right'), power=c.get('power', .3), fuzz=c.get('nap', 0)); a, r, h = rad(c.get('az', 0)), c.get('r', 4.2), c.get('h', 1.5); hdri(s.sc, c.get('sky', 'kloofendal_overcast'), c.get('sky_e', .9)); T.sun(s.sc, *c.get('sun', [150, 28, 3., [1., .85, .7], 1.])); s.cam([r * math.cos(a), r * math.sin(a), h], [0, 0, c.get('look', .95)], c.get('lens', 50.)); return s, (lambda f: s.pose('m', f)) if 'frames' in c else (lambda f: None)
 
 
 def inside(c):
@@ -70,6 +73,10 @@ def inside(c):
 def open_land(c, **sh):
     """The open letter under a sky. c: men, eye, at, lens, sky, sun, lid, plus whatever the shot adds."""
     s = Set(c, **sh); q = s.sh; men = c.get('men', []); q.calm = tuple((m['at'][0], m['at'][1], m.get('calm', 2.6), .85) for m in men) + tuple(tuple(k) for k in c.get('calm', [])); H = lambda x, y: float(q.hill(np.array([float(x)]), np.array([float(y)]))[0]); s.H = H
+    if c.get('spill'):       # ink that has run out past the strokes: x, y, radius, raggedness
+        x_, y_, r_, k_ = c['spill']; i0 = q.ink; ph = np.random.default_rng(5).uniform(0, 6.28, 9); am = np.random.default_rng(6).uniform(.4, 1., 9) / np.arange(2, 11) ** .8
+        def spilt(x, y): a = np.arctan2(np.asarray(y) - y_, np.asarray(x) - x_); return np.maximum(i0(x, y), (r_ * (1 + k_ * sum(m_ * np.sin(j * a + p_) for j, m_, p_ in zip(range(2, 11), am, ph))) - np.hypot(np.asarray(x) - x_, np.asarray(y) - y_)) / S.K)
+        q.ink = spilt; s.pool = True
     if c.get('dent'): s.dent = lambda x, y: sum(-d * np.exp(-((np.hypot(x - a, y - b) / r) ** 2)) + .32 * d * np.exp(-((np.hypot(x - a, y - b) - 1.5 * r) / (.45 * r)) ** 2) for a, b, r, d in c['dent'])
     else: s.dent = None
     e, a = list(c['eye']), list(c['at']); e[2] += H(e[0], e[1]); a[2] += H(a[0], a[1]); eye, at = np.array(e, float), np.array(a, float); lens = c.get('lens', 35.); fv = s.fov(lens); da = fv / s.w * c.get('px', 1.5); hd = math.atan2(at[1] - eye[1], at[0] - eye[0]); half = fv * .64; k = c.get('tile', 'a'); red = c.get('soak', False); m = s.mat = S.paper(q, 'paper', k, soak=red, through=c.get('through', .25), sss=c.get('sss', 0.), **c.get('paper', {})); ex = list(getattr(s, 'extra', []))
@@ -78,7 +85,7 @@ def open_land(c, **sh):
     def lay(pts, name, kk=k):
         lf = [f for f in (s.dent,) if f]; o = S.ground(q, pts, m, name, kk, ex, lift=(lambda x, y: sum(f(x, y) for f in lf)) if lf else None, vecs=[('redg', s.redgrad)] if red else ()); return o
     if c.get('above'):
-        W = c['above']; hh = W / c.get('aspect', 2.388); st = W / s.w * c.get('px', 1.5); X, Y, sp = S.square(at[0], at[1], W * 1.12, hh * 1.25, st); th = rad(c.get('twist', 0.)); X, Y = at[0] + (X - at[0]) * math.cos(th) - (Y - at[1]) * math.sin(th), at[1] + (X - at[0]) * math.sin(th) + (Y - at[1]) * math.cos(th); lay((X, Y, sp), 'near')
+        W = c['above']; hh = W / c.get('aspect', 2.388); st = W / s.w * c.get('px', 1.5); X, Y, sp = S.square(at[0], at[1], W * 1.12, hh * c.get('deep', 1.25), st); th = rad(c.get('twist', 0.)); X, Y = at[0] + (X - at[0]) * math.cos(th) - (Y - at[1]) * math.sin(th), at[1] + (X - at[0]) * math.sin(th) + (Y - at[1]) * math.cos(th); lay((X, Y, sp), 'near')
     else:
         r0 = c.get('r0', .5); X, Y, st = S.fan(eye, hd, half, r0, c.get('far', 170.), da, max(eye[2] - H(eye[0], eye[1]), .5))
         if lid is not None: Y = np.minimum(Y, hy)
@@ -90,11 +97,47 @@ def open_land(c, **sh):
     for i, d in enumerate(men): v = s.man(d['take'], d['at'][0], d['at'][1], d.get('yaw', 90.), d.get('frame', 0), dz=d.get('dz', 0.), name=d.get('name', f'm{i}'), lantern=d.get('hand', 'left'), power=d.get('power', 1.), fuzz=d.get('nap', 0), dust=None if not d.get('dust') else s.dusting(d['dust']))
     if c.get('under', True): s.beyond(c)
     s.skin_of(c)
+    aim = (hd, half)
+    for d in c.get('reeds', []):
+        if not hasattr(s, 'fm'): s.fm = S.fibre()
+        d = dict(d); n = d.pop('n'); r0, r1 = d.pop('range', [2.5, 130.]); S.strands('reeds', props.reeds(q, s.rng, n, eye, aim, r0, r1, k=k, **d), s.fm)
+    if c.get('veil'): s.veil(c['veil'], eye, hd)
+    if c.get('pencil'): d = dict(c['pencil']); x, y = d.pop('at'); s.pen = props.pencil((x, y, H(x, y) + d.pop('dz', -.02)), **d)
+    if c.get('earth'): s.earth(c['earth'], eye)
+    if c.get('flare'): s.flare(**c['flare'])
+    if c.get('lead') is not None:
+        for nn in m.node_tree.nodes:
+            if nn.name == 'lead_now': nn.outputs[0].default_value = c['lead']
     if c.get('sky'): hdri(s.sc, c['sky'], c.get('sky_e', 1.), c.get('turn', 0.), sat=c.get('sky_sat', 1.), tint=c.get('sky_tint', (1, 1, 1)))
     else: T.sky(s.sc, **c.get('grad', {}))
     if c.get('sun'): T.sun(s.sc, *c['sun'])
     for l in c.get('lamps', []): T.key(s.sc, *l)
     fo = c.get('focus'); fo = float(np.linalg.norm(np.array([men[fo]['at'][0], men[fo]['at'][1], H(*men[fo]['at']) + 1.]) - eye)) if isinstance(fo, int) else fo; s.cam(eye, at, lens, c.get('fstop', 0.), fo, c.get('roll', 0.)); return s, lambda f: None
+
+
+def veil(s, d, eye, hd):
+    """The paper sky: a wide curved screen of glowing pulp far behind the land."""
+    R, h0, h1, wide = d.get('dist', 240.), d.get('low', -12.), d.get('high', 130.), rad(d.get('wide', 120.)); a = np.linspace(hd + wide / 2, hd - wide / 2, 97); v = np.linspace(0, 1, 33); over = d.get('over', .35); V = np.array([[eye[0] + R * (1 - over * t * t) * math.cos(q), eye[1] + R * (1 - over * t * t) * math.sin(q), h0 + (h1 - h0) * t] for t in v for q in a]); i = np.arange(33 * 97).reshape(33, 97); Q = np.stack([i[:-1, :-1], i[:-1, 1:], i[1:, 1:], i[1:, :-1]], -1).reshape(-1, 4); U, W = np.meshgrid(np.linspace(0, 1, 97), v); m, t, out = nodes('veil'); g = G(t); uv = g.new('CombineXYZ'); g.set(uv, 0, g.attr('uu').outputs['Fac']); g.set(uv, 1, g.attr('vv').outputs['Fac']); n = g.img(d['image'] if d['image'].startswith('/') else R0 + '/work/' + d['image'], True, 'Cubic', 'EXTEND', uv.outputs[0]); e = g.new('Emission', Strength=d.get('e', 1.)); g.set(e, 'Color', n.outputs[0]); t.links.new(e.outputs[0], out.inputs[0]); o = mesh_obj('veil', V, Q, m); set_attr(o, 'uu', U.ravel()); set_attr(o, 'vv', W.ravel()); return o
+
+
+def earth(s, d, eye):
+    """Trench earth coming down on the page: lumps, crumbs, streaking grains and the dust they drag behind them."""
+    E = props.Earth(props.soil('soil', d.get('tex', 'brown_mud_03'), size=d.get('grain', 1.3), dark=d.get('dark', .62), tone=d.get('tone', (1., .92, .84))), d.get('seed', 3)); r = np.random.default_rng(d.get('seed', 3)); H = s.H
+    for i, b in enumerate(d.get('big', [])): x, y, z, size = b[:4]; o = E.put((x, y, H(x, y) + z), size, None if len(b) < 5 else [rad(q) for q in b[4:7]], None if len(b) < 8 else int(b[7]))
+    c0, sp = np.array(d.get('at', [0, 0, 6.]), float), np.array(d.get('spread', [9., 7., 5.]), float); n = d.get('n', 260); P = c0 + r.normal(0, 1, (n, 3)) * sp; P[:, 2] = np.abs(P[:, 2]); size = np.clip(.10 * np.exp(r.normal(0, .75, n)), .03, .55); k = np.linalg.norm(P - eye, axis=1) > 2.2 + 3 * size; [E.put(p + [0, 0, H(p[0], p[1])], q) for p, q in zip(P[k], size[k])]
+    n = d.get('grains', 9000); P = c0 + r.normal(0, 1, (n, 3)) * sp * 1.15; P[:, 2] = np.abs(P[:, 2]); P[:, 2] += [H(x, y) for x, y in P[:, :2]]; v = np.c_[r.normal(0, .7, (n, 2)), -np.sqrt(2 * 9.81 * np.clip(14. - P[:, 2] * .6, 1., 14.))] * d.get('shutter', .010); k = np.linalg.norm(P - eye, axis=1) > 1.6; E.grains(P[k], np.clip(.0055 * np.exp(r.normal(0, .75, n)), .0018, .05)[k], v[k])
+    n = d.get('fallen', 1500); a = r.uniform(0, 6.28, n); q = np.abs(r.normal(0, 1, n)) ** .8 * d.get('fall_r', 9.); x, y = c0[0] + q * np.cos(a), c0[1] + q * np.sin(a); size = np.clip(.035 * np.exp(r.normal(0, .8, n)), .008, .30); z = s.sh.z(x, y) + size * .35; big = size > .10; [E.put((x[i], y[i], z[i]), size[i]) for i in np.nonzero(big)[0]]; E.grains(np.c_[x, y, z][~big], size[~big] * .7, name='fallen')
+    for i, b in enumerate(d.get('dust', [])): s.puff(b, i)
+
+
+def flare(s, at, r=.5, e=3000., col=(1., .93, .80), trail=0.):
+    """A parachute flare: a point of burning magnesium that the camera and every wet thing can see. The light itself comes from a sun lamp."""
+    m, t, out = nodes('flare'); g = G(t); em = g.new('Emission', Strength=e); g.set(em, 'Color', (*col, 1)); t.links.new(em.outputs[0], out.inputs[0]); m.cycles.emission_sampling = 'NONE'; bpy.ops.mesh.primitive_uv_sphere_add(segments=24, ring_count=12, radius=r, location=at); o = bpy.context.object; o.name = 'flare'; o.data.materials.append(m); o.visible_diffuse = False; o.visible_shadow = False; return o
+
+
+def puff(s, b, i=0):
+    """A drifting body of dust: x, y, z, radii, density, colour."""
+    x, y, z, rx, ry, rz, dens = b[:7]; col = b[7] if len(b) > 7 else (.62, .50, .37); m, t, out = nodes(f'dustcloud{i}'); g = G(t); tc = g.new('TexCoord'); l = g.new('VectorMath', {'operation': 'LENGTH'}); g.set(l, 0, tc.outputs['Object']); f = g.ramp(l.outputs['Value'], 1., .12); mp = g.new('VectorMath', {'operation': 'MULTIPLY'}); g.set(mp, 0, tc.outputs['Object']); mp.inputs[1].default_value = (rx, ry, rz); n = g.new('TexNoise', Scale=.55 + .1 * i, Detail=7., Roughness=.62, Distortion=.6); g.set(n, 'Vector', mp.outputs[0]); q = g.m('MULTIPLY', g.m('POWER', f, 1.3), g.ramp(n.outputs[0], .40, .72)); v = g.new('VolumeScatter', Anisotropy=.35); g.set(v, 'Color', (*col, 1)); g.set(v, 'Density', g.m('MULTIPLY', q, dens)); t.links.new(v.outputs[0], out.inputs['Volume']); bpy.ops.mesh.primitive_uv_sphere_add(segments=24, ring_count=14); o = bpy.context.object; o.name = f'puff{i}'; o.data.materials.append(m); o.matrix_world = Matrix.Translation((x, y, s.H(x, y) + z)) @ Matrix.Diagonal((rx, ry, rz, 1)); return o
 
 
 def dusting(s, k):
@@ -125,14 +168,39 @@ def pool(s, c):
 
 
 def skin_of(s, c):
-    if c.get('soak'): s.stain.mesh(s.sh, fluid.blood_skin('bloodfilm'), dent=s.dent)
+    if c.get('soak'): s.stain.mesh(s.sh, fluid.blood_film(), dent=s.dent)
     for i, a in enumerate(c.get('air', [])): a = dict(a); z = a.pop('at'); fluid.cloud(f'air{i}', R0 + '/work/blood/' + a.pop('npz'), (z[0], z[1], s.H(z[0], z[1]) + z[2]), **a)
     if c.get('wet'):      # fresh ink standing in the strokes inside a disc
         x, y, r = c['wet'][:3]; q = s.sh; h = c['wet'][3] if len(c['wet']) > 3 else .05; fl = fluid.Film((x - r, x + r, y - r, y + r), c.get('wet_step', .02), lambda X, Y: np.where(np.hypot(X - x, Y - y) < r, q.ink(X, Y) - .015, -1.), h, lc=.5); fl.mesh(q, S.liquid('inkfilm', 'ink'), 'inkfilm', dent=s.dent); s.inkfilm = fl
 
 
-Set.dusting, Set.beyond, Set.lid, Set.pool, Set.skin_of = dusting, beyond, lid, pool, skin_of
-SHOTS = dict(test=test, figure=figure, inside=inside, land=open_land)
+Set.dusting, Set.beyond, Set.lid, Set.pool, Set.skin_of, Set.veil, Set.earth, Set.puff, Set.flare = dusting, beyond, lid, pool, skin_of, veil, earth, puff, flare
+def canyon(c):
+    """The letter half folded like a book. He walks along the crease between two rising pages; ink has run down and stands at the bottom."""
+    s = Set(c, crumple=c.get('crumple', .8)); q = s.sh; fx = (74. - q.o[0]) * S.K; ang, rho, lean = c.get('vee', [54., 2.1, 16.]); r = np.concatenate([np.linspace(0, 8, 400), np.linspace(8.02, 64, 700)]); th = rad(ang) * (1 - np.exp(-(r / rho) ** 1.35)) + rad(lean) * (r / 60.) ** 1.2; d = np.gradient(r); cx, cz = np.cumsum(np.cos(th) * d), np.cumsum(np.sin(th) * d); cx -= cx[0]; cz -= cz[0]
+    yy = np.arange(-42., 122., .25); from scipy.ndimage import gaussian_filter1d; floor = gaussian_filter1d(q.hill(np.full(yy.shape, fx), yy), 9.); zf = lambda y: np.interp(y, yy, floor); q.calm = ()
+    old = q.hill; q.hill = lambda x, y: zf(y) + (old(x, y) - zf(y)) * (.12 + .88 * ss(.5, 4.5, np.abs(np.asarray(x) - fx)))
+    rn = np.random.default_rng(7); wide = gaussian_filter1d(rn.normal(0, 1, yy.size), 5.) * 4.; half = lambda y: np.clip(c.get('stream', .70) + .20 * np.interp(y, yy, wide), .18, 1.7); ink0 = q.ink; q.ink = lambda x, y: np.maximum(ink0(x, y), (half(y) + .10 - np.abs(np.asarray(x) - fx)) / S.K)
+    def place(X, Y, z): u = X - fx; a = np.abs(u); t = np.interp(a, r, th); h = z - zf(Y); return fx + np.sign(u) * (np.interp(a, r, cx) - np.sin(t) * h), Y, zf(Y) + np.interp(a, r, cz) + np.cos(t) * h
+    s.bend = place; s.dent = lambda x, y: np.interp(np.abs(np.asarray(x) - fx), r, cz); s.extra = []; H = lambda x, y: float(place(np.array([float(x)]), np.array([float(y)]), q.hill(np.array([float(x)]), np.array([float(y)])))[2][0]); s.H = H
+    e, a = list(c['eye']), list(c['at']); e[0] += fx; a[0] += fx; e[2] += float(zf(e[1])); a[2] += float(zf(a[1])); eye, at = np.array(e, float), np.array(a, float); lens = c.get('lens', 28.); fv = s.fov(lens); da = fv / s.w * c.get('px', 1.5) * 1.15; tw = math.tan(fv / 2) * 1.22; pit = math.atan2(at[2] - eye[2], np.hypot(*(at - eye)[:2])); tu = math.tan(fv / 2 / c.get('aspect', 2.388) * 1.15 + pit)
+    D = [.35]
+    while D[-1] < c.get('far', 116.): D.append(D[-1] * (1 + da * 1.25))
+    D = np.array(D); um = np.array([np.interp(max(dd * tw + abs(e[0] - fx), .6), cx, r) for dd in D]); uv = np.array([np.interp(max(dd * tu + eye[2] - zf(eye[1]), .6) + 1., cz, r) for dd in D]); um = np.minimum(np.minimum(um, uv), 60.5); n = int(2.1 / da * c.get('dense', .62)); w = np.linspace(-1, 1, n); k = np.arcsinh(um / np.maximum(D, .8)); U = np.maximum(D, .8)[:, None] * np.sinh(w[None] * k[:, None]); Y = np.broadcast_to((eye[1] + D)[:, None], U.shape); st = np.maximum(np.gradient(U, axis=1), np.gradient(D)[:, None])
+    m = S.paper(q, 'paper', c.get('tile', 'a'), through=c.get('through', .30), **c.get('paper', {})); S.ground(q, ((fx + U).astype(np.float32), Y.astype(np.float32), st.astype(np.float32)), m, 'canyon', c.get('tile', 'a'), place=place); s.log('canyon', U.shape)
+    # the ink itself: a level strip that the two pages cut off at the banks
+    X2, Y2 = np.meshgrid(np.linspace(-2.2, 2.2, 90), eye[1] + np.geomspace(.3, 116., 900)); lev = zf(Y2) + np.interp(half(Y2), r, cz) + .0; X2 = X2 + fx; S.surface('stream', X2.astype(np.float32), Y2.astype(np.float32), lev.astype(np.float32), S.liquid('inkstream', 'ink'), [('deep', np.full(X2.shape, .3))]); s.level = lambda y: float(zf(y) + np.interp(half(y), r, cz))
+    if c.get('fuzz', 2600): s.felt(c.get('fuzz', 2600), eye, c.get('frmax', 34.), 2., (math.atan2(at[1] - eye[1], at[0] - eye[0]), fv * .62))
+    for i, b in enumerate(c.get('men', [])): s.man(b['take'], fx + b['at'][0], b['at'][1], b.get('yaw', -90.), b.get('frame', 0), dz=b.get('dz', 0.), name=f'm{i}', lantern=b.get('hand', 'left'), power=b.get('power', 1.), fuzz=b.get('nap', 0), dust=None if not b.get('dust') else s.dusting(b['dust']))
+    s.beyond(c)
+    if c.get('sky'): hdri(s.sc, c['sky'], c.get('sky_e', 1.), c.get('turn', 0.), sat=c.get('sky_sat', 1.), tint=c.get('sky_tint', (1, 1, 1)))
+    else: T.sky(s.sc, **c.get('grad', {}))
+    if c.get('sun'): T.sun(s.sc, *c['sun'])
+    for l in c.get('lamps', []): T.key(s.sc, *l)
+    fo = float(np.linalg.norm(np.array([fx + c['men'][0]['at'][0], c['men'][0]['at'][1], eye[2]]) - eye)) if c.get('men') else None; s.cam(eye, at, lens, c.get('fstop', 0.), fo, c.get('roll', 0.)); return s, lambda f: None
+
+
+SHOTS = dict(canyon=canyon, test=test, figure=figure, inside=inside, land=open_land)
 
 
 if __name__ == '__main__':
