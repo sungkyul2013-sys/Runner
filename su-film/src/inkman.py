@@ -17,7 +17,7 @@ def ring(th, y=1.402, a=.124, b=.112, cz=-.006):
     th = np.asarray(th, float); return np.stack([a * np.sin(th) * 1.08, y + .058 * (1 - np.cos(th)) / 2, cz + b * np.cos(th)], -1)
 
 
-PANEL = dict(d=.335, h=.372, neck=.345, over=-.026, round=.150)            # one half of the hood, lying flat: depth, height, length sewn to the neckline, brow overhang
+PANEL = {**dict(d=.385, h=.408, neck=.352, over=-.034, round=.070), **json.loads(os.environ.get('HOODCUT', '{}'))}            # one half of the hood, lying flat: depth, height, length sewn to the neckline, brow overhang
 
 
 def panel(p, u):

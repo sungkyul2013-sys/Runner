@@ -27,7 +27,7 @@ class Set:
     def man(s, take, x, y, yaw, frame=0, dz=0., name='m', **kw):
         """Stand him on the sheet facing `yaw` (degrees, 0 = +x)."""
         if not hasattr(s, 'mm'): s.mm = inkman.Man(R0 + '/paths.json')
-        z = np.load(f'{R0}/work/man3/{take}.npz'); r = z['o'][0][0]; h = float(s.sh.hill(np.array([x]), np.array([y]))[0]); M = Matrix.Translation((x, y, h + dz)) @ Matrix.Rotation(rad(yaw + 90), 4, 'Z') @ Matrix.Translation((-r[0], r[2], 0)); v = manview.View(s.mm, M, **kw); v.X, v.G, v.o = z['X'], z['G'], z['o']; tp = f'{R0}/work/man3/{take}_tunic.npz'; v.wear(np.load(tp)['X']) if os.path.exists(tp) else None; s.men[name] = v; s.pose(name, frame); s.ground_feet(v) if take.split('_')[0] != 'fall' else None; return v
+        z = np.load(f'{R0}/work/man3/{take}.npz'); r = z['o'][0][0]; h = float(s.sh.hill(np.array([x]), np.array([y]))[0]); M = Matrix.Translation((x, y, h + dz)) @ Matrix.Rotation(rad(yaw + 90), 4, 'Z') @ Matrix.Translation((-r[0], r[2], 0)); v = manview.View(s.mm, M, **kw); v.X, v.G, v.o = z['X'], z['G'], z['o']; tp = f'{R0}/work/man3/{take}_tunic.npz'; v.wear(np.load(tp)['X']) if os.path.exists(tp) else None; sp_ = f'{R0}/work/man3/{take}_scarf.npz'; v.muffle(np.load(sp_)['X'], R0 + '/actors/son/base.npz') if os.path.exists(sp_) else None; s.men[name] = v; s.pose(name, frame); s.ground_feet(v) if take.split('_')[0] != 'fall' else None; return v
     def ground_feet(s, v, press=.012):
         """Soles exactly on the paper: neither floating nor sunk."""
         bpy.context.view_layer.update(); g = []

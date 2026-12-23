@@ -38,6 +38,12 @@ def leather(name='boot', glove=False):
     p = g.new('BsdfPrincipled'); g.set(p, 'Base Color', c); g.set(p, 'Roughness', g.m('ADD', .50, g.m('MULTIPLY', g.m('MAXIMUM', du, g.m('MULTIPLY', n.outputs[0], .5)), .38))); g.set(p, 'Specular IOR Level', .22 if glove else .38); g.set(p, 'Normal', bp.outputs[0]); t.links.new(p.outputs[0], out.inputs[0]); return m
 
 
+def gauze(col=(.050, .048, .052)):
+    """Washed cotton gauze: open crinkled weave, thin enough to glow at the edges."""
+    m, t, out = nodes('gauze'); g = G(t); uv = g.new('UVMap', {'uv_map': 'UVMap'}).outputs[0]; ob = g.new('TexCoord').outputs['Object']; w1 = g.new('TexNoise', Scale=42., Detail=4.); g.set(w1, 'Vector', uv); q = g.new('SeparateXYZ'); g.set(q, 0, uv); d = g.m('MULTIPLY', g.m('SUBTRACT', w1.outputs[0], .5), .012); u, v = g.m('ADD', q.outputs[0], d), g.m('ADD', q.outputs[1], g.m('MULTIPLY', d, .7)); a, b = (g.m('SINE', g.m('MULTIPLY', x, 2 * math.pi / .00165)) for x in (u, v)); cr = g.new('TexNoise', Scale=1., Detail=5., Roughness=.6); mp = g.new('Mapping'); g.set(mp, 'Vector', uv); mp.inputs['Scale'].default_value = (150., 26., 1.); g.set(cr, 'Vector', mp.outputs[0]); n = g.new('TexNoise', Scale=16., Detail=6., Roughness=.6); g.set(n, 'Vector', ob); wv = g.m('MULTIPLY', g.m('ADD', a, b), .5)
+    c = g.mix(g.ramp(n.outputs[0], .32, .70), (*[x * .62 for x in col], 1), (*[x * 1.35 for x in col], 1)); c = g.mix(1., c, g.mix(g.m('ADD', .5, g.m('MULTIPLY', wv, .5)), (.55, .55, .55, 1), (1.3, 1.3, 1.3, 1)), 'MULTIPLY'); c = g.mix(g.m('MULTIPLY', g.ramp(cr.outputs[0], .52, .70), .35), c, (*[x * 2.0 for x in col], 1)); H = g.m('ADD', g.m('MULTIPLY', cr.outputs[0], .0022), g.m('MULTIPLY', wv, .00016)); bp = g.new('Bump', Strength=1., Distance=1., Height=H); p = g.new('BsdfPrincipled'); g.set(p, 'Base Color', c); g.set(p, 'Roughness', .92); g.set(p, 'Specular IOR Level', .15); g.set(p, 'Sheen Weight', .12); g.set(p, 'Sheen Roughness', .5); g.set(p, 'Normal', bp.outputs[0]); tl = g.new('BsdfTranslucent'); g.set(tl, 'Color', c); mx = g.new('MixShader'); g.set(mx, 0, .22); g.set(mx, 1, p.outputs[0]); g.set(mx, 2, tl.outputs[0]); t.links.new(mx.outputs[0], out.inputs[0]); return m
+
+
 def void(): m, t, out = nodes('void'); g = G(t); d = g.new('BsdfDiffuse'); g.set(d, 'Color', (.0004, .0004, .0005, 1)); t.links.new(d.outputs[0], out.inputs[0]); return m
 
 
@@ -69,6 +75,10 @@ class View:
         d, i = kd.query(ax, k=1, distance_upper_bound=.13); ok = np.isfinite(d); i = np.where(ok, i, 0); out = ok & (((ax - X[i]) * cn[i]).sum(1) > .0); y = tuck(v, .010, .075); v = np.where(out[:, None], v, y); set_co(s.to, Z(s.tsh(v)[0]))
         P = v[s.bi]; c = P.mean(0); A = G_[s.p.j('spine_1')]; e = P - c; th = np.arctan2(e @ A[:, 0], e @ A[:, 2]); o = np.argsort(th); m = 180; g = np.linspace(-np.pi, np.pi, m, endpoint=False); q = np.r_[th[o] - 2 * np.pi, th[o], th[o] + 2 * np.pi]; R = np.array([np.interp(g, q, np.tile(e[o] @ A[:, k], 3)) for k in range(3)]).T; ker = np.exp(-np.linspace(-2, 2, 13) ** 2); ker /= ker.sum(); R = np.stack([np.convolve(np.r_[R[-6:, k], R[:, k], R[:6, k]], ker, 'valid') for k in range(3)], 1); T = inkman.nrm(np.roll(R, -1, 0) - np.roll(R, 1, 0)); N = inkman.nrm(np.cross(np.array([0, 1., 0]), T)); N = np.where((N * R).sum(1).mean() > 0, 1., -1.) * N; Q = R[:, None] + N[:, None] * (s.bq[None, :, :1] + .0065) + np.array([0, 1., 0]) * s.bq[None, :, 1:]; W = Q.reshape(-1, 3) @ A.T + c; set_co(s.belt, Z(W)); k = m // 2; M = np.eye(4); M[:3, :3] = np.stack([Z(A @ T[k]), Z(A @ np.array([0, 1., 0])), Z(A @ np.cross(T[k], [0, 1., 0]))], 1); M[:3, 3] = Z(A @ (R[k] + N[k] * .0125) + c); s.buckle.matrix_local = Matrix(M.tolist())
     def set_mantle(s, X): set_co(s.mo, Z(s.msh(X[s.mi])[0]))
+    def muffle(s, X, base):
+        """The simulated scarf (scarf.py) and, above it, a real head that light never reaches."""
+        import scarf
+        k = s.wrapcut = scarf.Scarf(s.p, base); s.mX = X; q = k.quads; u = (k.UV[:, :2])[q].copy(); w = u[:, :, 0].max(1) - u[:, :, 0].min(1) > .3; u[w, :, 0] = np.where(u[w, :, 0] < 0, u[w, :, 0] + scarf.C, u[w, :, 0]); s.sc = mesh_obj('scarf', Z(X[0].astype(float)), q, gauze(), u.reshape(-1, 2)); s.sc.parent = s.M; m = s.sc.modifiers.new('s', 'SUBSURF'); m.levels = m.render_levels = 2; m = s.sc.modifiers.new('t', 'SOLIDIFY'); m.thickness = .0021; m.offset = 0; s.fc = mesh_obj('dark', np.zeros((len(k.face), 3)), k.fq, void()); s.fc.parent = s.M; s.head.hide_render = True
     def scarf(s, X):
         n = X[s.man.info['neck']]; t = np.linspace(0, 1, 97)[:-1]; o = np.argsort(np.arctan2(n[:, 0] - n[:, 0].mean(), n[:, 2] - n[:, 2].mean())); q = n[o]; L = np.r_[0, np.cumsum(np.linalg.norm(np.diff(np.r_[q, q[:1]], axis=0), axis=1))]; C = np.stack([np.interp(t * L[-1], L, np.r_[q, q[:1]][:, k]) for k in range(3)], 1)
         for _ in range(12): C = (np.roll(C, 1, 0) + 2 * C + np.roll(C, -1, 0)) / 4
@@ -99,6 +109,7 @@ class View:
     def set(s, X, G_, o_, swing=(0., 0.), f=0):
         """X: cloak vertices (his frame, y up); G_, o_: joint frames; swing: lantern angles (forward, side) in radians."""
         set_co(s.cl, Z(s.sh(X)[0])); s.set_mantle(X); p = s.p; V = p.verts(G_, o_)
+        if getattr(s, 'mX', None) is not None: set_co(s.sc, Z(s.mX[min(f, len(s.mX) - 1)].astype(float))); set_co(s.fc, Z(p.head(s.wrapcut.face, G_, o_)))
         nc = s.man.info['nc']; Tc = s.man.T[:s.man.info['first']]; cn = np.zeros((nc, 3)); fn = np.cross(X[Tc[:, 1]] - X[Tc[:, 0]], X[Tc[:, 2]] - X[Tc[:, 0]]); [np.add.at(cn, Tc[:, k], fn) for k in range(3)]; cn = inkman.nrm(cn); kd = cKDTree(X[:nc]); ax = o_[p.j('spine_1')]; sg = np.sign((cn * ((X[:nc] - ax) * [1, 0, 1])).sum(1).mean()); cn = cn * sg
         def tuck(v, gap=.017, reach=.075):
             d, i = kd.query(v, k=3, distance_upper_bound=.10); ok = np.isfinite(d[:, 0]); i0 = np.where(ok, i[:, 0], 0); w = v - X[i0]; h = (w * cn[i0]).sum(1); lat = np.linalg.norm(w - h[:, None] * cn[i0], axis=1); q = ok & (h > -gap) & (h < reach) & (lat < .020); return np.where(q[:, None], v - cn[i0] * (h + gap)[:, None], v)
