@@ -75,12 +75,14 @@ class Sheet:
 
 def surface(name, X, Y, Z, mat, attrs=(), hide=None, flip=False):
     """Quads over a (rows, columns) field of points; attrs: (name, values)."""
+    if min(Z.shape) > 8:      # detail at the Nyquist limit of the mesh would show as a dotted grid under raking light
+        Z = np.array(Z, np.float32); Q = Z.copy(); Q[1:-1] = .25 * Z[:-2] + .5 * Z[1:-1] + .25 * Z[2:]; Z = Q.copy(); Z[:, 1:-1] = .25 * Q[:, :-2] + .5 * Q[:, 1:-1] + .25 * Q[:, 2:]
     ny, nx = X.shape; i = np.arange(nx * ny, dtype=np.int32).reshape(ny, nx); q = np.stack([i[:-1, :-1], i[:-1, 1:], i[1:, 1:], i[1:, :-1]], -1).reshape(-1, 4)
     if hide is not None: k = hide.reshape(-1); q = q[~k[q].any(1)]
     V = np.stack([X, Y, Z], -1).reshape(-1, 3).astype(np.float32); a, b, c = V[q[0, 0]], V[q[0, 1]], V[q[0, 2]]; q = q[:, ::-1] if (np.cross(b - a, c - a)[2] < 0) != flip else q
     me = bpy.data.meshes.new(name); me.vertices.add(len(V)); me.vertices.foreach_set('co', V.ravel()); me.loops.add(q.size); me.loops.foreach_set('vertex_index', q.ravel().astype(np.int32)); me.polygons.add(len(q)); me.polygons.foreach_set('loop_start', np.arange(0, q.size, 4, dtype=np.int32)); me.polygons.foreach_set('use_smooth', np.ones(len(q), bool)); me.update(calc_edges=True)
     for k, v in attrs: t = me.attributes.new(k, 'FLOAT', 'POINT'); t.data.foreach_set('value', np.ascontiguousarray(v, np.float32).ravel())
-    me.materials.append(mat); o = bpy.data.objects.new(name, me); bpy.context.scene.collection.objects.link(o); return o
+    me.materials.append(mat); o = bpy.data.objects.new(name, me); o.shadow_terminator_geometry_offset = .4; o.shadow_terminator_shading_offset = .10; bpy.context.scene.collection.objects.link(o); return o
 
 
 def fan(eye, heading, half, r0, r1, da, H=1.6, squash=5.):

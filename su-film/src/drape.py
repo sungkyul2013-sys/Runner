@@ -56,6 +56,39 @@ def _collide(P, X, w, A0, A1, D, rad, th, mu, fl, fx0, fz0, fs, h):
         P[i, 0], P[i, 1], P[i, 2] = x, y, z
 
 
+@njit(cache=True, fastmath=True, parallel=True)
+def _field(P, X, w, D, lx, ly, lz, g, th, mu):
+    """Bodies at rest given as a signed-distance grid of their real skin: cloth slides on the surface, never through it."""
+    nx, ny, nz = D.shape
+    for i in prange(len(P)):
+        if w[i] == 0.: continue
+        for _ in range(2):
+            u, v, q = (P[i, 0] - lx) / g, (P[i, 1] - ly) / g, (P[i, 2] - lz) / g
+            if u < 1 or v < 1 or q < 1 or u >= nx - 2 or v >= ny - 2 or q >= nz - 2: break
+            a, b, c = int(u), int(v), int(q); fu, fv, fq = u - a, v - b, q - c
+            c000, c100, c010, c110, c001, c101, c011, c111 = D[a, b, c], D[a + 1, b, c], D[a, b + 1, c], D[a + 1, b + 1, c], D[a, b, c + 1], D[a + 1, b, c + 1], D[a, b + 1, c + 1], D[a + 1, b + 1, c + 1]
+            d = ((c000 * (1 - fu) + c100 * fu) * (1 - fv) + (c010 * (1 - fu) + c110 * fu) * fv) * (1 - fq) + ((c001 * (1 - fu) + c101 * fu) * (1 - fv) + (c011 * (1 - fu) + c111 * fu) * fv) * fq
+            if d >= th: break
+            gx = ((c100 - c000) * (1 - fv) + (c110 - c010) * fv) * (1 - fq) + ((c101 - c001) * (1 - fv) + (c111 - c011) * fv) * fq; gy = ((c010 - c000) * (1 - fu) + (c110 - c100) * fu) * (1 - fq) + ((c011 - c001) * (1 - fu) + (c111 - c101) * fu) * fq; gz = ((c001 - c000) * (1 - fu) + (c101 - c100) * fu) * (1 - fv) + ((c011 - c010) * (1 - fu) + (c111 - c110) * fu) * fv
+            l = np.sqrt(gx * gx + gy * gy + gz * gz) + 1e-9; gx, gy, gz = gx / l, gy / l, gz / l; k = min(th - d, .006); P[i, 0] += gx * k; P[i, 1] += gy * k; P[i, 2] += gz * k
+            vx, vy, vz = P[i, 0] - X[i, 0], P[i, 1] - X[i, 1], P[i, 2] - X[i, 2]; vn = vx * gx + vy * gy + vz * gz; vx -= vn * gx; vy -= vn * gy; vz -= vn * gz; m = np.sqrt(vx * vx + vy * vy + vz * vz) + 1e-12; f = min(1., mu * k / m); P[i, 0] -= vx * f; P[i, 1] -= vy * f; P[i, 2] -= vz * f
+
+
+@njit(cache=True, fastmath=True, parallel=True)
+def _skin(P, X, w, Q, N, M, th, a, da, mu):
+    """Moving bodies seen from every cloth vertex: the nearest points Q of the real skin, outward normals N, their motion M over the frame
+    and the room th the cloth needs in front of them. a: part of the frame gone since the points were looked up."""
+    for i in prange(len(P)):
+        if w[i] == 0.: continue
+        for k in range(Q.shape[1]):
+            t = th[i, k]
+            if t <= 0.: continue
+            nx, ny, nz = N[i, k, 0], N[i, k, 1], N[i, k, 2]; d = (P[i, 0] - Q[i, k, 0] - M[i, k, 0] * a) * nx + (P[i, 1] - Q[i, k, 1] - M[i, k, 1] * a) * ny + (P[i, 2] - Q[i, k, 2] - M[i, k, 2] * a) * nz
+            if d >= t or d < -.035: continue
+            c = min(t - d, .008); P[i, 0] += nx * c; P[i, 1] += ny * c; P[i, 2] += nz * c
+            vx, vy, vz = P[i, 0] - X[i, 0] - M[i, k, 0] * da, P[i, 1] - X[i, 1] - M[i, k, 1] * da, P[i, 2] - X[i, 2] - M[i, k, 2] * da; vn = vx * nx + vy * ny + vz * nz; vx -= vn * nx; vy -= vn * ny; vz -= vn * nz; m = np.sqrt(vx * vx + vy * vy + vz * vz) + 1e-12; f = min(1., mu * c / m); P[i, 0] -= vx * f; P[i, 1] -= vy * f; P[i, 2] -= vz * f
+
+
 @njit(cache=True)
 def _pairs(X, U, r, rest, cap):
     """Vertices that are close now but far apart on the cloth."""
@@ -106,7 +139,7 @@ class Cloth:
             o, off = coloured(E, len(X)); s.sets.append([E[o].astype(np.int64), ln(E[o]) if cut is None else cut(E[o], k)[0], off, c])
         s.F = np.zeros_like(s.X); s.edge = float(np.median(s.sets[0][1])); s.lra = None
     def leash(s, anchor, length): s.lra = (anchor.astype(np.int64), length)
-    def frame(s, C0, C1, D, pin0=None, pin1=None, dt=1 / 24, sub=36, g=9.81, wind=None, rho=1.2, drag=.6, mu=.45, floor=None, goal=None, selfc=True):
+    def frame(s, C0, C1, D, pin0=None, pin1=None, dt=1 / 24, sub=36, g=9.81, wind=None, rho=1.2, drag=.6, mu=.45, floor=None, goal=None, selfc=True, field=None, skin=None, look=9):
         """Advance one film frame. C: capsules (n, 6); D: radii (n, 2). wind: (triangles, 3) air velocity. floor: (heights, x0, z0, step). goal: (ids, targets, compliance)."""
         h = dt / sub; fl = floor or (np.full((2, 2), -99.), -50., -50., 100.); S = np.zeros((0, 2), np.int64); W = np.zeros((len(s.T), 3)) if wind is None else np.broadcast_to(wind, (len(s.T), 3)).astype(np.float64).copy()
         for k in range(sub):
@@ -118,5 +151,10 @@ class Cloth:
             if goal is not None: i, tg, cg = goal; P[i] += (tg - P[i]) * (s.w[i] / (s.w[i] + np.asarray(cg) / h ** 2 * 1e-3))[:, None]
             if s.lra is not None: i, L = s.lra; d = P - P[i]; l = np.linalg.norm(d, axis=1); q = (l > L) & (s.w > 0); P[q] -= d[q] * (1 - L[q] / l[q])[:, None]
             if len(S): _self(P, s.X, s.w, S, s.th * 1.7, .25)
-            _collide(P, s.X, s.w, A0, A1, D, 0., s.th, mu, *fl, h); s.V = (P - s.X) / h; s.X = P
+            _collide(P, s.X, s.w, A0, A1, D, 0., s.th, mu, *fl, h)
+            if skin is not None:
+                if k % look == 0: K, k0 = skin(k / sub, s.X), k / sub
+                _skin(P, s.X, s.w, *K, a1 - k0, 1 / sub, mu)
+            if field is not None: f, lo, g, t0, t1 = field; _field(P, s.X, s.w, f, lo[0], lo[1], lo[2], g, t0 * (1 - a1) + t1 * a1, mu)
+            s.V = (P - s.X) / h; s.X = P
         return s.X

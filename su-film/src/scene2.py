@@ -18,7 +18,7 @@ SUNAZ = dict(autumn_field_puresky=144, belfast_sunset_puresky=142, citrus_orchar
 
 def hdri(sc, name, strength=1., turn=0., folder=A + '/polyhaven/hdri', low=None, sat=1., tint=(1, 1, 1)):
     """A photographed sky. turn: degrees about the vertical."""
-    f = [f'{folder}/{q}' for q in sorted(os.listdir(folder)) if q.startswith(name + '_1k' if not name.endswith('k') else name) or q.startswith(name + '_8k')][-1 if BIG else 0]; w = bpy.data.worlds.new('sky'); w.use_nodes = True; t = w.node_tree; t.nodes.clear(); g = G(t); out = t.nodes.new('ShaderNodeOutputWorld'); tc = g.new('TexCoord'); mp = g.new('Mapping'); g.set(mp, 'Vector', tc.outputs['Generated']); mp.inputs['Rotation'].default_value = (0, 0, rad(turn)); im = bpy.data.images.load(f, check_existing=True); n = g.new('TexEnvironment', {'image': im}); g.set(n, 'Vector', mp.outputs[0]); hs = g.new('HueSaturation', Saturation=sat); g.set(hs, 'Color', n.outputs[0]); c = g.mix(1., hs.outputs[0], (*tint, 1), 'MULTIPLY'); b = g.new('Background', Strength=strength); g.set(b, 'Color', c); t.links.new(b.outputs[0], out.inputs[0]); w.cycles.sampling_method = 'MANUAL'; w.cycles.sample_map_resolution = 1024; sc.world = w; return w
+    L = [q for q in sorted(os.listdir(folder)) if any(q.startswith(name + e) for e in ('_1k', '_8k', '_puresky_1k', '_puresky_8k')) or q.startswith(name) and name.endswith('k')]; f = f'{folder}/{L[-1 if BIG else 0]}'; w = bpy.data.worlds.new('sky'); w.use_nodes = True; t = w.node_tree; t.nodes.clear(); g = G(t); out = t.nodes.new('ShaderNodeOutputWorld'); tc = g.new('TexCoord'); mp = g.new('Mapping'); g.set(mp, 'Vector', tc.outputs['Generated']); mp.inputs['Rotation'].default_value = (0, 0, rad(turn)); im = bpy.data.images.load(f, check_existing=True); n = g.new('TexEnvironment', {'image': im}); g.set(n, 'Vector', mp.outputs[0]); hs = g.new('HueSaturation', Saturation=sat); g.set(hs, 'Color', n.outputs[0]); c = g.mix(1., hs.outputs[0], (*tint, 1), 'MULTIPLY'); b = g.new('Background', Strength=strength); g.set(b, 'Color', c); t.links.new(b.outputs[0], out.inputs[0]); w.cycles.sampling_method = 'MANUAL'; w.cycles.sample_map_resolution = 1024; sc.world = w; return w
 
 
 class Set:
@@ -212,5 +212,6 @@ SHOTS = dict(canyon=canyon, test=test, figure=figure, inside=inside, land=open_l
 if __name__ == '__main__':
     c = json.loads(sys.argv[-1]); c = json.load(open(c['file'])) | c if 'file' in c else c; t = time.time(); s, pose = SHOTS[c['shot']](c); T.settings(s.sc, s.w, c.get('spp', 48), c.get('thr', .02), c.get('aspect', 2.388), c.get('bounces', 6), threads=c.get('threads', 0))
     for k, v in c.get('cycles', {}).items(): setattr(s.sc.cycles, k, v)
+    if 'border' in c: r = s.sc.render; r.use_border = r.use_crop_to_border = True; r.border_min_x, r.border_max_x, r.border_min_y, r.border_max_y = c['border']
     print('built', round(time.time() - t, 1), 's', flush=True)
     for f in c.get('frames', [0]): pose(f); bpy.context.view_layer.update(); print('frame', f, round(T.shoot(s.sc, c['out'] % f if '%' in c['out'] else c['out']), 1), 's', flush=True)

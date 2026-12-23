@@ -94,9 +94,111 @@ def aerial(c):
     s.daylight(c); s.cam(eye, at, lens, c.get('fstop', 0.)); return s, lambda f: None
 
 
-SHOTS = dict(aerial=aerial)
+def prop(name, M, only=None, lod='LOD0', dark=1.):
+    """A photoscanned object from Poly Haven placed with matrix M (its own origin kept)."""
+    P = f'{A}/polyhaven/models/{name}/{name}.blend'
+    with bpy.data.libraries.load(P) as (a, b): b.objects = [n for n in a.objects if ('_LOD' not in n or lod in n) and (only is None or any(q in n for q in only))]
+    E = bpy.data.objects.new(name, None); bpy.context.scene.collection.objects.link(E); E.matrix_world = M; L = []
+    for o in b.objects:
+        if o is None: continue
+        bpy.context.scene.collection.objects.link(o); L.append(o)
+        if o.parent is None: o.parent = E
+    if dark != 1.:
+        for o in L:
+            for m in getattr(o.data, 'materials', []) or []:
+                if m and m.use_nodes and not m.get('dk'):
+                    for q in m.node_tree.nodes:
+                        if q.type == 'BSDF_PRINCIPLED' and q.inputs['Base Color'].is_linked: l = q.inputs['Base Color'].links[0]; g = G(m.node_tree); c = g.mix(1., l.from_socket, (dark, dark * .94, dark * .86, 1), 'MULTIPLY'); g.set(q, 'Base Color', c)
+                    m['dk'] = 1
+    return E, L
+
+
+def gray(tex, k='Displacement'):
+    import cv2; return cv2.cvtColor(cv2.imread(f'{TEX}/{tex}/{k}.jpg'), cv2.COLOR_BGR2GRAY).astype(np.float32) / 255.
+
+
+def tiled(I, x, y, size, turn=0.):
+    """The same mapping as photo(), read in numpy, so that real relief and picture coincide."""
+    import cv2; h, w = I.shape; c, s_ = math.cos(turn), math.sin(turn); u, v = x / size, y / size; a, b = u * c - v * s_, u * s_ + v * c; return cv2.remap(I, np.mod(a * w, w).astype(np.float32), np.mod((1 - np.mod(b, 1.)) * h, h).astype(np.float32), cv2.INTER_LINEAR, borderMode=cv2.BORDER_WRAP).reshape(x.shape)
+
+
+class Pit(War):
+    """The shell hole that is the full stop of the hill: churned mud, rain water, roots, what two men left lying."""
+    def __init__(s, c):
+        super().__init__(c); z0 = min(s.hill.z(np.array([a], np.float32), np.array([b], np.float32))[0] for a in np.linspace(-.5, .5, 9) for b in np.linspace(-.5, .5, 9)); s.z0 = float(z0) + .13; s.gap = c.get('gap', 1.); s.mud = gray('brown_mud_03'); s.fine = gray('muddy_tracks'); s.press = []
+    def z(s, x, y, detail=1.):
+        x, y = np.asarray(x, np.float32), np.asarray(y, np.float32); z = s.hill.z(x, y) - s.z0; r = np.hypot(x, y); near = 1 - ss(9., 26., r)
+        if s.gap: lane = ss(2.1, 1.0, np.abs(x + .18 * y + .15 * np.sin(y * 1.3))) * ss(.2, -.7, y) * ss(-9., -5., y); z = z * (1 - lane) + np.minimum(z, .05 + .055 * np.clip(-y - .8, 0, 9)) * lane
+        k = .10; f = -.012 + .02 * war.fbm(x, y, 1.1, 3, 31); z = np.where(z - f > k, z, np.where(z - f < -k, f, f + (z - f + k) ** 2 / (4 * k)))          # trodden floor
+        d = tiled(s.mud, x, y, 2.7, .4) - .5; e = tiled(s.fine, x, y, 2.1, 1.1) - .5; z = z + near * detail * (.105 * d + .050 * e + .05 * war.fbm(x, y, .55, 4, 33) * ss(.7, 1.9, r) + .018 * war.fbm(x, y, .13, 3, 34))
+        for a, b, rx, ry, t, dep in s.press: c_, s_ = math.cos(t), math.sin(t); u, v = ((x - a) * c_ + (y - b) * s_) / rx, (-(x - a) * s_ + (y - b) * c_) / ry; q = np.sqrt(u * u + v * v); z = z - dep * ss(1.05, .55, q) + dep * .55 * np.exp(-((q - 1.22) / .20) ** 2)
+        return z
+    def H(s, x, y): return float(s.z(np.array([float(x)]), np.array([float(y)]))[0])
+    def ground(s, eye, hd, half, r0, r1, da, alt, near=1.):
+        X, Y, st = S.fan(eye, hd, half, r0, r1, da, alt); Z = s.z(X, Y); a = s.hill.attrs(X, Y); r = np.hypot(X, Y); a = [(k, np.maximum(v, ss(2.2, .9, r) * .75) if k == 'bowl' else np.maximum(v, ss(3.4, 1.6, r) * .55) if k == 'burnt' else v) for k, v in a]; o = S.surface('pit', X, Y, Z, hillside(near), a); q = o.data.attributes.new('at', 'FLOAT_VECTOR', 'POINT'); q.data.foreach_set('vector', np.stack([X, Y, np.zeros_like(X)], -1).astype(np.float32).ravel()); s.log('pit', X.size); return o
+    def rubble(s, n, box, seed=4, size=(.013, .85, .15), clear=(), eye=None):
+        """Clods and crumbs of the same earth, thickest on the slopes and round the lip."""
+        import props; r = np.random.default_rng(seed); s.E = getattr(s, 'E', None) or props.Earth(props.soil('clods', 'brown_mud_03', size=1.1, dark=.70, wet=.15), seed); x, y = r.uniform(box[0], box[1], n * 3), r.uniform(box[2], box[3], n * 3); q = np.hypot(x, y); p = (.18 + .82 * np.exp(-((q - 2.3) / .9) ** 2) + .35 * (q > 3)) * np.where(q < .9, .35, 1.); k = r.random(n * 3) < p
+        for a, b, c in clear: k &= np.hypot(x - a, y - b) > c
+        if eye is not None: k &= np.hypot(x - eye[0], y - eye[1]) > .7
+        x, y = x[k][:n], y[k][:n]; w = np.clip(size[0] * np.exp(r.normal(0, size[1], len(x))), .006, size[2]); z = s.z(x, y) + w * .30; b = w > .075; [s.E.put((x[i], y[i], z[i]), w[i]) for i in np.nonzero(b)[0]]; s.E.grains(np.c_[x, y, z][~b], w[~b], name='crumbs'); s.log('clods', int(b.sum()), 'crumbs', int((~b).sum()))
+    def pool(s, lv, r=2.2, at=(0, 0)):
+        a = np.linspace(0, 2 * np.pi, 48, endpoint=False); o = mesh_obj('pool', np.r_[[[0, 0, 0]], np.c_[np.cos(a) * r, np.sin(a) * r, 0 * a]], np.array([[0, 1 + i, 1 + (i + 1) % 48] for i in range(48)]), water()); o.location = (*at, lv); return o
+
+
+def wire(s, posts, sag=.10, seed=3, strands=3, h=1.05, coil=0):
+    """Barbed wire on leaning stakes: double-twisted strands with four-pointed barbs."""
+    r = np.random.default_rng(seed); m, t, out = nodes('wire'); g = G(t); n = g.new('TexNoise', Scale=60., Detail=3.); g.set(n, 'Vector', g.new('TexCoord').outputs['Object']); p = g.new('BsdfPrincipled', Roughness=.62, Metallic=.65); g.set(p, 'Base Color', g.mix(n.outputs[0], (.060, .030, .017, 1), (.16, .10, .07, 1))); t.links.new(p.outputs[0], out.inputs[0]); import paperworld as W; C, R = [], []; tops = []
+    for x, y, lean in posts: z = s.H(x, y); d = np.array([math.cos(lean), math.sin(lean), 0]) * r.uniform(.05, .28); tops.append((np.array([x, y, z - .1]), np.array([x, y, z]) + d + [0, 0, h * r.uniform(.8, 1.1)]))
+    def line(a, b, sg):
+        n_ = max(8, int(np.linalg.norm(b - a) / .012)); u = np.linspace(0, 1, n_)[:, None]; c = a * (1 - u) + b * u; c[:, 2] -= 4 * sg * (u * (1 - u))[:, 0]; c = c + r.normal(0, .004, (1, 3)) + .012 * np.sin(u * r.uniform(9, 20) + r.uniform(0, 6)) * r.normal(0, 1, 3); T_ = np.gradient(c, axis=0); T_ /= np.linalg.norm(T_, axis=1)[:, None]; U = np.cross(T_, [0, 0, 1.]); U /= np.linalg.norm(U, axis=1)[:, None] + 1e-9; V = np.cross(T_, U); ph = np.arange(n_) * .55
+        for q in (0, np.pi): C.append(c + .0022 * (np.cos(ph + q)[:, None] * U + np.sin(ph + q)[:, None] * V)); R.append(np.full(n_, .0013))
+        for k in range(4, n_ - 4, 9):
+            for q in range(2): e = r.normal(0, 1, 3); e -= T_[k] * (e @ T_[k]); e /= np.linalg.norm(e); w = np.linspace(-1, 1, 6)[:, None]; C.append(c[k] + e * w * .016 + T_[k] * (.004 * np.sin(w * 3) + (q - .5) * .006)); R.append(np.r_[.0003, np.full(4, .0011), .0003])
+    for (b0, t0), (b1, t1) in zip(tops[:-1], tops[1:]):
+        for k in range(strands): f = (k + .8) / strands; line(b0 + (t0 - b0) * f, b1 + (t1 - b1) * f, sag * r.uniform(.5, 1.8))
+    cu = bpy.data.hair_curves.new('wire') if hasattr(bpy.data, 'hair_curves') else None; cu.add_curves([len(c) for c in C]); cu.position_data.foreach_set('vector', np.concatenate(C).astype(np.float32).ravel()); a = cu.attributes.new('radius', 'FLOAT', 'POINT'); a.data.foreach_set('value', np.concatenate(R).astype(np.float32)); cu.materials.append(m); o = bpy.data.objects.new('wire', cu); bpy.context.scene.collection.objects.link(o); wd = charred(); K = 14
+    for i, (b, t_) in enumerate(tops):
+        an = np.linspace(0, 2 * np.pi, K, endpoint=False); u = np.linspace(0, 1, 9); L = []
+        for v in u: c = b + (t_ - b) * v; rr = .034 * (1 - .25 * v) * (1 + .18 * np.sin(an * 3 + i + v * 4)) * (1 if v < .97 else .55); L.append(np.stack([c[0] + rr * np.cos(an), c[1] + rr * np.sin(an), np.full(K, c[2])], -1))
+        V = np.concatenate(L); j = np.arange(len(V)).reshape(-1, K); f = np.stack([j[:-1], np.roll(j, -1, 1)[:-1], np.roll(j, -1, 1)[1:], j[1:]], -1).reshape(-1, 4); mesh_obj('stake', V, f, wd)
+    return o
+
+
+def floating(s, n, eye, at, col=(1., .36, .08), e=16., spread=3.2, seed=6, r0=.00062):
+    """Glowing ash carried by the draught."""
+    r = np.random.default_rng(seed); m, t, out = nodes('ember'); g = G(t); em = g.new('Emission', Strength=e); g.set(em, 'Color', (*col, 1)); t.links.new(em.outputs[0], out.inputs[0]); m.cycles.emission_sampling = 'NONE'; import props; V, T_ = props.ico(1); d = np.array(at, float) - eye; L = np.linalg.norm(d); d /= L; P = eye + d * r.uniform(.6, 1.9, (n, 1)) * L + r.normal(0, 1, (n, 3)) * spread * [.55, .55, .32]; P[:, 2] = np.abs(P[:, 2] - .1) + .1; sz = r0 * np.exp(r.normal(0, .55, n)); v = r.normal(0, 1, (n, 3)) * .006 + [.010, 0, .008]; q = V[None] * sz[:, None, None]; u = v / np.linalg.norm(v, axis=1)[:, None]; q = q + np.sign((q * u[:, None]).sum(-1))[..., None] * v[:, None] * .5; o = mesh_obj('embers', (q + P[:, None]).reshape(-1, 3), (T_[None] + len(V) * np.arange(n)[:, None, None]).reshape(-1, 3), m); o.visible_diffuse = o.visible_shadow = False; return o
+
+
+def pit(c):
+    """Eye level in the shell hole: two men on their knees, holding each other, the burning evening above the rim."""
+    import soldiers; s = Pit(c); eye = np.array(c.get('eye', [.55, -3.45, 1.0]), float); at = np.array(c.get('at', [0, 0, .60]), float); lens = c.get('lens', 27.); az = c.get('yaw', 0.); M = Matrix.Translation((*c.get('men', [0, 0]), 0)) @ Matrix.Rotation(rad(az), 4, 'Z'); d = np.load(R0 + '/work/pair/' + c.get('pair', 'two0.npz')); low = []
+    for k in ('south', 'north'):
+        o_ = d[k + '_o']; V = d[k + '_V']
+        for q in range(2):
+            sd = V[(V[:, 0] > o_[0, 0]) == bool(q)]; kn = sd[sd[:, 1] < sd[:, 1].min() + 9.]; w = kn[np.argsort(kn[:, 1])[:60]].mean(0); low.append(w)
+        for sg in ('left', 'right'): j = soldiers.body  # joints are read below
+    names = json.load(open(R0 + '/paths.json')); p = soldiers.body.Person(names['body'], names['h2b'], names['actors'] + '/son/base.npz'); ca, sa = math.cos(rad(az)), math.sin(rad(az)); mx, my = c.get('men', [0, 0]); W2 = lambda q: (mx + q[0] * ca + q[2] * sa, my + q[0] * sa - q[2] * ca); base = []
+    for k in ('south', 'north'):
+        for sg in ('left', 'right'):
+            kn, ft = d[k + '_o'][p.j(sg + '_knee')], d[k + '_o'][p.j(sg + '_foot')]; x, y = W2(kn); fx, fy = W2(ft); t = math.atan2(fy - y, fx - x); base.append((kn[1] - .062, x, y)); s.press.append([x, y, .15, .13, t, .035]); s.press.append([(x * .35 + fx * .65), (y * .35 + fy * .65), .26, .075, t, .018])
+    P0 = s.press; s.press = []; dz = float(np.mean([s.H(x, y) - h for h, x, y in base])) - .030; s.press = P0; M = Matrix.Translation((0, 0, dz)) @ M; s.log('men stand at', round(dz, 3)); s.men2 = soldiers.pair_of(R0 + '/work/pair/' + c.get('pair', 'two0.npz'), M)
+    hd = math.atan2(at[1] - eye[1], at[0] - eye[0]); da = s.fov(lens) / s.w * c.get('px', 1.5); s.ground(eye, hd, s.fov(lens) * .62, .32, 9000., da, max(eye[2], .8), near=c.get('bump', .35)); lv = s.pool(c.get('water', .012), 1.75) if c.get('water') is not None else None; s.rubble(c.get('crumbs', 9000), (-5.5, 5.5, -4.5, 6.5), clear=[(*W2((0, 0, 0)), .62)], eye=eye)
+    for k in c.get('props', []):
+        x, y, z, yaw, tx, ty, sc_ = k[1:8]; prop(k[0], Matrix.Translation((x, y, s.H(x, y) + z)) @ Matrix.Rotation(rad(yaw), 4, 'Z') @ Matrix.Rotation(rad(tx), 4, 'X') @ Matrix.Rotation(rad(ty), 4, 'Y') @ Matrix.Scale(sc_, 4), k[8] if len(k) > 8 else None, dark=k[9] if len(k) > 9 else .55)
+    if c.get('helmet'): x, y, z, yaw, tx, ty = c['helmet']; soldiers.lost_helmet(Matrix.Translation((x, y, s.H(x, y) + z)) @ Matrix.Rotation(rad(yaw), 4, 'Z') @ Matrix.Rotation(rad(tx), 4, 'X') @ Matrix.Rotation(rad(ty), 4, 'Y'))
+    if c.get('wire'): wire(s, c['wire'])
+    for x, y, h, r, i, lean in c.get('trunks', []): o = mesh_obj('trunk', *stump_mesh(i, h, r), charred()); o.matrix_world = Matrix.Translation((x, y, s.H(x, y) - .15)) @ Matrix.Rotation(rad(lean), 4, 'Y') @ Matrix.Rotation(i * 1.7, 4, 'Z')
+    for k in c.get('clouds', []): x, y = k['at']; card(k['name'], (x, y, s.H(x, y) + k.get('dz', -.5)), k['h'], eye, tuple(k.get('sun', [1., .72, .45])), tuple(k.get('sky', [.2, .21, .24])), tuple(k.get('albedo', [.5, .47, .44])), k.get('k', 1.), k.get('flip', False))
+    for x, y, z, e, col, r in c.get('lamps', []): T.lamp(s.sc, (x, y, z), e, tuple(col), r)
+    for k in c.get('keys', []): T.key(s.sc, *k)
+    c.get('embers') and floating(s, c['embers'], eye, at); s.daylight(c); s.cam(eye, at, lens, c.get('fstop', 0.), focus=float(np.linalg.norm(np.array(c['focus'], float) - eye)) if c.get('focus') else None); return s, lambda f: None
+
+
+SHOTS = dict(aerial=aerial, pit=pit)
 
 if __name__ == '__main__':
     c = json.loads(sys.argv[sys.argv.index('--') + 1]); t0 = time.time(); s, pose = SHOTS[c['shot']](c); print('built', round(time.time() - t0, 1), 's', flush=True); vol = bool(c.get('smoke') or c.get('volume')); T.settings(s.sc, c.get('w', 960), c.get('spp', 48), c.get('thr', .02), c.get('aspect', 2.388), c.get('bounces', 5), volume=vol, threads=c.get('threads', 0))
     if vol: s.sc.cycles.volume_bounces = c.get('vb', 1)
+    if 'border' in c: r = s.sc.render; r.use_border = r.use_crop_to_border = True; r.border_min_x, r.border_max_x, r.border_min_y, r.border_max_y = c['border']
     for f in c.get('frames', [0]): pose(f); print('frame', f, round(T.shoot(s.sc, c['out'] % f), 1), 's', flush=True)

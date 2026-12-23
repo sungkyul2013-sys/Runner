@@ -2,10 +2,11 @@
 import sys, json, numpy as np, cv2; sys.path.insert(0,'/home/user/Runner/su-film/src'); import body, bpy
 from body import rot, ex, ey, ez
 S='/tmp/claude-0/s/673020358756/scratchpad/'; P=json.load(open(S+'paths.json')); p=body.Person(P['body'],P['h2b'],P['actors']+'/son/base.npz')
-bpy.ops.wm.read_factory_settings(use_empty=True); bpy.ops.import_scene.gltf(filepath=S+'assets/objaverse/04c818c79b6548e0aad6b41e34a6ada1.glb'); H=[]
-for o in bpy.data.objects:
-    if o.type=='MESH': v=np.empty(len(o.data.vertices)*3); o.data.vertices.foreach_get('co',v); v=v.reshape(-1,3); M=np.array(o.matrix_world); H.append(v@M[:3,:3].T+M[:3,3])
-H=np.concatenate(H); print('helmet', H.min(0).round(2), H.max(0).round(2))
+import soldiers
+bpy.ops.wm.read_factory_settings(use_empty=True)
+def tris(o, M=np.eye(4)): me=o.data; v=np.empty(len(me.vertices)*3); me.vertices.foreach_get('co',v); v=v.reshape(-1,3)@M[:3,:3].T+M[:3,3]; me.calc_loop_triangles(); t=np.empty(len(me.loop_triangles)*3,np.int32); me.loop_triangles.foreach_get('vertices',t); return v,t.reshape(-1,3)
+parts,new,pm,st=soldiers.helmet(); L=[q for q in parts if not any(w in q[3] for w in ('patrone','bullet','ammo','strap'))]; b=max((q for q in parts if 'patrone' not in q[3] and 'band' not in q[3]),key=lambda q:q[2].prod()); sh=b[1]; k=.240/np.ptp(sh[:,0]); c0=np.array([(sh[:,0].max()+sh[:,0].min())/2,(sh[:,1].max()+sh[:,1].min())/2,sh[:,2].min()]); _,tt=tris(b[0]); STEEL=[((sh-c0)*k,tt)]; print('helmet',np.ptp(STEEL[0][0],axis=0).round(3))
+CAP=[tris(o) for o in soldiers.field_cap(soldiers.cloth('x',(.2,.2,.1),None))]; print('cap',[np.ptp(v,axis=0).round(3) for v,_ in CAP])
 def man(bow, nod, hat, lean=5, shrug=0):
     R={}; 
     for k,a in (('spine_1',lean),('spine_2',lean),('spine_3',lean),('neck',bow*.45),('head',bow*.55+nod)):
@@ -26,8 +27,8 @@ def person(cx,cy,sc,flip,bow,nod,hat):
         if smooth: t,_=splprep(np.r_[q,q[:1]].T,s=0,per=True); q=np.stack(splev(np.linspace(0,1,160),t),-1)
         q3=np.c_[np.zeros(len(q)),q[:,1],q[:,0]]@Gh.T; pts=np.stack([cx+q3[:,2]*flip*sc, cy-q3[:,1]*sc],-1); cv2.fillPoly(m,[(pts*8).round().astype(np.int32)],255,cv2.LINE_AA,3)
     Vh=p.head(HB['V'].astype(float), GG, OO)-[0,y0,oh0]; draw(Vh,HB['quads'],cx,cy,sc,flip,m)       # his real head, eyes on the page
-    if hat=='steel': shape([(.158,.108),(.132,.140),(.124,.180),(.098,.222),(.050,.248),(-.005,.254),(-.062,.243),(-.112,.206),(-.136,.150),(-.150,.100),(-.160,.074),(-.120,.070),(-.040,.078),(.050,.090),(.120,.104)])
-    else: shape([(.104,.120),(.116,.158),(.104,.196),(.060,.216),(.0,.226),(-.060,.212),(-.104,.184),(-.114,.140),(-.108,.096),(-.040,.094),(.040,.102)]); shape([(.060,.150),(.112,.132),(.148,.106),(.166,.084),(.160,.078),(.132,.090),(.100,.104),(.060,.110)])
+    parts=STEEL if hat=='steel' else CAP; at,pitch,sc_=((0,.074,.010),-2.,1.) if hat=='steel' else ((0,.110,.006),-8.,1.0); R=Gh@rot(ex,pitch)
+    for v,t in parts: v=v.copy(); draw((np.stack([v[:,0],v[:,2],-v[:,1]],1)*sc_)@R.T+Gh@np.array(at),t,cx,cy,sc,flip,m)
     return m
-sc=1650; A=person(560,560,sc,1,13,3,'cap'); B=person(1860,590,sc,-1,17,4,'steel'); mask=np.maximum(A,B); cv2.imwrite(S+'work/shadowmen.png',mask)
-import props, sheet as Sh; sh=Sh.Sheet(S+'assets/paper/world',S+'assets/pulp'); out=props.veil_image(S+'work/veil.hdr',mask/255.,sh,glow=(.5,.60),spread=.26,blur=6.5); cv2.imwrite(S+'renders/check/veil.jpg',(np.clip(cv2.resize(out,None,fx=.5,fy=.5),0,1)**(1/2.2)*255)[...,::-1].astype(np.uint8))
+sc=1950; A=person(500,600,sc,1,7,2,'cap'); B=person(1900,620,sc,-1,9,3,'steel'); mask=np.maximum(A,B); cv2.imwrite(S+'work/shadowmen.png',mask)
+import props, sheet as Sh; sh=Sh.Sheet(S+'assets/paper/world',S+'assets/pulp'); out=props.veil_image(S+'work/veil.hdr',mask/255.,sh,glow=(.5,.60),spread=.26,blur=3.2); cv2.imwrite(S+'renders/check/veil.jpg',(np.clip(cv2.resize(out,None,fx=.5,fy=.5),0,1)**(1/2.2)*255)[...,::-1].astype(np.uint8))
