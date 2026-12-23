@@ -36,7 +36,7 @@ void main(){
 
 const FRAG = LIT + /* glsl */ `
 in vec3 vP; in vec3 vR; in float vM; flat in int vG; layout(location=0) out vec4 o;
-uniform sampler2DArray uImg, uMask, uNrm, uWave; uniform vec2 uImgO[6], uNrmO[9]; uniform float uFade[9]; uniform vec2 uWind; uniform float uWaveT, uDetOn;
+uniform sampler2DArray uImg, uMask, uNrm, uWave; uniform vec2 uImgO[6], uNrmO[9]; uniform float uFade[9]; uniform vec2 uWind; uniform float uWaveT, uDetOn, uFields; uniform vec2 uCamF; uniform vec4 uRun[3];
 uniform vec4 uCrater[8]; uniform vec3 uDeep;
 vec3 nrm(int g){ vec2 uv = (vP.xz+uNrmO[g])/(1024.*exp2(float(g))) + .5/256.; vec3 a = texture(uNrm, vec3(uv, float(g))).xyz*2.-1.; return vec3(a.x, a.z, a.y); }
 vec3 waves(vec2 p, float dist, out float var){
@@ -46,6 +46,14 @@ vec3 waves(vec2 p, float dist, out float var){
   vec4 s1 = mix(texture(uWave,vec3(a,f0)), texture(uWave,vec3(a,f1)), k), s2 = mix(texture(uWave,vec3(b,f0)), texture(uWave,vec3(b,f1)), k), s3 = mix(texture(uWave,vec3(c,f0)), texture(uWave,vec3(c,f1)), k);
   vec2 sl = (s1.xy*2.-1.)*.55 + (s2.xy*2.-1.)*.42 + (s3.xy*2.-1.)*.35; float fd = smoothstep(4500.,150.,dist);
   var = mix(.035, .004, fd) + .02*smoothstep(60.,900.,dist); return normalize(vec3(-sl.x*mix(.22,1.,fd)*.42, 1., -sl.y*mix(.22,1.,fd)*.42));
+}
+// farmland seen from above: parcels in blocks, each with its own crop, earth banks between them and lanes around
+vec3 parcels(vec2 w, float dist){
+  vec2 c0 = w/1500.+(vec2(vnoise(w*.0013),vnoise(w*.0013+17.))-.5)*.7, C = floor(c0); float an = hash12(C+5.)*1.5-.75, co = cos(an), si = sin(an); vec2 p = vec2(co*w.x+si*w.y, co*w.y-si*w.x);
+  float px = max(dist*.0011,.02), row = floor(p.y/96.); p.x += hash12(vec2(row,C.x))*60.; float bw = 168.+floor(hash12(vec2(row,C.y+9.))*3.)*42., bi = floor(p.x/bw); vec2 f = vec2(fract(p.x/bw)*bw, fract(p.y/96.)*96.); float hb = hash12(vec2(bi,row)+C*31.), pw = hb < .24 ? 21. : hb < .7 ? 30. : 42.; float pi = floor(f.x/pw), h = hash12(vec2(pi+bi*7.,row*3.)+C*13.), h2 = fract(h*57.31);
+  vec3 t = h < .3 ? vec3(1.32,1.12,.86) : h < .5 ? vec3(1.02,.92,.82) : h < .66 ? vec3(.66,.94,.62) : h < .82 ? vec3(1.62,1.32,.66) : h < .95 ? vec3(.72,.66,.62) : vec3(2.5,2.62,2.9); t *= .86+.28*h2; // stubble, straw, winter barley, late rice, ploughed, plastic tunnels
+  float ex = min(fract(f.x/pw),1.-fract(f.x/pw))*pw, lx = min(f.x,bw-f.x), ly = min(f.y,96.-f.y); float run = dot(vec2(f.x,f.y),h2 < .5 ? vec2(1.,0.) : vec2(0.,1.)); if (h > .3 && dist < 1500.) t *= 1.+.16*sin(run*(h > .95 ? 1.05 : 2.9))*smoothstep(1500.,300.,dist)*smoothstep(.5,.12,px); // furrows
+  t = mix(t, vec3(.82,1.02,.62), (1.-smoothstep(.5,.5+px*1.4,ex))*min(1.,.8/px)*.9); float lane = (1.-smoothstep(1.7,1.7+px*1.4,min(lx,ly)))*min(1.,2.6/px); return mix(t, vec3(1.7,1.62,1.62), lane*.8);
 }
 void main(){
   int g = vG, l = max(g-3,0); float dist = length(vP), m = g>=3 ? vM : 1.-uFade[3];
@@ -98,6 +106,8 @@ void main(){
       float cn = vnoise(w*.12)+vnoise(w*.31)*.6; s.ao = mix(1.,.72+.28*cn,tree*smoothstep(9000.,1500.,dist)); s.n = normalize(n+vec3(vnoise(w*.13+7.)-.5,0.,vnoise(w*.13+31.)-.5)*tree*.8*smoothstep(9000.,1500.,dist));
     }
     if (uWet>0.) { float pud = smoothstep(.55,.75,vnoise(w*.12)*.6+vnoise(w*.5)*.4)*(1.-veg)*uWet; s.alb *= mix(1.,.62,uWet*(1.-tree*.5)); s.rough = mix(s.rough, .5, uWet*.5); s.rough = mix(s.rough,.06,pud*step(.985,n.y)); s.n = mix(s.n, vec3(0,1,0), pud); s.spec=.5; }
+    // crops only in open country, not on a lawn in town
+    float crop = smoothstep(.2,.34,veg)*smoothstep(.2,.06,tree)*smoothstep(.05,.018,slope)*smoothstep(26.,70.,sd)*smoothstep(16000.,7000.,dist)*smoothstep(900.,500.,uCamAlt+vP.y); if (crop > .01) { int lc = min(l+3,5); vec3 mc = texture(uMask, vec3((vP.xz+uImgO[lc])/(8192.*exp2(float(lc))),float(lc))).rgb; crop *= smoothstep(.62,.8,mc.b)*smoothstep(.55,.3,mc.g); } if (crop>.01 && uFields>.0) { vec2 wf = vP.xz+uCamF; for (int i=0;i<3;i++) { vec2 a = wf-uRun[i].xy, b = uRun[i].zw-uRun[i].xy; float t = saturate(dot(a,b)/max(dot(b,b),1.)); crop *= smoothstep(540.,570.,length(a-b*t)); } vec2 isl = abs(wf-vec2(6500.,-500.)); crop *= step(1., max(isl.x/2700., isl.y/1700.)); if (crop>.01) s.alb *= mix(vec3(1.), parcels(wf,dist), crop*uFields); }
     float snow = smoothstep(.5,.62,lum); if (snow>0.) { s.rough = mix(s.rough,.55,snow); s.spec = .5; }
     // city glow at night when there is no geometry for it
     if (uNight>.01) { float city = smoothstep(.45,.1,msk.b)*smoothstep(1500.,6000.,dist); if (city>0.) { vec2 cc = floor(w/38.); float hh = hash12(cc); vec2 cf = fract(w/38.)-.5; s.emit += mix(vec3(1.,.62,.28),vec3(.85,.92,1.),step(.72,hash12(cc+7.)))*city*uNight*(.012+step(.55,hh)*exp(-dot(cf,cf)*26.)*.55); } }
@@ -119,7 +129,7 @@ export class Terrain {
     for (let l = 0; l < NL; l++) { this.iTex.fill(l, SEA); this.mTex.fill(l, [0, 0, .3, 1]); }
     for (let g = 0; g < G; g++) { this.lv.push({ s: 4 * 2 ** g, T: 256 * 2 ** g, h: new Float32Array(W * W), m: g >= D0 ? new Uint8Array(512 * 512 * 4) : null, own: new Int32Array(32).fill(-1e9), old: new Uint8Array(16), ti: 1e9, tj: 1e9, fade: 0, on: g >= D0, dirty: false }); this.hTex.put(0, 0, g, W, W, this.lv[g].h); this.nTex.fill(g, [.5, .5, 1, 1]); }
     this.geo = new THREE.InstancedBufferGeometry(); this.aBlk = new THREE.InstancedBufferAttribute(this.blk, 4); this.aBlk.setUsage(THREE.DynamicDrawUsage); this.geo.setAttribute('aBlk', this.aBlk); this.grid();
-    this.u = { ...U, uH: { value: this.hTex.tex }, uNrm: { value: this.nTex.tex }, uImg: { value: this.iTex.tex }, uMask: { value: this.mTex.tex }, uWave: { value: null }, uWaveT: { value: 0 }, uDetOn: { value: 0 }, uDeep: { value: new THREE.Vector3(.004, .017, .026) },
+    this.u = { ...U, uH: { value: this.hTex.tex }, uNrm: { value: this.nTex.tex }, uImg: { value: this.iTex.tex }, uMask: { value: this.mTex.tex }, uWave: { value: null }, uWaveT: { value: 0 }, uDetOn: { value: 0 }, uFields: { value: 1 }, uCamF: { value: new THREE.Vector2() }, uRun: { value: [0, 1, 2].map(() => new THREE.Vector4(1e6, 1e6, 1e6, 1e6)) }, uDeep: { value: new THREE.Vector3(.004, .017, .026) },
       uCell: { value: new Int32Array(18) }, uFrac: { value: new Float32Array(18) }, uFade: { value: new Float32Array(9) }, uStep: { value: tier.terrainHalf ? 2 : 1 }, uImgO: { value: new Float32Array(12) }, uNrmO: { value: new Float32Array(18) }, uCrater: { value: Array.from({ length: 8 }, () => new THREE.Vector4(0, 0, 0, 0)) } };
     this.mat = new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: VERT, fragmentShader: FRAG, uniforms: this.u, side: THREE.FrontSide });
     this.mesh = new THREE.Mesh(this.geo, this.mat); this.mesh.frustumCulled = false; this.mesh.matrixAutoUpdate = false;
@@ -228,7 +238,9 @@ export class Terrain {
   }
   // ---------------- per frame
   instant = false;
+  /** runways (x0, z0, x1, z1): no crops beside them */ runs: number[][] = []; private rT = 0;
   update(dt: number, camera: THREE.PerspectiveCamera, speed: number) {
+    this.u.uCamF.value.set(cam.x, cam.z); if ((this.rT -= dt) <= 0 && this.runs.length) { this.rT = 1; const D = (r: number[]) => { const u = r[2] - r[0], v = r[3] - r[1], t = Math.max(0, Math.min(1, ((cam.x - r[0]) * u + (cam.z - r[1]) * v) / (u * u + v * v))); return Math.hypot(r[0] + u * t - cam.x, r[1] + v * t - cam.z); }; [...this.runs].sort((p, q) => D(p) - D(q)).slice(0, 3).forEach((r, i) => this.u.uRun.value[i].set(r[0], r[1], r[2], r[3])); }
     const agl = cam.y - this.height(cam.x, cam.z); this.gmin = agl > 5000 ? 4 : agl > 1500 || speed > 420 ? 3 : agl > 500 || speed > 200 ? 2 : agl > 180 ? 1 : 0; let budget = this.instant ? 999 : 4.2, waiting = 0; if (this.instant) dt = 9;
     for (let g = G - 1; g >= 0; g--) {
       const L = this.lv[g], ci = Math.floor((cam.x + HALF) / L.T + .5), cj = Math.floor((cam.z + HALF) / L.T + .5); let ok = true;

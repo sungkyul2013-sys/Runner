@@ -84,7 +84,7 @@ export class Props {
   /** street lamps and aircraft warning lights as seen from the air */
   private points(c: Chunk) {
     this.unpoint(c.key); const d = c.d!; const P: number[] = [], K: number[] = []; for (let i = 0; i < d.pr.length; i += 8) if (d.pr[i] === PR.LAMP) { const s = d.pr[i + 5] ? 1.3 : 1, a = d.pr[i + 4], w = d.pr[i + 6] % 3 < 1; P.push(d.pr[i + 1] + Math.sin(a) * 2 * s, d.pr[i + 2] + 8.05 * s, d.pr[i + 3] + Math.cos(a) * 2 * s, .3); K.push(...(w ? [1, .62, .3, 0] : [1, .86, .68, 0])); }
-    for (let i = 0; i < d.nBox; i++) { const o = i * 7, h = d.ob[o + 3]; if (h < 58) continue; const hx = d.ob[o + 4], hz = d.ob[o + 5], C = Math.cos(d.ob[o + 6]), S = Math.sin(d.ob[o + 6]); for (const [a, b] of [[1, 1], [-1, -1], [1, -1], [-1, 1]]) for (const y of h > 130 ? [h + .6, h * .5] : [h + .6]) { const u = a * hx, w = b * hz; P.push(d.ob[o] + u * C - w * S, d.ob[o + 2] + y, d.ob[o + 1] + u * S + w * C, .55); K.push(1, .045, .02, 1); } }
+    for (let i = 0; i < d.nBox; i++) { const o = i * 7, h = d.ob[o + 3]; if (h < 96) continue; const hx = d.ob[o + 4], hz = d.ob[o + 5], C = Math.cos(d.ob[o + 6]), S = Math.sin(d.ob[o + 6]); for (const [a, b] of h > 150 ? [[1, 1], [-1, -1], [1, -1], [-1, 1]] : [[1, 1], [-1, -1]]) for (const y of h > 190 ? [h + .6, h * .5] : [h + .6]) { const u = a * hx, w = b * hz; P.push(d.ob[o] + u * C - w * S, d.ob[o + 2] + y, d.ob[o + 1] + u * S + w * C, .34); K.push(.5, .02, .01, 1); } }
     if (!P.length) return; const m = this.cloud(P, K, c.x0, c.z0); this.lights.set(c.key, m); this.e.fx.add(m);
   }
   setExtra(k: string, P: number[], K: number[], x: number, z: number) { this.unpoint(k); if (P.length) { const m = this.cloud(P, K, x, z); this.lights.set(k, m); this.e.fx.add(m); } }

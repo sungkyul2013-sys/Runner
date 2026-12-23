@@ -59,7 +59,7 @@ vec2 transUv(float r, float mu){
   float dmin = Rt-r, dmax = rho+H;
   return vec2((d-dmin)/(dmax-dmin), rho/H);
 }
-vec3 transmittance(float altKm, float mu){ return textureLod(uTrans, transUv(clamp(Rg+altKm, Rg+.0005, Rt-.001), mu), 0.).rgb; }
+vec3 transmittance(float altKm, float mu){ float dip = sqrt(max(altKm,0.)*2./Rg); return textureLod(uTrans, transUv(clamp(Rg+altKm, Rg+.0005, Rt-.001), mu), 0.).rgb*smoothstep(-dip-.017,-dip+.004,mu); }
 /** sky-view LUT lookup for a world direction */
 vec2 skyUv(vec3 d, float altKm, vec3 sun){
   float vh = Rg+max(altKm,.0005), beta = acos(clamp(sqrt(vh*vh-Rg*Rg)/vh,-1.,1.)), zh = PI-beta;
@@ -134,7 +134,7 @@ vec3 lamps(vec3 p, vec3 n){ // light pools below the street lamps, plus what the
   if (uNight < .02) return vec3(0.);
   vec2 uv = (p.xz+uLampP.xy)*uLampP.z+.5, e = abs(uv-.5); float h = p.y+uCamAlt-uLampP.w, in_ = smoothstep(.5,.42,max(e.x,e.y)); vec3 all = textureLod(uLampT, vec2(.5), 9.).rgb;
   vec3 d = textureLod(uLampT, uv, 0.).rgb*smoothstep(17.,5.,h)*smoothstep(-30.,-6.,h)*in_*(.42+.58*n.y), g = mix(all, textureLod(uLampT, uv, 4.6).rgb, in_);
-  return (d + g*(.2*exp(-max(h,0.)/30.)+.022)*(.8-.35*n.y) + all*.012*(.6+.4*n.y))*uNight;
+  return (d + g*(.3*exp(-max(h,0.)/34.)+.034)*(.8-.35*n.y) + all*.017*(.6+.4*n.y))*uNight;
 }
 vec4 occTap(sampler2D t, vec4 P, vec3 p, float w){
   vec2 uv = (p.xz+P.xy)*P.z+.5, e = abs(uv-.5); float k = smoothstep(.49,.43,max(e.x,e.y)); if (k <= 0.) return vec4(0.,.5,0.,1.);
