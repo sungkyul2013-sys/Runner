@@ -1,0 +1,224 @@
+"""The two men in the shell hole, dressed in clothes that were cut, sewn and simulated (uniform2.py, uniform_fine.py): seams and stitching from
+stitch.py, webbing, pouches, straps, boots that bend at ankle and ball, puttees, a soft cap, bare muddy hands, cropped hair."""
+import bpy, os, sys, math, json, numpy as np
+from mathutils import Matrix, Vector
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from actor import G, nodes, mesh_obj, set_co, set_attr, Z
+import body, subdiv, manview, headmesh as hm, paperworld as W, fields as F, soldiers as old, stitch, tailor, uniform2, uniform
+from body import rot, ex, ey, ez
+from inkman import nrm
+from scipy.spatial import cKDTree
+
+R0 = os.environ.get('S0', '/tmp/claude-0/s/673020358756/scratchpad'); ss = tailor.ss; MAPS = R0 + '/work/uni2/maps/'
+OLIVE, KHAKI = (.088, .086, .047), (.205, .158, .092)
+
+
+def photo(g, tex, f, vec, data, box=None): n = g.img(f'{manview.TEX}{tex}/{f}.jpg', data, 'Linear', 'REPEAT', vec); (box and [setattr(n, 'projection', 'BOX'), setattr(n, 'projection_blend', box)]); return n.outputs[0]
+
+
+def mud_layer(g, ob, amount, dry=.6):
+    """Caked and splashed earth from photographs. Returns (mask, colour, height in metres, gloss)."""
+    mp = g.new('Mapping'); g.set(mp, 'Vector', ob); mp.inputs['Scale'].default_value = (3.1,) * 3; col = photo(g, 'brown_mud_dry', 'Diffuse', mp.outputs[0], False, .3); hh = g.new('RGBToBW'); g.set(hh, 0, photo(g, 'brown_mud_dry', 'Displacement', mp.outputs[0], True, .3)); a = g.new('TexNoise', Scale=9., Detail=7., Roughness=.62); g.set(a, 'Vector', ob); b = g.new('TexNoise', Scale=70., Detail=5., Roughness=.6); g.set(b, 'Vector', ob); f = g.new('TexNoise', Scale=420., Detail=2.); g.set(f, 'Vector', ob)
+    e = g.m('ADD', g.m('ADD', amount, g.m('MULTIPLY', g.m('SUBTRACT', a.outputs[0], .5), 1.25)), g.m('ADD', g.m('MULTIPLY', g.m('SUBTRACT', b.outputs[0], .5), .75), g.m('MULTIPLY', g.m('SUBTRACT', f.outputs[0], .5), .30))); mk = g.ramp(e, .52, .66); thin = g.ramp(e, .26, .62); c = g.mix(g.ramp(e, .60, .95), g.mix(1., col, (.72, .60, .50, 1), 'MULTIPLY'), g.mix(1., col, (.34, .27, .215, 1), 'MULTIPLY')); h = g.m('MULTIPLY', mk, g.m('ADD', .0009, g.m('ADD', g.m('MULTIPLY', hh.outputs[0], .0030), g.m('MULTIPLY', b.outputs[0], .0016)))); return mk, thin, c, h, g.ramp(e, .74, 1.05)
+
+
+def cotton(name, base, maps, size, quilt=0., grime=.35, bleach=1.):
+    """Washed herringbone cotton. The pattern sheet gives seams, stitches, sweat and wear; attributes give height above the mud."""
+    m, t, out = nodes(name); g = G(t); uv = g.new('UVMap', {'uv_map': 'UVMap'}).outputs[0]; h16 = g.new('RGBToBW'); g.set(h16, 0, g.img(maps + '_h.png', True, 'Cubic', 'EXTEND', uv).outputs[0]); mk = g.new('SeparateColor'); g.set(mk, 0, g.img(maps + '_m.png', True, 'Linear', 'EXTEND', uv).outputs[0]); thread, sweat, fade = mk.outputs; fl = g.new('Mapping'); g.set(fl, 'Vector', uv); fl.inputs['Scale'].default_value = (size,) * 3; q = g.new('SeparateXYZ'); g.set(q, 0, fl.outputs[0]); u, v = q.outputs[0], q.outputs[1]; ob = g.new('TexCoord').outputs['Object']
+    side = g.m('SUBTRACT', g.m('MULTIPLY', g.m('FLOORED_MODULO', g.m('FLOOR', g.m('DIVIDE', u, .0085)), 2.), 2.), 1.); rib = g.m('SINE', g.m('MULTIPLY', g.m('ADD', v, g.m('MULTIPLY', side, u)), 2 * math.pi / .00150)); yarn = g.new('TexNoise', Scale=1., Detail=2.); ym = g.new('Mapping'); g.set(ym, 'Vector', fl.outputs[0]); ym.inputs['Scale'].default_value = (2600, 260, 1); g.set(yarn, 'Vector', ym.outputs[0]); slub = g.new('TexNoise', Scale=1., Detail=2.); sm = g.new('Mapping'); g.set(sm, 'Vector', fl.outputs[0]); sm.inputs['Scale'].default_value = (55, 1500, 1); g.set(slub, 'Vector', sm.outputs[0]); big = g.new('TexNoise', Scale=5.2, Detail=5., Roughness=.6); g.set(big, 'Vector', ob); mid = g.new('TexNoise', Scale=38., Detail=6., Roughness=.62); g.set(mid, 'Vector', ob); geo = g.new('NewGeometry'); pt = geo.outputs['Pointiness']
+    c = g.mix(g.ramp(big.outputs[0], .30, .70), (*[x * .80 for x in base], 1), (*[x * 1.16 for x in base], 1)); pale = tuple(min(1, x * 1.75 * bleach + .016) for x in base); w = g.m('ADD', g.ramp(fade, .30, .95), g.m('MULTIPLY', g.ramp(g.m('ADD', pt, g.m('MULTIPLY', g.m('SUBTRACT', mid.outputs[0], .5), .05)), .505, .575), .55), clamp=True); c = g.mix(g.m('MULTIPLY', w, .62), c, (*pale, 1)); c = g.mix(1., c, g.mix(g.m('ADD', .5, g.m('MULTIPLY', g.m('ADD', g.m('MULTIPLY', rib, .22), g.m('ADD', g.m('SUBTRACT', yarn.outputs[0], .5), g.m('MULTIPLY', g.m('SUBTRACT', slub.outputs[0], .5), .9))), .75), clamp=True), (.74, .74, .74, 1), (1.22, 1.22, 1.22, 1)), 'MULTIPLY'); c = g.mix(g.m('MULTIPLY', thread, .60), c, (*[min(1, x * 2.1 + .02) for x in base], 1)); cav = g.ramp(pt, .492, .440); c = g.mix(g.m('MULTIPLY', cav, .55), c, (*[x * .34 for x in (base[0], base[1] * .92, base[2] * .85)], 1))
+    dirt = g.m('MULTIPLY', g.ramp(g.m('ADD', mid.outputs[0], g.m('MULTIPLY', big.outputs[0], .6)), .72, 1.05), grime); c = g.mix(dirt, c, (.085, .062, .042, 1)); low = g.attr('low').outputs['Fac']; mm, thin, mc, mh, wetm = mud_layer(g, ob, g.m('ADD', low, g.m('MULTIPLY', cav, .10))); soak = g.m('MAXIMUM', g.m('MULTIPLY', sweat, .85), g.ramp(g.m('ADD', low, g.m('MULTIPLY', g.m('SUBTRACT', big.outputs[0], .5), .9)), .42, .72)); c = g.mix(g.m('MULTIPLY', soak, .62), c, g.mix(1., c, (.36, .35, .34, 1), 'MULTIPLY')); c = g.mix(g.m('MULTIPLY', thin, .55), c, mc); c = g.mix(mm, c, mc)
+    H = g.m('ADD', g.m('MULTIPLY', g.m('ADD', g.m('MULTIPLY', h16.outputs[0], stitch.SPAN), stitch.LOW), .00095), g.m('ADD', g.m('MULTIPLY', rib, .000050), g.m('ADD', g.m('MULTIPLY', yarn.outputs[0], .00013), g.m('MULTIPLY', slub.outputs[0], .00012)))); H = g.m('MULTIPLY', H, g.m('SUBTRACT', 1., g.m('MULTIPLY', mm, .75))); H = g.m('ADD', H, mh)
+    if quilt: qq = g.m('ABSOLUTE', g.m('SINE', g.m('MULTIPLY', u, math.pi / quilt))); H = g.m('ADD', H, g.m('MULTIPLY', g.m('POWER', qq, .45), .0034)); c = g.mix(g.m('MULTIPLY', g.ramp(qq, .22, .0), .45), c, (*[x * .35 for x in base], 1))
+    bp = g.new('Bump', Strength=1., Distance=1., Height=H); p = g.new('BsdfPrincipled'); g.set(p, 'Base Color', c); g.set(p, 'Roughness', g.m('SUBTRACT', .90, g.m('ADD', g.m('MULTIPLY', soak, .26), g.m('MULTIPLY', g.m('MULTIPLY', mm, wetm), .38)))); g.set(p, 'Specular IOR Level', .30); g.set(p, 'Sheen Weight', g.m('MULTIPLY', g.m('SUBTRACT', 1., mm), .10)); g.set(p, 'Sheen Roughness', .45); g.set(p, 'Normal', bp.outputs[0]); t.links.new(p.outputs[0], out.inputs[0]); return m
+
+
+def webbing(name, base, along=.0030, mud=.3):
+    """Woven cotton strap: heavy ribs across, stitched edges, frayed and dirty. UV: metres along, metres across."""
+    m, t, out = nodes(name); g = G(t); uv = g.new('UVMap', {'uv_map': 'UVMap'}).outputs[0]; q = g.new('SeparateXYZ'); g.set(q, 0, uv); u, v = q.outputs[0], q.outputs[1]; ob = g.new('TexCoord').outputs['Object']; r = g.m('SINE', g.m('MULTIPLY', u, 2 * math.pi / along)); c2 = g.m('SINE', g.m('MULTIPLY', v, 2 * math.pi / .0016)); n = g.new('TexNoise', Scale=60., Detail=6., Roughness=.6); g.set(n, 'Vector', ob); f = g.new('TexNoise', Scale=900., Detail=2.); g.set(f, 'Vector', ob); geo = g.new('NewGeometry'); w = g.ramp(g.m('ADD', geo.outputs['Pointiness'], g.m('MULTIPLY', g.m('SUBTRACT', n.outputs[0], .5), .10)), .50, .58); c = g.mix(g.ramp(n.outputs[0], .3, .7), (*[x * .72 for x in base], 1), (*[x * 1.2 for x in base], 1)); c = g.mix(g.m('MULTIPLY', w, .6), c, (*[min(1, x * 1.9 + .02) for x in base], 1)); c = g.mix(1., c, g.mix(g.m('ADD', .5, g.m('MULTIPLY', g.m('MULTIPLY', r, c2), .5)), (.72, .72, .72, 1), (1.18, 1.18, 1.18, 1)), 'MULTIPLY'); low = g.attr('low').outputs['Fac']; mm, thin, mc, mh, wetm = mud_layer(g, ob, g.m('ADD', low, mud * .55)); c = g.mix(g.m('MULTIPLY', thin, .6), c, mc); c = g.mix(mm, c, mc); st = g.m('MULTIPLY', g.attr('stitch').outputs['Fac'], 1.); c = g.mix(g.m('MULTIPLY', st, .5), c, (*[min(1, x * 2.) for x in base], 1)); H = g.m('ADD', g.m('ADD', g.m('MULTIPLY', r, .00016), g.m('MULTIPLY', c2, .00008)), g.m('ADD', g.m('MULTIPLY', f.outputs[0], .00022), g.m('ADD', mh, g.m('MULTIPLY', st, -.0005)))); bp = g.new('Bump', Strength=1., Distance=1., Height=H); p = g.new('BsdfPrincipled'); g.set(p, 'Base Color', c); g.set(p, 'Roughness', .86); g.set(p, 'Specular IOR Level', .28); g.set(p, 'Normal', bp.outputs[0]); t.links.new(p.outputs[0], out.inputs[0]); return m
+
+
+def skin(name, base=(.385, .222, .150), mud=.35, red=.5):
+    """Sunburnt, sweaty skin with fine creases, dust ground into it and mud drying on it."""
+    m, t, out = nodes(name); g = G(t); ob = g.new('TexCoord').outputs['Object']; n = g.new('TexNoise', Scale=26., Detail=6., Roughness=.6); g.set(n, 'Vector', ob); n2 = g.new('TexNoise', Scale=160., Detail=5., Roughness=.6); g.set(n2, 'Vector', ob); v = g.new('TexVoronoi', {'feature': 'DISTANCE_TO_EDGE'}, Scale=760.); g.set(v, 'Vector', ob); v2 = g.new('TexVoronoi', {'feature': 'DISTANCE_TO_EDGE'}, Scale=300., Randomness=1.); g.set(v2, 'Vector', ob); geo = g.new('NewGeometry'); pt = geo.outputs['Pointiness']; cav = g.ramp(pt, .497, .435); top = g.ramp(pt, .505, .56); c = g.mix(g.ramp(n.outputs[0], .32, .68), (*[x * .84 for x in base], 1), (*[x * 1.10 for x in base], 1)); c = g.mix(g.m('MULTIPLY', top, red * .8), c, (base[0] * 1.12, base[1] * .74, base[2] * .70, 1)); c = g.mix(g.m('MULTIPLY', cav, .75), c, (base[0] * .40, base[1] * .30, base[2] * .26, 1)); lines = g.ramp(v2.outputs[0], .035, .0); c = g.mix(g.m('MULTIPLY', lines, .20), c, (base[0] * .5, base[1] * .4, base[2] * .35, 1)); low = g.attr('low').outputs['Fac']; mm, thin, mc, mh, wetm = mud_layer(g, ob, g.m('ADD', g.m('ADD', low, mud), g.m('MULTIPLY', cav, .30))); c = g.mix(g.m('MULTIPLY', thin, .60), c, g.mix(.5, c, mc)); c = g.mix(mm, c, mc)
+    H = g.m('ADD', g.m('ADD', g.m('MULTIPLY', g.ramp(v.outputs[0], 0., .10), .000045), g.m('MULTIPLY', lines, -.00010)), g.m('ADD', g.m('MULTIPLY', n2.outputs[0], .00016), mh)); bp = g.new('Bump', Strength=1., Distance=1., Height=H); p = g.new('BsdfPrincipled', {'subsurface_method': 'RANDOM_WALK_SKIN'}); g.set(p, 'Base Color', c); g.set(p, 'Subsurface Weight', g.m('SUBTRACT', 1., mm)); g.set(p, 'Subsurface Radius', (1., .36, .20)); g.set(p, 'Subsurface Scale', .0022); g.set(p, 'Roughness', g.m('ADD', g.m('ADD', .40, g.m('MULTIPLY', n2.outputs[0], .16)), g.m('MULTIPLY', thin, .22))); g.set(p, 'IOR', 1.42); g.set(p, 'Coat Weight', g.m('MULTIPLY', g.m('SUBTRACT', 1., thin), .16)); g.set(p, 'Coat Roughness', .28); g.set(p, 'Normal', bp.outputs[0]); t.links.new(p.outputs[0], out.inputs[0]); return m
+
+
+def smooth_path(P, N, sig, lift):
+    """A strap bridges the valleys: smooth the line, then raise it until it clears the cloth."""
+    k = np.exp(-.5 * (np.arange(-3 * sig, 3 * sig + 1) / sig) ** 2); k /= k.sum(); n = len(k) // 2; f = lambda a: np.stack([np.convolve(np.r_[np.repeat(a[:1, j], n), a[:, j], np.repeat(a[-1:, j], n)], k, 'valid') for j in range(a.shape[1])], 1); S, M = f(P), nrm(f(N)); h = ((P - S) * M).sum(1); up = np.array([h[max(0, i - n // 2):i + n // 2 + 1].max() for i in range(len(h))]); up = f(up[:, None])[:, 0]; return S + M * (np.maximum(up, 0) + lift)[:, None], M
+
+
+def ribbon(name, C, N, width, thick, mat, along=None):
+    """A flat strap through the points C with its flat side towards N."""
+    T = nrm(np.gradient(C, axis=0)); B = nrm(np.cross(T, N)); N = nrm(np.cross(B, T)); w, h = width / 2, thick / 2; sec = np.array([[-w, -h], [-w * 1.01, 0], [-w, h], [-w * .8, h * 1.15], [0, h * 1.05], [w * .8, h * 1.15], [w, h], [w * 1.01, 0], [w, -h], [0, -h]]); V = C[:, None] + B[:, None] * sec[None, :, :1] + N[:, None] * sec[None, :, 1:]; n, k = V.shape[:2]; i = np.arange(n * k).reshape(n, k); j = np.roll(i, -1, 1); f = np.stack([i[:-1], j[:-1], j[1:], i[1:]], -1).reshape(-1, 4); l = np.r_[0, np.cumsum(np.linalg.norm(np.diff(C, axis=0), axis=1))]; U = np.stack([np.repeat(l[:, None], k, 1), np.broadcast_to(sec[None, :, 0], (n, k))], -1).reshape(-1, 2); o = mesh_obj(name, Z(V.reshape(-1, 3)), f, mat, U[f].reshape(-1, 2)); set_attr(o, 'stitch', np.zeros(n * k)); return o
+
+
+class Soldier:
+    def __init__(s, p, who, d, place, ground=None, cap=None, fine=1):
+        s.p, s.who, s.south = p, who, who == 'south'; south = s.south; s.M = bpy.data.objects.new(who, None); bpy.context.scene.collection.objects.link(s.M); s.M.matrix_world = place; s.o = []; s.V, s.G, s.J = d[who + '_V'], d[who + '_G'], d[who + '_o']; s.ground = ground or (lambda x, z: 0 * x); col = OLIVE if south else KHAKI; s.col = col; s.flat = {}
+        for q in ('trousers', 'jacket'):
+            T, uv, pid, X, nm = (d[f'{who}_{q}_{k}'] for k in ('T', 'uv', 'pid', 'X', 'names')); T, pid = T.astype(np.int64), pid.astype(int); g, mp = s.maps(q); size = s.size; at = stitch.Atlas.uv(s.atlas, uv.astype(float), pid); sh = subdiv.Shell(T, at, len(X), fine); sh.th = np.full(sh.n, .0011); Y, mid, N = sh(X.astype(float)); o = mesh_obj(f'{who}_{q}', Z(Y), sh.F, cotton(f'{who}{q}', tuple(x * (1. if q == 'jacket' else .93) for x in col), mp, size), sh.uv.reshape(-1, 2)); set_attr(o, 'low', s.low(Y)); s.o.append(o); s.flat[q] = stitch.Flat(T, uv.astype(float), pid, nm, X)
+        s.hands(); s.head(d); s.boots()
+        if south: s.web_belt(); s.braces(); s.cargo()
+        else: s.leather_belt(); s.puttees(d); s.cap(cap); s.satchel()
+        for x in s.o:
+            if x.parent is None: x.parent = s.M
+
+    def low(s, Y, reach=.40):
+        """1 where the cloth touches the ground, 0 above splash height."""
+        h = Y[:, 1] - s.ground(Y[:, 0], Y[:, 2]); return np.clip(1.05 * np.exp(-np.maximum(h - .012, 0) / .085) + .42 * (1 - ss(.05, reach, h)), 0, 1.2)
+
+    def maps(s, q):
+        """Paints the pattern sheet once, then keeps it."""
+        os.makedirs(MAPS, exist_ok=True); path = f'{MAPS}{s.who}_{q}'; g = (uniform2.jacket if q == 'jacket' else uniform2.trousers)(s.who, .0115); A = stitch.Atlas(g); s.atlas, s.size = A, A.size
+        if not os.path.exists(path + '_m.png'):
+            sw = [('back', 0., 1.23, .15, .21, 1.), ('back', .27, 1.20, .07, .13, 1.), ('back', -.27, 1.20, .07, .13, 1.), ('sleeveL', .19, .10, .09, .10, 1.), ('sleeveL', -.19, .10, .09, .10, 1.), ('sleeveR', .19, .10, .09, .10, 1.), ('sleeveR', -.19, .10, .09, .10, 1.), ('frontL', .27, 1.20, .07, .13, 1.), ('frontR', -.27, 1.20, .07, .13, 1.)] if q == 'jacket' else [('bL', .02, .93, .10, .10, .8), ('bR', -.02, .93, .10, .10, .8)]
+            A.paint(path, dict(collar=.0065, sleeve=.050, back=.022, front=.022) if q == 'jacket' else dict(f=.020, b=.020), seed=11 + 5 * s.south + 2 * (q == 'jacket'), sweat=sw, placket=('frontL',) if q == 'jacket' else None)
+        return g, path
+
+    def part(s, sel, mat, name, level=1, extra=0.):
+        q = s.p.quads; f = q[sel]; ids = np.unique(f); inv = np.full(len(s.p.V), -1); inv[ids] = np.arange(len(ids)); o = mesh_obj(name, Z(s.V[ids]), inv[f], mat); (level and setattr(o.modifiers.new('s', 'SUBSURF'), 'render_levels', level)); set_attr(o, 'low', s.low(s.V[ids]) * .6 + extra); s.o.append(o); return o
+
+    def hands(s):
+        p = s.p; own = np.array(p.names)[p.w.argmax(0)]; isl = np.array([('hand' in n) or ('elbow' in n) for n in own]); s.part(isl[p.quads].any(1) & ~p.isHead[p.quads].any(1), skin(s.who + 'hands', (.315, .170, .106) if s.south else (.290, .150, .092)), s.who + '_hands', 1)
+
+    def head(s, d):
+        """The modelled head with its photographic skin; the neck below it in matching colour."""
+        from actor import skin_material
+        p = s.p; b = np.load(R0 + '/actors/son/base.npz', allow_pickle=True); Vh = p.head(b['V'].astype(float), s.G, s.J); t = b['tile'] == 1001; q = b['quads'][t]; uv = b['uv'][t]; m = weathered(skin_material(R0 + '/actors/son/maps'), (.80, .66, .55) if s.south else (.74, .58, .47)); m.name = s.who + 'face'; o = mesh_obj(s.who + '_head', Z(Vh), q, m, uv.reshape(-1, 2)); k = p.j('head'); L = (Vh - s.J[k]) @ s.G[k]; line = np.interp(np.abs(np.degrees(np.arctan2(L[:, 0], L[:, 2] - .010))), old_line[0], old_line[1]); set_attr(o, 'scalp', ss(-.004, .010, L[:, 1] - line) * (L[:, 1] > 0)); [set_attr(o, n, np.full(len(Vh), v)) for n, v in (('flush', .25), ('compress', 0.), ('wet', .10))]; s.o.append(o); own = np.array(p.names)[p.w.argmax(0)]; nk = np.array([n in ('neck', 'spine_3', 'left_shoulder', 'right_shoulder') for n in own]) & (p.V[:, 1] > 1.36); s.part(nk[p.quads].all(1) & ~p.isHead[p.quads].all(1), skin(s.who + 'neck', (.31, .165, .100) if s.south else (.285, .145, .086), .16, .3), s.who + '_neck', 1); s.crop()
+
+    def crop(s):
+        """Hair clipped close at the sides and nape, a finger long on top, thick and black."""
+        p = s.p; k = p.j('head'); A, a = s.G[k], s.J[k]; V = s.V; t = p.quads[p.isHead[p.quads].all(1)]; L = (V - a) @ A; c = L[t].mean(1); ln_ = lambda q: np.interp(np.abs(np.degrees(np.arctan2(q[:, 0], q[:, 2] - .010))), *old_line); keep = (c[:, 1] > ln_(c) - .004) & (np.linalg.norm(c - [0, .085, .0], axis=1) > .055)
+        t = t[keep]; ar = np.linalg.norm(np.cross(V[t[:, 1]] - V[t[:, 0]], V[t[:, 3]] - V[t[:, 0]]), axis=1); rng = np.random.default_rng(3 + s.south); n = 150000 if s.south else 90000; i = rng.choice(len(t), n, p=ar / ar.sum()); w = rng.random((n, 2, 1)); B = lambda Q: (Q[t[i, 0]] * (1 - w[:, 0]) + Q[t[i, 1]] * w[:, 0]) * (1 - w[:, 1]) + (Q[t[i, 3]] * (1 - w[:, 0]) + Q[t[i, 2]] * w[:, 0]) * w[:, 1]; P = B(V); nr = nrm(B(hm.normals(V, p.quads))); l = (P - a) @ A; e = l[:, 1] - ln_(l) + rng.normal(0, .0022, n); k = e > 0; P, nr, l, e = P[k], nr[k], l[k], e[k]; n = len(P); top = ss(.095, .165, l[:, 1]); ln = (.0052 + .0190 * top ** 1.3) * rng.uniform(.62, 1.18, n) * (.45 + .55 * ss(0, .024, e)); wh = np.array([.016, 0, -.058]); r_ = np.stack([l[:, 0] - wh[0], 0 * e, l[:, 2] - wh[2]], 1); fl = nrm(nrm(r_) + .55 * np.stack([-r_[:, 2], 0 * e, r_[:, 0]], 1) / (np.linalg.norm(r_, axis=1, keepdims=True) + 1e-6)); fl = nrm(fl * top[:, None] + np.array([0, -1., -.20]) * (1 - top)[:, None]); cl = rng.normal(0, 1, (900, 3)); g = np.floor(l / .0065 + rng.normal(0, .18, (n, 3))).astype(int); hs = (g @ np.array([73856093, 19349663, 83492791])) % 900; dn = nrm(nr * (.95 - .30 * top)[:, None] + (fl @ A.T) * (.55 + .35 * top)[:, None] + cl[hs] * .17 + rng.normal(0, .10, (n, 3))); u = np.linspace(0, 1, 6)[None, :, None]; C = P[:, None] + dn[:, None] * u * ln[:, None, None] + ((fl @ A.T) * .55 - np.array([0, .25, 0]) + cl[hs] * .10)[:, None] * u ** 2 * ln[:, None, None] * .55; m, t_, out = nodes(s.who + 'hair'); g_ = G(t_); hb = g_.new('BsdfHairPrincipled', {'model': 'CHIANG', 'parametrization': 'MELANIN'}); g_.set(hb, 'Melanin', .992); g_.set(hb, 'Melanin Redness', .25); g_.set(hb, 'Roughness', .26); g_.set(hb, 'Radial Roughness', .42); g_.set(hb, 'Coat', .0); g_.set(hb, 'Random Roughness', .2); t_.links.new(hb.outputs[0], out.inputs[0]); hc = W.Curves(s.who + '_hair', np.zeros((n, 6, 3)), np.array([1, .98, .92, .80, .58, .20])[None] * .000058 * np.ones((n, 1)), m); hc.set(Z(C.reshape(-1, 3)).reshape(n, 6, 3)); s.o.append(hc.o)
+
+    def boots(s):
+        """A scanned work boot in cracked leather. The foot stays rigid; it bends only at the ball and, above the ankle, turns into the shin."""
+        p, S0 = s.p, old.Soldier
+        if S0.BOOT is None:
+            keep = set(bpy.data.objects); dummy = type('D', (), {'o': [], 'boots': S0.boots})(); dummy.boots(p, s.G, s.J); [bpy.data.objects.remove(o) for o in dummy.o]
+        for sd in ('left', 'right'):
+            f, k, tb = p.j(sd + '_foot'), p.j(sd + '_knee'), p.j(sd + '_toe_base'); J = p.J; base = np.array([J[f][0], -.010, J[f][2]]); ang = np.degrees(np.arctan2(J[tb][0] - J[f][0], J[tb][2] - J[f][2])); Rf, Rk, Rt = s.G[f], s.G[k], s.G[tb]; rel_k = uniform.rlog(Rf.T @ Rk); rel_t = uniform.rlog(Rf.T @ Rt)
+            for me, U in S0.BOOT:
+                m2 = me.copy(); U = U * ([1, 1, 1] if sd == 'left' else [-1, 1, 1]) * [1., 1., .97]; Y = U @ rot(ey, ang + 1e-6).T + base; a = ss(.105, .185, U[:, 1]); piv = J[f] + np.array([0, .018, 0]); b = ss(.118, .158, U[:, 2] + .25 * U[:, 1]); pt_ = J[tb] + np.array([0, .012, -.004]); X = np.empty_like(Y)
+                for lo, hi in ((0., 1.),):
+                    ra = uniform.rodr
+                    # rotations by table: 65 steps are plenty
+                    ta = np.stack([Rf @ ra(rel_k * x + 1e-12) for x in np.linspace(0, 1, 65)]); ia = np.clip((a * 64).round().astype(int), 0, 64); tt = np.stack([ra(rel_t * x + 1e-12) for x in np.linspace(0, 1, 65)]); ib = np.clip((b * 64).round().astype(int), 0, 64)
+                Q = pt_ + np.einsum('nij,nj->ni', tt[ib], Y - pt_); X = np.einsum('nij,nj->ni', ta[ia], Q - piv) + (Rf @ (piv - J[f]) + s.J[f]); o = bpy.data.objects.new(s.who + '_boot_' + sd, m2); bpy.context.scene.collection.objects.link(o)
+                if sd == 'right': m2.flip_normals()
+                set_co(o, Z(X)); src = m2.materials[0] if m2.materials else None; m2.materials.clear(); m2.materials.append(boot_leather(src, (.036, .021, .012) if s.south else (.020, .015, .011))); set_attr(o, 'low', s.low(X) * .9 + .08); m2.shade_smooth(); s.o.append(o)
+
+    def ring(s, y, q='jacket', n=240):
+        """The closed line at pattern height y round the jacket."""
+        fl = s.flat[q]; w = fl.uv[np.isin(fl.pid, [fl.names.index('back')])]; b = w[np.abs(w[..., 1] - y) < .02]; hw = np.abs(b[:, 0]).max() - .003; P, N = [], []
+        for nm, a, b_ in (('back', -hw, hw), ('frontL', hw, .002), ('frontR', -.002, -hw)): c = fl(nm, np.c_[np.linspace(a, b_, n // 2 if nm == 'back' else n // 4, endpoint=False), np.full(n // 2 if nm == 'back' else n // 4, y)]); P.append(c[0]); N.append(c[1])
+        return np.concatenate(P), np.concatenate(N)
+
+    def hoop(s, y, sig=9, lift=.0035):
+        P, N = s.ring(y); k = len(P); c = P.mean(0); a = s.G[s.p.j('spine_1')][:, 1]; o = nrm(P - c - np.outer((P - c) @ a, a)); S_, M = smooth_path(np.r_[P[-60:], P, P[:60]], np.r_[o[-60:], o, o[:60]], sig, lift); return S_[60:-60], M[60:-60], a
+
+    def web_belt(s):
+        """Cartridge belt: ten pockets, each with a flap and a snap, sagging a little with what is left in them."""
+        C, N, up = s.hoop(uniform2.WEAR['south']['belt'], 10, .004); C2, N2 = np.r_[C, C[:2]], np.r_[N, N[:2]]; m = webbing('belt', (.150, .135, .078)); T = nrm(np.gradient(C2, axis=0)); o = ribbon(s.who + '_belt', C2, N2, .057, .0032, m); set_attr(o, 'low', np.full(len(o.data.vertices), .12)); s.o.append(o); l = np.r_[0, np.cumsum(np.linalg.norm(np.diff(C2, axis=0), axis=1))]; tot = l[-1]; rng = np.random.default_rng(8); pm = webbing('pouch', (.135, .122, .070), .0022, .35)
+        for i in range(10):
+            x = (i + .5) / 10 * tot + rng.normal(0, .002); k = np.clip(np.searchsorted(l, x), 1, len(l) - 1); c, n, t = C2[k], N2[k], T[k]; n = nrm(n - .10 * up * 0); u = nrm(up - t * (up @ t)); n = nrm(np.cross(t, u)); n = n * np.sign(n @ N2[k]); s.pouch(c - u * .008, t, u, n, pm, rng, i)
+
+    def pouch(s, c, t, u, n, mat, rng, i, w=.056, h=.078, dep=.024):
+        """Body and flap as one soft height field; a and b run over the front."""
+        fill = rng.uniform(.65, 1.1); na, nb = 46, 60; a, b = np.meshgrid(np.linspace(-1, 1, na), np.linspace(-1, 1, nb)); q = np.clip(1 - np.abs(a) ** 5, 0, 1) ** .42 * np.clip(1 - np.abs(b) ** 6, 0, 1) ** .36; sag = 1 + .22 * fill * np.clip(-b, 0, 1) - .10 * a * b * rng.normal(0, 1); wr = F.fbm(np.stack([a * 2.2 + 7 * i, b * 2.6, 0 * a], -1).reshape(-1, 3).astype(np.float64), 1., 4, 17 + i, .55).reshape(a.shape); edge = -.10 + .34 * np.abs(a) ** 1.6; fl = ss(edge - .015, edge + .010, b); gap = np.exp(-((b - edge) / .05) ** 2) * (b < edge); z = dep * q * sag * (.72 + .28 * fill) + .0011 * wr * q + fl * .0018 * q ** .3 - .0012 * gap; lip = .0030 * np.exp(-np.maximum(b - edge, 0) / .09) * fl * (1 - .6 * np.abs(a)); z += lip; P = c + t * (a * w / 2 * (1 + .03 * wr))[..., None] + u * (b * h / 2)[..., None] + n * (z + .002)[..., None]; ix = np.arange(na * nb).reshape(nb, na); f = np.stack([ix[:-1, :-1], ix[:-1, 1:], ix[1:, 1:], ix[1:, :-1]], -1).reshape(-1, 4); U = np.stack([a * w / 2, b * h / 2], -1).reshape(-1, 2); f = f if np.cross(P[0, 1] - P[0, 0], P[1, 0] - P[0, 0]) @ n > 0 else f[:, ::-1]; o = mesh_obj(f'pouch{i}', Z(P.reshape(-1, 3)), f, mat, U[f].reshape(-1, 2)); o.modifiers.new('s', 'SUBSURF').render_levels = 1; st = np.exp(-((b - edge - .055) / .012) ** 2) + np.exp(-((np.abs(a) - .90) / .03) ** 2) * (b < edge); set_attr(o, 'stitch', np.clip(st, 0, 1)); set_attr(o, 'low', np.full(na * nb, .10 + .12 * rng.random())); s.o.append(o); k = np.unravel_index(np.argmin((a - .0) ** 2 + (b - (edge.min() + .16)) ** 2), a.shape); bpy.ops.mesh.primitive_uv_sphere_add(segments=20, ring_count=10, radius=1); x = bpy.context.object; x.name = 'snap'; M = np.eye(4); M[:3, :3] = np.stack([Z(t) * .0058, Z(u) * .0058, Z(n) * .0026], 1); M[:3, 3] = Z(P[k] + n * .0010); x.matrix_world = Matrix(M.tolist()); x.data.shade_smooth(); x.data.materials.append(brass()); s.o.append(x)
+
+    def braces(s):
+        """Straps from the belt over the shoulders, crossing low on the back."""
+        fl = s.flat['jacket']; y0 = uniform2.WEAR['south']['belt'] + .022; m = webbing('brace', (.150, .135, .080), .0026, .25)
+        for sg in (1, -1): a = np.linspace(0, 1, 110); xy = np.c_[sg * (-.045 + .155 * ss(0, .95, a)), y0 + (1.440 - y0) * a]; P, N = fl('back', xy); xf = np.c_[sg * np.linspace(.112, .090, 60), np.linspace(1.445, y0 + .02, 60)]; Pf, Nf = fl('frontL' if sg > 0 else 'frontR', xf); P, N = smooth_path(np.r_[P, Pf], np.r_[N, Nf], 5, .0030 + .0022 * (sg > 0)); o = ribbon(f'{s.who}_brace{sg}', P, N, .036, .0026, m); set_attr(o, 'low', np.full(len(o.data.vertices), .05)); s.o.append(o)
+
+    def patch(s, q, piece, box, rise, mat, n=(70, 90), name='patch', shape=None):
+        """A piece of cloth sewn on: box = (x0, x1, y0, y1) on the pattern, rise(a, b) = height above the garment in metres."""
+        fl = s.flat[q]; a, b = np.meshgrid(np.linspace(0, 1, n[0]), np.linspace(0, 1, n[1])); a2, b2 = shape(a, b) if shape else (a, b); xy = np.stack([box[0] + (box[1] - box[0]) * a2, box[2] + (box[3] - box[2]) * b2], -1).reshape(-1, 2); P, N = fl(piece, xy, 0.); w = min(n) // 14; 
+        def blur(v): v = v.reshape(n[1], n[0], 3); k = np.exp(-.5 * (np.arange(-2 * w, 2 * w + 1) / w) ** 2); k /= k.sum(); v = np.pad(v, ((2 * w, 2 * w), (2 * w, 2 * w), (0, 0)), 'edge'); v = np.apply_along_axis(lambda x: np.convolve(x, k, 'valid'), 0, v); return np.apply_along_axis(lambda x: np.convolve(x, k, 'valid'), 1, v).reshape(-1, 3)
+        r = rise(a, b).reshape(-1); B, M = blur(P), nrm(blur(N)); free = np.clip(r / .004, 0, 1)[:, None]; base = P * (1 - free * .8) + B * free * .8; X = base + M * (r + np.maximum(((P - base) * M).sum(1), 0) + .0012)[:, None]; i = np.arange(len(X)).reshape(n[1], n[0]); f = np.stack([i[:-1, :-1], i[:-1, 1:], i[1:, 1:], i[1:, :-1]], -1).reshape(-1, 4); Q = X[f]; fn = np.cross(Q[:, 1] - Q[:, 0], Q[:, 3] - Q[:, 0]); f = f if (fn * M[f[:, 0]]).sum(1).mean() > 0 else f[:, ::-1]; o = mesh_obj(name, Z(X), f, mat, None); md = o.modifiers.new('t', 'SOLIDIFY'); md.thickness = .0011; md.offset = 1.; o.modifiers.new('s', 'SUBSURF').render_levels = 1; set_attr(o, 'low', s.low(X)); s.o.append(o); return X.reshape(n[1], n[0], 3), M.reshape(n[1], n[0], 3)
+
+    def cargo(s):
+        """Thigh pockets: a bellows bag, half empty, with a buttoned flap."""
+        for sg, pc in ((1, 'fL'), (-1, 'fR')):
+            m = pocket_cloth(f'{s.who}pocket{sg}', tuple(x * .93 for x in s.col)); rg = np.random.default_rng(4 + sg); n1 = lambda a, b, k: F.fbm(np.stack([a * 3 + k, b * 3.4, 0 * a], -1).reshape(-1, 3).astype(np.float64), 1., 4, 5 + sg, .55).reshape(a.shape); bag = lambda a, b: (.0155 * np.clip(4 * a * (1 - a), 0, 1) ** .45 * np.clip(1 - np.abs(2 * b - 1) ** 4, 0, 1) ** .5 * (1.25 - .7 * b)) * (1 + .55 * n1(a, b, 0)); x0, x1 = (.075, .235) if sg > 0 else (-.235, -.075); s.patch('trousers', pc, (x0, x1, .560, .765), bag, m, name=f'{s.who}_pocket{sg}'); lid = lambda a, b: .0040 + .0175 * np.clip(4 * a * (1 - a), 0, 1) ** .45 * (1 - ss(.35, 1., b)) * (1 + .4 * n1(a, b, 9)) + .0040 * (1 - ss(0, .5, b)) * np.abs(2 * a - 1) ** 2
+            X, M = s.patch('trousers', pc, (x0 - .004, x1 + .004, .715, .785), lid, m, (70, 40), f'{s.who}_flap{sg}', lambda a, b: (a, 1 - (1 - b) * (1 - .16 * np.clip(np.abs(2 * a - 1) - .55, 0, 1) / .45))); s.button(X[7, 35], M[7, 35], .0085, (.055, .052, .032))
+
+    def button(s, c, n, r, col): t = nrm(np.cross(n, [0, 1., .01])); u = np.cross(n, t); bpy.ops.mesh.primitive_torus_add(major_radius=.74, minor_radius=.30, major_segments=28, minor_segments=10); x = bpy.context.object; M = np.eye(4); M[:3, :3] = np.stack([Z(t) * r, Z(u) * r, Z(n) * r * .55], 1); M[:3, 3] = Z(c + n * .0022); x.matrix_world = Matrix(M.tolist()); x.data.shade_smooth(); x.data.materials.append(manview.plain('button', col, .45)); s.o.append(x)
+
+    def leather_belt(s):
+        C, N, up = s.hoop(uniform2.WEAR['north']['belt'], 10, .0035); o = ribbon(s.who + '_belt', np.r_[C, C[:2]], np.r_[N, N[:2]], .044, .0036, manview.leather('beltleather', True)); set_attr(o, 'low', np.zeros(len(o.data.vertices))); s.o.append(o)
+
+    def puttees(s, d):
+        k = len(s.o); keep = old.cloth; old.cloth = lambda name, col, uvn=None, scale=.3, mud=.5, wet=.2, quilt=0.: wrap_cloth(name, col); old.Soldier.wraps(s, s.p, s.G, s.J, s.who, (.165, .140, .090)); old.cloth = keep
+        for o in s.o[k:]: v = np.empty(len(o.data.vertices) * 3); o.data.vertices.foreach_get('co', v); v = v.reshape(-1, 3); set_attr(o, 'low', s.low(np.stack([v[:, 0], v[:, 2], -v[:, 1]], 1)))
+
+    def cap(s, path):
+        if path is None: return
+        c = np.load(path); k = s.p.j('head'); A, a = s.G[k], s.J[k]; T, uv, pid = c['T'].astype(np.int64), c['uv'].astype(float), c['pid'].astype(int); X = c['X']; m = cap_cloth('capcloth', KHAKI); off = np.array([[0., 0], [3., 0], [6., 0]]); sh = subdiv.Shell(T, uv + off[pid][:, None], len(X), 1); sh.th = np.full(sh.n, .0016); Y, _, _ = sh(X); o = mesh_obj(s.who + '_cap', Z(a + Y @ A.T), sh.F, m, sh.uv.reshape(-1, 2)); sm = np.unique(c['seams'][c['seams'] >= 0]); sd = cKDTree(X[sm]).query(Y)[0]; set_attr(o, 'seam', sd); set_attr(o, 'low', np.full(len(Y), .10)); s.o.append(o); R = c['ring']; n = c['n']; an = np.arctan2(R[:, 0], R[:, 2]); q = np.abs(an) < 1.05; R = R[q]; an = an[q]; u = np.linspace(0, 1, 16); f = nrm(np.stack([np.sin(an) * .75, 0 * an, np.cos(an)], 1)); w = .050 * np.clip(np.cos(an / 1.05 * np.pi / 2), 0, 1) ** .55; P = R[None] + (f[None] * u[:, None, None] - n[None, None] * (.30 * u ** 1.4 + .10 * u)[:, None, None]) * w[None, :, None] - n * .001 - n[None, None] * (.010 * np.abs(an) ** 2)[None, :, None] * u[:, None, None]; g = np.arange(P.shape[0] * P.shape[1]).reshape(P.shape[:2]); fc = np.stack([g[:-1, :-1], g[:-1, 1:], g[1:, 1:], g[1:, :-1]], -1).reshape(-1, 4); U = np.stack([np.broadcast_to(an * .11, P.shape[:2]), u[:, None] * w[None]], -1).reshape(-1, 2); v = mesh_obj(s.who + '_peak', Z(a + P.reshape(-1, 3) @ A.T), fc, cap_cloth('peakcloth', KHAKI, .0065), U[fc].reshape(-1, 2)); md = v.modifiers.new('t', 'SOLIDIFY'); md.thickness = .0030; md.offset = 0; v.modifiers.new('b', 'SUBSURF').render_levels = 1; set_attr(v, 'seam', np.full(len(U), 1.)); set_attr(v, 'low', np.full(len(U), .12)); s.o.append(v)
+
+    def satchel(s):
+        """One strap from the right shoulder to the left hip; the bag rests on the skirt of the tunic."""
+        fl = s.flat['jacket']; a = np.linspace(0, 1, 150); m = webbing('satchelstrap', (.185, .150, .092), .0024, .25); xy = np.c_[-.150 + (.150 + .262) * a ** 1.05, 1.418 + (.880 - 1.418) * a]; P, N = fl('back', xy); xf = np.c_[-np.linspace(.150, .05, 50)[::-1], np.linspace(1.418, 1.20, 50)[::-1]]; Pf, Nf = fl('frontR', xf); P, N = smooth_path(np.r_[Pf, P], np.r_[Nf, N], 6, .0034); o = ribbon(s.who + '_strap', P, N, .030, .0024, m); set_attr(o, 'low', np.full(len(o.data.vertices), .06)); s.o.append(o)
+
+
+old_line = ([0, 28, 52, 74, 86, 98, 112, 135, 180], [.158, .160, .140, .108, .082, .098, .060, .022, .006])
+
+
+def weathered(m, tan, dirt=.42):
+    t = m.node_tree; g = G(t); b = next(n for n in t.nodes if n.type == 'BSDF_PRINCIPLED'); i = b.inputs['Base Color']; src = i.links[0].from_socket; ob = g.new('TexCoord').outputs['Object']; n = g.new('TexNoise', Scale=30., Detail=7., Roughness=.62); g.set(n, 'Vector', ob); n2 = g.new('TexNoise', Scale=170., Detail=4.); g.set(n2, 'Vector', ob); geo = g.new('NewGeometry'); cav = g.ramp(geo.outputs['Pointiness'], .497, .44); c = g.mix(1., src, (*tan, 1), 'MULTIPLY'); d = g.m('MULTIPLY', g.ramp(g.m('ADD', g.m('ADD', n.outputs[0], g.m('MULTIPLY', n2.outputs[0], .22)), g.m('MULTIPLY', cav, .30)), .50, .82), dirt * 1.6, clamp=True); c = g.mix(d, c, g.mix(.70, c, (.060, .041, .027, 1))); mm, thin, mc, mh, wetm = mud_layer(g, ob, g.m('ADD', .20, g.m('MULTIPLY', cav, .22))); c = g.mix(g.m('MULTIPLY', thin, .45), c, g.mix(.6, c, mc)); c = g.mix(mm, c, mc); g.set(b, 'Base Color', c)
+    r = b.inputs['Roughness'].links[0].from_socket; g.set(b, 'Roughness', g.m('ADD', g.m('MULTIPLY', r, .92), g.m('MULTIPLY', g.m('MAXIMUM', mm, d), .20))); w = b.inputs['Coat Weight'].links[0].from_socket if b.inputs['Coat Weight'].links else .1; sw = g.ramp(n2.outputs[0], .46, .62); g.set(b, 'Coat Weight', g.m('MULTIPLY', g.m('ADD', w, g.m('MULTIPLY', sw, .30)), g.m('SUBTRACT', 1., g.m('MAXIMUM', mm, g.m('MULTIPLY', d, .6))), clamp=True)); return m
+
+
+def brass():
+    m = bpy.data.materials.get('brass')
+    if m: return m
+    m, t, out = nodes('brass'); g = G(t); n = g.new('TexNoise', Scale=300., Detail=4.); g.set(n, 'Vector', g.new('TexCoord').outputs['Object']); p = g.new('BsdfPrincipled'); g.set(p, 'Base Color', g.mix(g.ramp(n.outputs[0], .4, .65), (.060, .050, .030, 1), (.30, .21, .09, 1))); g.set(p, 'Metallic', .9); g.set(p, 'Roughness', .42); t.links.new(p.outputs[0], out.inputs[0]); return m
+
+
+def boot_leather(src, base):
+    """The scan keeps its creases and stitches (normal map) and its light and dark; the leather is re-dyed, scuffed grey-brown and caked."""
+    m, t, out = nodes('boot'); g = G(t); ob = g.new('TexCoord').outputs['Object']; im = {}
+    if src and src.use_nodes:
+        for q in src.node_tree.nodes:
+            if q.type == 'TEX_IMAGE' and q.image:
+                for l in q.outputs[0].links: im['n' if l.to_node.type == 'NORMAL_MAP' else 'c' if 'Color' in l.to_socket.name else 'x'] = q.image
+    n = g.new('TexNoise', Scale=30., Detail=8., Roughness=.65); g.set(n, 'Vector', ob); v = g.new('TexVoronoi', {'feature': 'DISTANCE_TO_EDGE'}, Scale=520.); g.set(v, 'Vector', ob); lum = .5
+    if 'c' in im: tx = g.new('TexImage', {'image': im['c']}); bw = g.new('RGBToBW'); g.set(bw, 0, tx.outputs[0]); lum = g.ramp(bw.outputs[0], .008, .16)
+    c = g.mix(lum, (*[x * .30 for x in base], 1), (*[x * 1.9 for x in base], 1)); geo = g.new('NewGeometry'); wear = g.ramp(g.m('ADD', geo.outputs['Pointiness'], g.m('MULTIPLY', g.m('SUBTRACT', n.outputs[0], .5), .14)), .515, .60); c = g.mix(g.m('MULTIPLY', wear, .65), c, (.115, .084, .060, 1)); low = g.attr('low').outputs['Fac']; mm, thin, mc, mh, wetm = mud_layer(g, ob, g.m('ADD', low, .06)); c = g.mix(g.m('MULTIPLY', thin, .62), c, mc); c = g.mix(mm, c, mc); H = g.m('ADD', g.m('MULTIPLY', g.ramp(v.outputs[0], 0, .12), .00010), mh); bp = g.new('Bump', Strength=1., Distance=1., Height=H)
+    if 'n' in im: im['n'].colorspace_settings.name = 'Non-Color'; tn = g.new('TexImage', {'image': im['n']}); nm = g.new('NormalMap', Strength=1.15); g.set(nm, 'Color', tn.outputs[0]); g.set(bp, 'Normal', nm.outputs[0])
+    p = g.new('BsdfPrincipled'); g.set(p, 'Base Color', c); g.set(p, 'Roughness', g.m('ADD', g.m('ADD', .36, g.m('MULTIPLY', n.outputs[0], .24)), g.m('MULTIPLY', thin, .30))); g.set(p, 'Specular IOR Level', .45); g.set(p, 'Normal', bp.outputs[0]); t.links.new(p.outputs[0], out.inputs[0]); return m
+
+
+def _weave(name, base, uvscale=None, lines=None, box=False, wool_=0., extra=None):
+    """Plain woven cloth without a pattern sheet: threads, slubs, dirt, mud; lines: distance between rows of stitching across UV v."""
+    m, t, out = nodes(name); g = G(t); ob = g.new('TexCoord').outputs['Object']; src = ob if box else g.new('UVMap', {'uv_map': 'UVMap'}).outputs[0]; mp = g.new('Mapping'); g.set(mp, 'Vector', src); mp.inputs['Scale'].default_value = (1 / .30,) * 3; d, h = g.new('RGBToBW'), g.new('RGBToBW'); g.set(d, 0, photo(g, 'rough_linen', 'Diffuse', mp.outputs[0], False, .25 if box else None)); g.set(h, 0, photo(g, 'rough_linen', 'Displacement', mp.outputs[0], True, .25 if box else None)); n = g.new('TexNoise', Scale=34., Detail=6., Roughness=.62); g.set(n, 'Vector', ob); geo = g.new('NewGeometry'); pt = geo.outputs['Pointiness']; c = g.mix(g.ramp(d.outputs[0], .12, .75), (*[x * .62 for x in base], 1), (*[x * 1.28 for x in base], 1)); c = g.mix(g.m('MULTIPLY', g.ramp(g.m('ADD', pt, g.m('MULTIPLY', g.m('SUBTRACT', n.outputs[0], .5), .06)), .505, .57), .55), c, (*[min(1, x * 1.8 + .015) for x in base], 1)); c = g.mix(g.m('MULTIPLY', g.ramp(pt, .49, .43), .6), c, (*[x * .30 for x in base], 1)); low = g.attr('low').outputs['Fac']; mm, thin, mc, mh, wetm = mud_layer(g, ob, low); H = g.m('MULTIPLY', h.outputs[0], .00055)
+    if extra: c, H = extra(g, c, H, n)
+    c = g.mix(g.m('MULTIPLY', thin, .55), c, mc); c = g.mix(mm, c, mc); bp = g.new('Bump', Strength=1., Distance=1., Height=g.m('ADD', g.m('MULTIPLY', H, g.m('SUBTRACT', 1., g.m('MULTIPLY', mm, .7))), mh)); p = g.new('BsdfPrincipled'); g.set(p, 'Base Color', c); g.set(p, 'Roughness', .88); g.set(p, 'Specular IOR Level', .28); g.set(p, 'Sheen Weight', .08 + wool_); g.set(p, 'Normal', bp.outputs[0]); t.links.new(p.outputs[0], out.inputs[0]); return m
+
+
+def wrap_cloth(name, base): return _weave(name, base, box=True, wool_=.12)
+def pocket_cloth(name, base): return _weave(name, base, box=True)
+
+
+def cap_cloth(name, base, rows=None):
+    def extra(g, c, H, n):
+        q = g.new('SeparateXYZ'); g.set(q, 0, g.new('UVMap', {'uv_map': 'UVMap'}).outputs[0]); sd = g.attr('seam').outputs['Fac']; dash = g.ramp(g.m('SINE', g.m('MULTIPLY', q.outputs[0], 2 * math.pi / .0031)), -.6, -.2); st = g.m('MULTIPLY', g.ramp(g.m('ABSOLUTE', g.m('SUBTRACT', sd, .0045)), .0006, .0001), 1.); ridge = g.ramp(sd, .0058, .0050); H = g.m('ADD', H, g.m('ADD', g.m('MULTIPLY', ridge, .0006), g.m('ADD', g.m('MULTIPLY', st, -.0003), g.m('MULTIPLY', g.ramp(sd, .0012, .0), -.0007))))
+        if rows: r = g.m('ABSOLUTE', g.m('SUBTRACT', g.m('FRACT', g.m('DIVIDE', q.outputs[1], rows)), .5)); a = g.ramp(r, .07, .02); H = g.m('SUBTRACT', H, g.m('MULTIPLY', a, .0005)); c = g.mix(g.m('MULTIPLY', g.m('MULTIPLY', a, dash), .5), c, (*[min(1, x * 1.8) for x in base], 1))
+        return g.mix(g.m('MULTIPLY', st, .45), c, (*[min(1, x * 1.8) for x in base], 1)), H
+    return _weave(name, tuple(x * .96 for x in base), extra=extra)
+
+
+def pair_of(npz, place, cap=R0 + '/work/uni2/cap.npz', who=('south', 'north'), fine=1):
+    P = json.load(open(R0 + '/paths.json')); p = body.Person(P['body'], P['h2b'], P['actors'] + '/son/base.npz'); d = np.load(npz); gr = uniform2.Ground(p, d); return [Soldier(p, k, d, place, gr, cap, fine) for k in who], gr
+
+
+if __name__ == '__main__':
+    # python soldiers2.py -- fine.npz out.jpg size spp cx,cy,cz dist lens az,el[,light az] ...
+    import cv2, stage as T
+    a = sys.argv[sys.argv.index('--') + 1:]; sc = T.fresh(); L, gr = pair_of(a[0], Matrix.Identity(4), fine=int(os.environ.get('FINE', 1))); n = 160; g = np.linspace(-1.6, 1.6, n); X, Y = np.meshgrid(g, g); H = gr(X, -Y) - .004; i = np.arange(n * n).reshape(n, n); f = np.stack([i[:-1, :-1], i[:-1, 1:], i[1:, 1:], i[1:, :-1]], -1).reshape(-1, 4); mesh_obj('floor', np.stack([X, Y, H], -1).reshape(-1, 3), f, manview.plain('floor', (.13, .10, .075), .9)); w = bpy.data.worlds.new('w'); sc.world = w; w.use_nodes = True; nt = w.node_tree; env = nt.nodes.new('ShaderNodeTexEnvironment'); hd = os.environ.get('HDR', R0 + '/assets/polyhaven/hdris'); hs = sorted(q for q in os.listdir(hd) if os.environ.get('SKY', 'kloofendal_overcast') in q); env.image = bpy.data.images.load(hd + '/' + hs[0]); nt.links.new(env.outputs[0], nt.nodes['Background'].inputs[0]); nt.nodes['Background'].inputs[1].default_value = float(os.environ.get('SKYE', .7)); l = bpy.data.lights.new('s', 'SUN'); l.energy = float(os.environ.get('SUN', 3.)); l.angle = .02; l.color = (1, .80, .58); lo = bpy.data.objects.new('s', l); sc.collection.objects.link(lo); cam = bpy.data.cameras.new('c'); cam.lens = float(a[6]); co = bpy.data.objects.new('c', cam); sc.collection.objects.link(co); sc.camera = co; sc.render.engine = 'CYCLES'; sc.cycles.samples = int(a[3]); sc.cycles.use_denoising = True; sc.cycles.max_bounces = 5; sc.render.resolution_x = sc.render.resolution_y = int(a[2]); sc.render.threads_mode = 'FIXED'; sc.render.threads = int(os.environ.get('THREADS', 3)); sc.view_settings.view_transform = 'AgX'; I = []; c = Vector(Z(np.array(list(map(float, a[4].split(','))))))
+    for k in a[7:]:
+        v = list(map(float, k.split(','))); e, z = math.radians(v[1]), math.radians(v[0]); d = Vector((math.cos(z) * math.cos(e), math.sin(z) * math.cos(e), math.sin(e))); lz = math.radians(v[2] if len(v) > 2 else v[0] + 65); ld = Vector((math.cos(lz) * .85, math.sin(lz) * .85, .53)); lo.matrix_world = ld.to_track_quat('Z', 'Y').to_matrix().to_4x4(); co.matrix_world = Matrix.Translation(c + d * float(a[5])) @ d.to_track_quat('Z', 'Y').to_matrix().to_4x4(); sc.render.filepath = R0 + '/work/sv2_' + os.path.basename(a[1])[:-4] + '.png'; bpy.ops.render.render(write_still=True); I.append(cv2.imread(R0 + '/work/sv2_' + os.path.basename(a[1])[:-4] + '.png'))
+    cv2.imwrite(a[1], np.hstack(I), [1, 93])

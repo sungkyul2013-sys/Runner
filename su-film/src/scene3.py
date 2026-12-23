@@ -125,13 +125,20 @@ def tiled(I, x, y, size, turn=0.):
 class Pit(War):
     """The shell hole that is the full stop of the hill: churned mud, rain water, roots, what two men left lying."""
     def __init__(s, c):
-        super().__init__(c); h = s.hill; gx, gy = np.meshgrid(h.box[0] + h.cell * np.arange(h.H.shape[1], dtype=np.float32), h.box[2] + h.cell * np.arange(h.H.shape[0], dtype=np.float32)); k = 1 - ss(8., 15., np.hypot(gx, gy)); h.H = h.H * (1 - k) + cv2.GaussianBlur(h.H, (0, 0), .30 / h.cell) * k; z0 = min(s.hill.z(np.array([a], np.float32), np.array([b], np.float32))[0] for a in np.linspace(-.5, .5, 9) for b in np.linspace(-.5, .5, 9)); s.z0 = float(z0) + .13; s.gap = c.get('gap', 1.); s.mud = gray('brown_mud_03'); s.fine = gray('muddy_tracks'); s.press = []
+        super().__init__(c); h = s.hill; gx, gy = np.meshgrid(h.box[0] + h.cell * np.arange(h.H.shape[1], dtype=np.float32), h.box[2] + h.cell * np.arange(h.H.shape[0], dtype=np.float32)); k = 1 - ss(8., 15., np.hypot(gx, gy)); h.H = h.H * (1 - k) + cv2.GaussianBlur(h.H, (0, 0), .30 / h.cell) * k; z0 = min(s.hill.z(np.array([a], np.float32), np.array([b], np.float32))[0] for a in np.linspace(-.5, .5, 9) for b in np.linspace(-.5, .5, 9)); s.z0 = float(z0) + .13; s.gap = c.get('gap', 1.); s.mud = gray('brown_mud_03'); s.fine = gray('muddy_tracks'); s.press = []; s.kneel = None
     def z(s, x, y, detail=1.):
         x, y = np.asarray(x, np.float32), np.asarray(y, np.float32); z = s.hill.z(x, y) - s.z0; r = np.hypot(x, y); near = 1 - ss(9., 26., r)
         if s.gap: lane = ss(2.1, 1.0, np.abs(x + .18 * y + .15 * np.sin(y * 1.3))) * ss(.2, -.7, y) * ss(-9., -5., y); z = z * (1 - lane) + np.minimum(z, .05 + .055 * np.clip(-y - .8, 0, 9)) * lane
         k = .10; f = -.012 + .02 * war.fbm(x, y, 1.1, 3, 31); z = np.where(z - f > k, z, np.where(z - f < -k, f, f + (z - f + k) ** 2 / (4 * k)))          # trodden floor
         d = tiled(s.mud, x, y, 2.7, .4) - .5; e = tiled(s.fine, x, y, 2.1, 1.1) - .5; z = z + near * detail * (.105 * d + .050 * e + .05 * war.fbm(x, y, .55, 4, 33) * ss(.7, 1.9, r) + .018 * war.fbm(x, y, .13, 3, 34))
-        for a, b, rx, ry, t, dep in s.press: c_, s_ = math.cos(t), math.sin(t); u, v = ((x - a) * c_ + (y - b) * s_) / rx, (-(x - a) * s_ + (y - b) * c_) / ry; q = np.sqrt(u * u + v * v); z = z - dep * ss(1.05, .55, q) + dep * .55 * np.exp(-((q - 1.22) / .20) ** 2)
+        for a, b, rx, ry, t, dep in s.press: c_, s_ = math.cos(t), math.sin(t); u, v = ((x - a) * c_ + (y - b) * s_) / rx, (-(x - a) * s_ + (y - b) * c_) / ry; q = np.sqrt(u * u + v * v); z = z - dep * ss(1.05, .55, q) * (s.kneel is None) + dep * .55 * np.exp(-((q - 1.22) / .20) ** 2)
+        if s.kneel is not None:
+            f, seg, dz = s.kneel; sh = z.shape; Q = np.stack([x.ravel(), y.ravel()], 1).astype(float); d_ = np.full(len(Q), 9.)
+            near_ = (np.abs(Q) < 2.2).all(1); q_ = Q[near_]
+            for a, b in seg: ab = b - a; t = np.clip(((q_ - a) @ ab) / (ab @ ab), 0, 1); d_[near_] = np.minimum(d_[near_], np.linalg.norm(q_ - a - t[:, None] * ab, axis=1))
+            w = ss(.62, .16, d_); k = w > 0; g_ = np.zeros(len(Q)); 
+            if k.any(): g_[k] = f(Q[k]) + dz
+            zz = z.ravel(); zz = zz * (1 - w) + (g_ + .16 * (zz - np.where(k, 0., 0.)) * 0 + detail * .010 * (d.ravel() if np.ndim(d) else d) + detail * .012 * (e.ravel() if np.ndim(e) else e)) * w; z = zz.reshape(sh)
         return z
     def H(s, x, y): return float(s.z(np.array([float(x)]), np.array([float(y)]))[0])
     def earthwork(s, eye, at, lens, w, aspect=2.388, R=13., px=1.3, seed=3, look=None):
@@ -221,8 +228,11 @@ def pit(c):
     for k in ('south', 'north'):
         for sg in ('left', 'right'):
             kn, ft = d[k + '_o'][p.j(sg + '_knee')], d[k + '_o'][p.j(sg + '_foot')]; x, y = W2(kn); fx, fy = W2(ft); t = math.atan2(fy - y, fx - x); base.append((kn[1] - .062, x, y)); s.press.append([x, y, .15, .13, t, .035]); s.press.append([(x * .35 + fx * .65), (y * .35 + fy * .65), .26, .075, t, .018])
+    new = 'uni2' in c.get('pair', '')
+    if new:
+        import uniform2, soldiers2; H = {k + '_V': d[k + '_V'] for k in ('south', 'north')}; gr = uniform2.Ground(p, H); loc = lambda Q: ((Q[:, 0] - mx) * ca + (Q[:, 1] - my) * sa, (Q[:, 0] - mx) * sa - (Q[:, 1] - my) * ca); f = lambda Q: gr(*loc(Q)); seg = [(np.array(W2(gr.at[2 * i])), np.array(W2(gr.at[2 * i + 1]))) for i in range(4)]; dz = float(np.mean([s.H(*W2(q)) - q[1] for q in gr.at])) + c.get('lift', 0.); s.press = [[*q[:4], q[4], q[5]] for q in s.press]; s.kneel = (f, seg, dz)
     if not c.get('old'): s.cut = 12.85; s.earthwork(eye, at, lens, s.w, c.get('aspect', 2.388), px=c.get('px', 1.3), look=c.get('look')); s.H = s.Hs; s.litter(tuple(c.get('litter', (60000, 15000, 1000, 70, 300, 170))), clear=[(*W2((0, 0, 0)), .50)])
-    P0 = s.press; s.press = [] if c.get('old') else s.press; dz = float(np.mean([s.H(x, y) - h for h, x, y in base])) - c.get('settle', .030 if c.get('old') else .012); s.press = P0; M = Matrix.Translation((0, 0, dz)) @ M; s.log('men stand at', round(dz, 3)); s.men2 = soldiers.pair_of(R0 + '/work/pair/' + c.get('pair', 'two0.npz'), M)
+    P0 = s.press; s.press = [] if c.get('old') else s.press; dz = float(np.mean([s.H(x, y) - h for h, x, y in base])) - c.get('settle', .030 if c.get('old') else .012); s.press = P0; dz = s.kneel[2] - c.get('settle', .010) if new else dz; M = Matrix.Translation((0, 0, dz)) @ M; s.log('men stand at', round(dz, 3)); s.men2 = soldiers2.pair_of(R0 + '/work/pair/' + c['pair'], M)[0] if new else soldiers.pair_of(R0 + '/work/pair/' + c.get('pair', 'two0.npz'), M)
     hd = math.atan2(at[1] - eye[1], at[0] - eye[0]); da = s.fov(lens) / s.w * c.get('px', 1.5); s.ground(eye, hd, s.fov(lens) * .62, .32, 9000., da, max(eye[2], .8), near=c.get('bump', .35)); lv = s.pool(c.get('water', .012), 1.75) if c.get('water') is not None else None; c.get('old') and s.rubble(c.get('crumbs', 9000), (-5.5, 5.5, -4.5, 6.5), clear=[(*W2((0, 0, 0)), .62)], eye=eye)
     for k in c.get('props', []):
         x, y, z, yaw, tx, ty, sc_ = k[1:8]; prop(k[0], Matrix.Translation((x, y, s.H(x, y) + z)) @ Matrix.Rotation(rad(yaw), 4, 'Z') @ Matrix.Rotation(rad(tx), 4, 'X') @ Matrix.Rotation(rad(ty), 4, 'Y') @ Matrix.Scale(sc_, 4), k[8] if len(k) > 8 else None, dark=k[9] if len(k) > 9 else .55)
