@@ -1,5 +1,5 @@
 """What the man does: recorded steps underneath, with his arms placed for the lantern and the salute."""
-import os, sys, numpy as np
+import os, sys, math, numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from body import rot, ex, ey, ez, between
 from poses import curl
@@ -65,6 +65,14 @@ def kneel(p, up=0., bow=1., look=0., lantern=(.10, .325, .66), breathe=0.):
     for k, f in (('spine_1', .3), ('spine_2', .35), ('spine_3', .35)): R[k] = rot(ex, lean_ * f)
     h = (34 * bow) * (1 - .35 * u) - 6 * look; R['neck'] = rot(ex, h * .45) @ rot(ey, 14 * look + 1e-9); R['head'] = rot(ex, h * .55) @ rot(ey, 10 * look + 1e-9); fl = np.array([.150, .080, .330]) * (1 - u) + np.array([.120, .080, .115]) * u; R = leg(p, R, root, 'left', fl, [.30, .7, 1.6], [.10, -.42, 1.]); ar = np.array([-.125, .115, -.375]) * (1 - u) + np.array([-.115, .080, .035]) * u + np.array([0, .10, 0]) * np.sin(np.pi * np.clip((u - .35) / .65, 0, 1)); R = leg(p, R, root, 'right', ar, [-.16, -.25 + .6 * u, 1.2], np.array([-.04, -1.0, .35]) * (1 - u) + np.array([-.10, -.42, 1.]) * u)
     w0 = np.array(lantern, float); G_, o_ = p.fk(R, root); k = p.j('spine_3'); A, a = G_[k], o_[k] - G_[k] @ J[k]; w1 = A @ np.array([.17, 1.16, .43]) + a; w = w0 * (1 - u) + w1 * u; f = np.array([-.12, -.62, .78]) * (1 - u) + (A @ np.array([-.18, -.12, 1.])) * u; b = np.array([.35, .62, .70]) * (1 - u) + (A @ np.array([.25, 1., .1])) * u; R = place(p, R, root, 'left', w, [.75, .45 + .5 * u, -.1], f, b, local=False); R = curl(R, 'left', (70, 74, 76, 78)); kn = p.fk(R, root)[1][p.j('left_knee')]; rh = (kn + [-.05, .085, .03]) * (1 - u) + (A @ np.array([-.27, .93, .10]) + a) * u; R = place(p, R, root, 'right', rh, [-.62, .55 + .3 * u, -.35], np.array([.85, -.25, .45]) * (1 - u) + np.array([-.05, -1, .2]) * u, np.array([.1, 1., .3]) * (1 - u) + np.array([-1., .05, .2]) * u, local=False); return curl(R, 'right', (28, 34, 38, 42)), root
+
+
+def cover(p, k, up=0., breathe=0.):
+    """From one knee down onto both, folding his whole body over the lantern. k: 0 upright on the knee .. 1 closed over the light; up: looks up first."""
+    u = float(ss(0, 1, k)); J = p.J; v = float(ss(.10, .85, k)); root = np.array([.015, -.405, -.02]) * (1 - u) + np.array([.0, -.545, -.13]) * u; R = {'hips': rot(ex, 16 * u)}; ln = (20 + 1.2 * breathe - 8 * up) * (1 - u) + 74 * u
+    for q, f in (('spine_1', .34), ('spine_2', .34), ('spine_3', .32)): R[q] = rot(ex, ln * f)
+    h = (24 - 62 * up) * (1 - u) + 30 * u; R['neck'] = rot(ex, h * .45); R['head'] = rot(ex, h * .55); fl = np.array([.150, .080, .330]) * (1 - v) + np.array([.135, .110, -.420]) * v + np.array([0, .05 * math.sin(math.pi * v), 0]); R = leg(p, R, root, 'left', fl, np.array([.30, .7, 1.6]) * (1 - v) + np.array([.19, -.25, 1.2]) * v, np.array([.10, -.42, 1.]) * (1 - v) + np.array([.04, -1., .1]) * v); R = leg(p, R, root, 'right', np.array([-.125, .115, -.375]) * (1 - u) + np.array([-.135, .110, -.420]) * u, [-.16, -.25, 1.2], [-.04, -1., .35])
+    w = np.array([.10, .325, .66]) * (1 - u) + np.array([.055, .315, .43]) * u; R = place(p, R, root, 'left', w, np.array([.75, .45, -.1]) * (1 - u) + np.array([.85, .25, .15]) * u, np.array([-.12, -.62, .78]) * (1 - u) + np.array([-.45, -.62, .55]) * u, [.35, .62, .70], local=False); R = curl(R, 'left', (70, 74, 76, 78)); kn = p.fk(R, root)[1][p.j('left_knee')]; r = (kn + [-.05, .085, .03]) * (1 - u) + np.array([-.10, .185, .62]) * u; R = place(p, R, root, 'right', r, np.array([-.62, .55, -.35]) * (1 - u) + np.array([-.85, .25, .2]) * u, np.array([.85, -.25, .45]) * (1 - u) + np.array([.92, -.20, -.10]) * u, np.array([.1, 1., .3]) * (1 - u) + np.array([-.1, .75, .75]) * u, local=False); return curl(R, 'right', (28, 34, 38, 42)), root
 
 
 class Loop:

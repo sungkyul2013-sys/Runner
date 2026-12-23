@@ -94,10 +94,10 @@ def fountain(c, n=80, speed=(9., 30.), elev=(48., 88.), r=(.35, 1.), T=.10, g=9.
 
 def cache(path, n, h, src, frames, sub=2, fps=24, **kw):
     """Simulate and store half-precision densities: one array (frames, x, y, z)."""
-    s = Smoke(n, h); out = np.zeros((frames, *n), np.float16); dt = 1 / fps / sub
+    s = Smoke(n, h); out = np.zeros((frames, *n), np.float16); dt = 1 / fps / sub; q = [np.clip(np.minimum(np.arange(m), m - 1 - np.arange(m)) / (.10 * m), 0, 1) for m in n]; q[2] = np.clip((n[2] - 1 - np.arange(n[2])) / (.16 * n[2]), 0, 1); q = [w * w * (3 - 2 * w) for w in q]; E = (q[0][:, None, None] * q[1][None, :, None] * q[2][None, None, :]).astype(np.float32)
     for f in range(frames):
         for k in range(sub): s.t = f / fps + k * dt; s.step(dt, src=src, **kw)
-        out[f] = np.clip(s.D, 0, 60)
+        out[f] = np.clip(s.D * E, 0, 60)
     np.savez(path, D=out, h=h); return out
 
 

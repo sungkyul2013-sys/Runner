@@ -22,6 +22,12 @@ def take(name, m, mc):
         n = 264; P = [acts.kneel(p, 0, 1 - .62 * ss(150, 215, i), .35 * ss(170, 230, i), breathe=np.sin(i / 24 * 2 * np.pi / 4.2)) for i in range(n)]; return P, dict(pre=74, part=(52, 34), **kw)
     if name == 'rise':         # the sky opens: the wind arrives, he stands
         n = 288; P = [acts.kneel(p, ss(118, 196, i), .38 - .55 * ss(40, 130, i), .35 - .35 * ss(20, 60, i), breathe=np.sin(i / 24 * 2 * np.pi / 3.6)) for i in range(n)]; g = lambda t: np.array([.30, .04, -1.]) * (.9 * ss(2.0, 3.2, t) + 2.7 * ss(3.4, 4.8, t) - 1.5 * ss(7, 10, t)); return P, dict(pre=74, part=(52, 34), wind=gusts(g, .25, 3), **kw)
+    if name == 'lift':         # he raises the light to a face that is not there
+        out = []
+        for i in range(108): k = float(ss(10, 44, i)); L, r = acts.kneel(p, 1., .30 - .42 * k, .10 * k); R = acts.lantern_arm(p, L, r, 'left', .445 + .075 * k, 1.20 + .33 * k, .17 - .05 * k); out.append((acts.hang(p, R, r), r))
+        return out, dict(pre=66, part=(64, 14), wind=gusts(lambda t: np.array([.4, 0, -.35]), .2, 10), **kw)
+    if name == 'cover':        # the land stands up in front of him; he has one thing left to protect
+        n = 132; P = [acts.cover(p, ss(56, 92, i), ss(6, 30, i) * (1 - ss(48, 64, i)), np.sin(i / 24 * 2 * np.pi / 3.)) for i in range(n)]; return P, dict(pre=74, part=(52, 34), wind=gusts(lambda t: np.array([.25, .05, -1.]) * (1.1 + 1.3 * ss(1., 3., t)), .3, 21), **kw)
     if name == 'dotwalk': return acts.walk(p, C('105_10'), 4.0, 170), dict(pre=54, part=(64, 14), wind=gusts(lambda t: np.array([1.2, 0, -.6]), .3, 5), **kw)
     if name == 'walk': return acts.walk(p, C('105_18'), 3.0, 200), dict(pre=54, part=(64, 14), wind=gusts(lambda t: np.array([.5, 0, -.5]), .2, 6), **kw)
     if name == 'fall': return acts.walk(p, C('90_18'), 0., 84), dict(pre=54, part=(64, 14), wind=gusts(lambda t: np.array([.4, 0, -.4]), .2, 12), **kw)
