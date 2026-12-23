@@ -24,7 +24,7 @@ export function stock(s: CarSpec): Tune { const t: Tune = {}; for (const d of TU
 export interface Assist { abs: number; tc: number; esc: number; steer: number; auto: boolean }
 const gq: Ground = { y: 0, nx: 0, ny: 1, nz: 0, s: 0, w: 0 };
 export class Car {
-  b = new Body(); w: Wheel[] = []; tune: Tune; thr = 0; brk = 0; st = 0; hb = 0; clutchIn = 0; as: Assist = { abs: 1, tc: 1, esc: 1, steer: 1, auto: true };
+  b = new Body(); w: Wheel[] = []; tune: Tune; thr = 0; brk = 0; st = 0; hb = 0; clutchIn = 0; /** all-wheel holding brake, 0..1 */ hold = 0; as: Assist = { abs: 1, tc: 1, esc: 1, steer: 1, auto: true };
   we = 80; gear = 1; private gT = 0; private next = 1; cl = 0; boost = 0; shiftAge = 1; cut = 0; bl = [1e9, 1e9, 1e9, 1e9]; Tl = 1e9; eb = [0, 0, 0, 0]; tcF = 1; delta = 0; on = true; private revT = 0; hits: { v: number; x: number; y: number; z: number }[] = []; drsOpen = false; lift = 0; dmg = 0; Te = 0; ay = 0; axg = 0; yawT = 0; fuel = 1; absOn = false; tcOn = false; escOn = false; msprung = 1; sm = 1; L = 2.7; private hull: number[][] = []; sus = 1; odo = 0; private slow = 0; rideF = 0; rideR = 0; comY = 0; comZ = 0; ratios: number[] = []; fin = 1; tqMul = 1; limRpm = 6000; brT = 1000; down = 0; drag = 0; ringT = 0;
   constructor(public s: CarSpec, public wp: number[][], tune?: Tune) { this.tune = { ...stock(s), ...(tune || {}) }; this.apply(); }
   /** rebuild every derived number from the tuning sheet */
@@ -54,7 +54,7 @@ export class Car {
   /** one step of simulation, h about 1/240 s */
   step(h: number, W: World) {
     const { b, s, w, t } = { b: this.b, s: this.s, w: this.w, t: this.tune }, R = b.R; b.clear(); const M = this.msprung, V = b.fwd, aV = Math.abs(V); b.fy -= M * G0; const sm = this.sm; this.down = this.brk > .3 && aV < 1.2 ? this.down + h : 0;
-    let thr = this.on ? this.thr : 0, brk = this.brk; if (this.gear < 0 && this.as.auto) { const q = thr; thr = this.on ? brk : 0; brk = q; }
+    let thr = this.on ? this.thr : 0, brk = this.brk; if (this.gear < 0 && this.as.auto) { const q = thr; thr = this.on ? brk : 0; brk = q; } if (this.hold > brk) brk = this.hold;
     // ---- steering: the driver asks for a slip angle, the rack turns with speed-dependent lock
     const lock = s.steer * t.sl / 100, vlat = b.vx * R[0] + b.vy * R[3] + b.vz * R[6], aid = this.as.steer, pk = .135 * w[0].s.tyre.pk * 15 / s.By * (1 + SURF[w[0].surf].loose * 1.6), mu = Math.max(.15, (w[0].muN + w[1].muN) / 2), most = aV > 4 ? Math.min(lock, Math.atan(this.L * mu * G0 * (1 + this.dn(aV)) / (V * V)) + pk * (1.25 + .3 * (1 - aid))) : lock, wyB = R[1] * b.wx + R[4] * b.wy + R[7] * b.wz, beta = aV > 3 ? Math.atan2(vlat - wyB * Math.abs(w[0].s.z), aV) * Math.sign(V) : 0, want = clamp(this.st * lerp(lock, most, aid) + (V > 3 ? clamp(beta, -.6, .6) * aid * .62 * sstep(3, 9, V) : 0), -lock, lock); this.delta += clamp(want - this.delta, -h * 5.5, h * 5.5); const dl = this.delta, tn = Math.tan(dl), tw = Math.abs(w[0].s.x - w[1].s.x) / 2; w[0].steer = Math.abs(tn) < 1e-4 ? dl : Math.atan(this.L / (this.L / tn + tw * .7)); w[1].steer = Math.abs(tn) < 1e-4 ? dl : Math.atan(this.L / (this.L / tn - tw * .7)); if (s.rs) { const q = -dl * s.rs * (1 - 2 * sstep(14, 22, aV)); w[2].steer = w[3].steer = q; }
     // ---- suspension

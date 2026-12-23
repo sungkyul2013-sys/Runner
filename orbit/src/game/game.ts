@@ -1,0 +1,33 @@
+import type { Engine } from '../core/engine';
+import { cam } from '../core/shared';
+import type { Airfields } from '../world/airfield';
+import { Bumps } from '../world/bumps';
+import type { Solids } from '../world/fix';
+import type { Island } from '../world/island';
+import type { Sites } from '../world/site';
+import type { Vehicles } from '../veh/model';
+import { S } from './body';
+import type { Tune } from './car';
+import { CAR } from './cars';
+import { CarRide, type Ride } from './drive';
+import { WorldGround } from './ground';
+import { Input } from './input';
+import { Rig } from './rig';
+export const HZ = 240, H = 1 / HZ;
+export class Game {
+  W: WorldGround; input: Input; rig: Rig; rides: Ride[] = []; cur: Ride | null = null; bumps: Bumps; private acc = 0; t = 0; paused = false; slow = 1; onFrame: ((dt: number) => void)[] = []; onStep: ((h: number) => void)[] = [];
+  constructor(public e: Engine, public V: Vehicles, public sites: Sites, public air: Airfields, public isl: Island, solid: Solids, el: HTMLElement) { this.W = new WorldGround(e, sites, solid); this.input = new Input(el); this.rig = new Rig(e, this.W); this.bumps = new Bumps(e); }
+  /** ground height, looking down from a little above the terrain or from y */
+  ground(x: number, z: number, y?: number) { return this.W.ground(x, z, y ?? Math.max(0, this.e.terrain.height(x, z)) + 3, G).y; }
+  async car(id: string, x: number, z: number, yaw = 0, tune?: Tune, y?: number): Promise<CarRide> { const s = CAR[id], v = await this.V.spawn(s.pack), r = new CarRide(s, v, tune); r.put(x, this.ground(x, z, y), z, yaw * Math.PI / 180); r.aids(); r.sync(1, 0); this.rides.push(r); return r; }
+  take(r: Ride) { if (this.cur) { this.cur.idle = true; this.cur.v.inside = this.cur.v.hero = false; } this.cur = r; r.idle = false; this.input.mode = r.kind; this.rig.cut(); }
+  step(n: number) { const c = this.cur; for (let i = 0; i < n; i++) { for (const r of this.rides) { if (r !== c && r.idle && r.kind === 'car' && (r as CarRide).car.still && r.b.speed < .05) continue; if (r !== c && Math.hypot(r.b.px - cam.x, r.b.pz - cam.z) > 600) continue; r.step(H, this.W); } for (const f of this.onStep) f(H); } }
+  tick(dt: number) {
+    this.t += dt; const i = this.input; i.poll(dt); const c = this.cur; if (c && !this.paused) c.control(dt, i); for (const r of this.rides) if (r.kind === 'car') (r as CarRide).sea = this.e.terrain.height(r.b.px, r.b.pz) < -.4 ? 0 : -1e9;
+    if (!this.paused) { this.acc += Math.min(dt, .1) * this.slow; const n = Math.min(26, Math.floor(this.acc / H)); this.acc = Math.min(this.acc - n * H, H * 2); this.step(n); } const a = Math.min(1, this.acc / H); for (const r of this.rides) if (r === c || !r.idle || !(r as any).car?.still) r.sync(a, dt); for (const f of this.onFrame) f(dt); if (c) { this.rig.follow(c, dt, i.look); this.e.speed = c.b.speed; }
+  }
+  frame(dt: number) { this.tick(dt); this.e.render(dt); }
+  /** test bench: runs the simulation without drawing, streaming the world as it goes */
+  async sim(sec: number, f: (t: number) => boolean | void) { const c = this.cur!; for (let k = 0, n = Math.round(sec * HZ); k < n; k++) { if (k % 60 === 0) { cam.x = c.b.px; cam.y = c.b.py + 2; cam.z = c.b.pz; for (let q = 0; q < 200; q++) { this.e.terrain.update(.25, this.e.camera, 0); this.e.city.update(.25, this.e.camera, 0); if (this.e.terrain.ready === 0 && this.e.city.pending === 0) break; await new Promise((r) => setTimeout(r, 4)); } } if (f(k * H)) return k * H; this.step(1); } return sec; }
+}
+const G = { y: 0, nx: 0, ny: 1, nz: 0, s: S.asphalt as number, w: 0 };

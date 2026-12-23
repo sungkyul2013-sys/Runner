@@ -35,7 +35,7 @@ export class Body {
 }
 /** what is under a point */
 export interface Ground { y: number; nx: number; ny: number; nz: number; s: number; w: number }
-export interface World { ground(x: number, z: number, y: number, o: Ground): Ground; /** air density ratio, wind (m/s) */ rho: number; wind: [number, number, number]; wet: number; temp: number }
+export interface World { /** highest surface under a point at height y; lite skips the normal */ ground(x: number, z: number, y: number, o: Ground, lite?: boolean): Ground; /** air density ratio, wind (m/s) */ rho: number; wind: [number, number, number]; wet: number; temp: number }
 /** surfaces: grip, rolling resistance, bump height and length (m), looseness (deep slip needed), softness (wheels sink), kind of dust */
 export interface SurfDef { n: string; mu: number; crr: number; amp: number; len: number; loose: number; soft: number; wet: number; dust: number }
 export const S = { asphalt: 0, concrete: 1, paint: 2, kerb: 3, gravel: 4, dirt: 5, grass: 6, sand: 7, snow: 8, ice: 9, mud: 10, metal: 11, rock: 12, water: 13, slab: 14, tile: 15 } as const;
@@ -45,7 +45,7 @@ export const SURF: SurfDef[] = [
   { n: '눈', mu: .31, crr: .05, amp: .01, len: 1.2, loose: .8, soft: .5, wet: .85, dust: 4 }, { n: '얼음', mu: .13, crr: .012, amp: .001, len: 2, loose: .1, soft: 0, wet: .6, dust: 0 }, { n: '진흙', mu: .42, crr: .13, amp: .022, len: 1.1, loose: .9, soft: .9, wet: .8, dust: 5 }, { n: '갑판', mu: .92, crr: .012, amp: .0012, len: 1.2, loose: 0, soft: 0, wet: .7, dust: 0 },
   { n: '바위', mu: .82, crr: .026, amp: .03, len: .8, loose: .1, soft: 0, wet: .75, dust: 1 }, { n: '물', mu: .3, crr: .4, amp: 0, len: 1, loose: 1, soft: 1, wet: 1, dust: 6 }, { n: '보도블록', mu: .93, crr: .014, amp: .004, len: .3, loose: 0, soft: 0, wet: .66, dust: 0 }, { n: '저마찰 타일', mu: .42, crr: .012, amp: .0006, len: 1, loose: 0, soft: 0, wet: .6, dust: 0 }];
 const H = (n: number) => { n = Math.imul(n ^ (n >>> 15), 0x2c1b3c6d); n = Math.imul(n ^ (n >>> 12), 0x297a2d39); return ((n ^ (n >>> 15)) >>> 0) / 4294967296; };
-const vn = (x: number, z: number) => { const i = Math.floor(x), j = Math.floor(z), f = x - i, g = z - j, u = f * f * (3 - 2 * f), v = g * g * (3 - 2 * g), a = Math.imul(i, 374761393) + Math.imul(j, 668265263), b = a + 374761393, c = a + 668265263, d = b + 668265263; return (H(a) * (1 - u) + H(b) * u) * (1 - v) + (H(c) * (1 - u) + H(d) * u) * v - .5; };
+export const vn = (x: number, z: number) => { const i = Math.floor(x), j = Math.floor(z), f = x - i, g = z - j, u = f * f * (3 - 2 * f), v = g * g * (3 - 2 * g), a = Math.imul(i, 374761393) + Math.imul(j, 668265263), b = a + 374761393, c = a + 668265263, d = b + 668265263; return (H(a) * (1 - u) + H(b) * u) * (1 - v) + (H(c) * (1 - u) + H(d) * u) * v - .5; };
 /** small-scale road profile in metres: long waves plus a finer one, as measured roads have */
 export const profile = (s: SurfDef, x: number, z: number) => s.amp ? s.amp * (2.6 * vn(x / (s.len * 3.7), z / (s.len * 3.7)) + 1.1 * vn(x / s.len + 91, z / s.len) + .5 * vn(x / (s.len * .37), z / (s.len * .37) + 57)) : 0;
 export const clamp = (x: number, a: number, b: number) => x < a ? a : x > b ? b : x;

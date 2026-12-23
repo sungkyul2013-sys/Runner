@@ -1,0 +1,17 @@
+import type { Game } from './game';
+import type { CarRide } from './drive';
+/** scripted drives for checking the simulation inside the real world */
+export function bench(G: Game) {
+  const w = window as any;
+  /** speed-holding driver along a heading; returns what the suspension and the body went through */
+  w.__run = async (id: string, x: number, z: number, yaw: number, kmh: number, sec: number, y?: number, aid = 'std') => {
+    const old = G.cur as CarRide | null; await w.__view(`${x},60,${z},${yaw},-20,60,${G.e.time}`, 0); const c = await G.car(id, x, z, yaw, undefined, y); c.set.aid = aid as any; c.aids(); if (old) { G.V.free(old.v); G.rides = G.rides.filter((r) => r !== old); } G.take(c); const k = c.car, V = kmh / 3.6, b = c.b; b.vx = Math.sin(yaw / 57.29578) * V; b.vz = -Math.cos(yaw / 57.29578) * V; for (const q of k.w) q.w = V / q.s.R; k.we = 250; k.gear = Math.max(1, Math.min(k.ratios.length, Math.round(kmh / 28)));
+    const o = { mxC: [0, 0, 0, 0], mnC: [0, 0, 0, 0], up: 0, dn: 0, pit: 0, rol: 0, hits: 0, air: 0, dev: 0 }, X0 = b.px, Z0 = b.pz; const sx = Math.cos(yaw / 57.29578), sz = Math.sin(yaw / 57.29578); let n = 0, t0 = performance.now();
+    await G.sim(sec, () => { const v = b.fwd, off = (b.px - X0) * sx + (b.pz - Z0) * sz, he = Math.atan2(Math.sin(b.yaw - yaw / 57.29578), Math.cos(b.yaw - yaw / 57.29578)); k.thr = Math.max(0, Math.min(1, (V - v) * .5 + .12)); k.brk = v > V + 2 ? .3 : 0; k.st = Math.max(-1, Math.min(1, -off * .12 - he * 1.4)); k.hold = 0; n++; for (let i = 0; i < 4; i++) { o.mxC[i] = Math.max(o.mxC[i], k.w[i].c); o.mnC[i] = Math.min(o.mnC[i], k.w[i].c); } if (n > 60) { o.up = Math.max(o.up, b.ay); o.dn = Math.min(o.dn, b.ay); o.pit = Math.max(o.pit, Math.abs(b.pitch)); o.rol = Math.max(o.rol, Math.abs(b.roll)); } if (!k.grounded) o.air++; o.dev = Math.max(o.dev, Math.abs(off)); });
+    const r = (a: number[]) => a.map((q) => Math.round(q * 1000)); return { id, at: [b.px, b.py, b.pz].map((q) => +q.toFixed(1)), v: +(b.fwd * 3.6).toFixed(1), up_mm: r(o.mxC), down_mm: r(o.mnC), g: [+(o.up / 9.81).toFixed(2), +(o.dn / 9.81).toFixed(2)], pitch: +(o.pit * 57.3).toFixed(1), roll: +(o.rol * 57.3).toFixed(1), air: +(o.air / 240).toFixed(2), dev: +o.dev.toFixed(2), hits: c.hits.length, hitMax: +Math.max(0, ...c.hits.map((h) => h.v)).toFixed(1), us: Math.round((performance.now() - t0) * 1000 / n), surf: k.w.map((q) => q.surf) };
+  };
+  /** settle the camera and draw a few frames of the running game */
+  w.__game = async (view = 'chase', frames = 6, dt = 1 / 30) => { G.rig.view = view as any; G.rig.cut(); await w.__settle(); for (let i = 0; i < frames; i++) { G.frame(i < 3 ? .3 : dt); await new Promise((r) => setTimeout(r, 0)); } return [Math.round(cam_()[0]), Math.round(cam_()[1]), Math.round(cam_()[2])]; };
+  const cam_ = () => [w.cam.x, w.cam.y, w.cam.z];
+  w.__settle = async () => { const e = G.e, c = G.cur; if (c) { w.cam.x = c.b.px; w.cam.y = c.b.py + 2; w.cam.z = c.b.pz; } e.terrain.instant = e.city.instant = true; for (let k = 0; k < 2500; k++) { e.terrain.update(9, e.camera, 0); e.city.update(9, e.camera, 0); if (e.terrain.ready === 0 && e.terrain.loaded && k > 2 && e.city.pending === 0) break; await new Promise((r) => setTimeout(r, 10)); } for (let k = 0; k < 300; k++) { (e.props as any).at.x = 1e9; e.props.update(9); (e.trees as any).tick = 0; e.trees.dirty = true; e.trees.update(9); if (!e.props.busy && !e.trees.busy && k > 3) break; await new Promise((r) => setTimeout(r, 10)); } e.terrain.instant = e.city.instant = false; };
+}

@@ -1,0 +1,48 @@
+import * as THREE from 'three';
+import { LAMP, type VehInst } from '../veh/model';
+import { Body, S, clamp, lerp, sstep } from './body';
+import { Car, CarSpec, Tune } from './car';
+import { WHEELS } from './cars';
+import type { WorldGround } from './ground';
+import type { Input } from './input';
+/** Anything the player can board. Physics runs at a fixed 240 steps a second; pictures are blended between two steps. */
+export interface Ride { kind: 'car' | 'plane' | 'heli' | 'boat'; id: string; name: string; sub: string; v: VehInst; b: Body; /** centre of mass in the model's frame */ com: [number, number, number]; /** width, height, length */ dim: [number, number, number]; eye: [number, number, number]; speed: number; idle: boolean; control(dt: number, i: Input): void; step(h: number, W: WorldGround): void; sync(a: number, dt: number): void; put(x: number, y: number, z: number, yaw: number): void; exit(): [number, number] }
+export type Aid = 'easy' | 'std' | 'sim';
+export interface DriveSet { aid: Aid; manual: boolean; drift: boolean; sens: number }
+const slew = (a: number, b: number, up: number, dn: number, dt: number) => a + (b > a ? Math.min(b - a, up * dt) : Math.max(b - a, -dn * dt));
+export interface Hit { v: number; x: number; y: number; z: number; soft: number }
+export class CarRide implements Ride {
+  kind = 'car' as const; car: Car; b: Body; com: [number, number, number]; dim: [number, number, number]; eye: [number, number, number]; id: string; name: string; sub: string; speed = 0; idle = false; private p0 = new Float64Array(7); private wl: number[][]; hits: Hit[] = []; lights = 0; horn = false; hold = true; private sm = 0; private pt = 0; private pb = 0; private cs = 0; dry = [0, 0, 0, 0]; sink = 0; dmg = 0; /** pedals and wheel as the driver holds them, for the gauges */ raw = { thr: 0, brk: 0, steer: 0, hb: 0 }; set: DriveSet = { aid: 'std', manual: false, drift: false, sens: 1 }; blink = 0; chassis = 1;
+  constructor(public spec: CarSpec, public v: VehInst, tune?: Tune) {
+    const w: number[][] = v.m.p.x?.wheels?.length === 4 ? v.m.p.x.wheels : WHEELS[spec.pack]; this.wl = w; this.car = new Car(spec, w, tune); this.b = this.car.b; this.com = [0, this.car.comY, this.car.comZ]; this.dim = spec.dim; this.id = spec.id; this.name = spec.n; this.sub = spec.sub; const s = v.m.names.has('steer') ? v.origin('steer') : [-.36, spec.dim[1] * .62, -.35]; this.eye = EYE[spec.pack] ?? [s[0], s[1] + .33, s[2] + .52];
+  }
+  put(x: number, y: number, z: number, yaw: number) { this.car.place(x, y, z, yaw); this.save(); this.hold = true; this.sm = this.cs = this.pt = this.pb = 0; this.car.gear = 1; this.car.we = 90; this.sink = 0; }
+  private save() { const b = this.b, p = this.p0; p[0] = b.px; p[1] = b.py; p[2] = b.pz; p[3] = b.qx; p[4] = b.qy; p[5] = b.qz; p[6] = b.qw; }
+  aids() { const a = this.car.as, s = this.set, e = s.aid === 'easy', q = s.aid === 'sim'; a.abs = q ? 0 : 1; a.tc = q || s.drift ? 0 : e ? 2 : 1; a.esc = q || s.drift ? 0 : 1; a.steer = q ? 0 : s.drift ? .72 : e ? 1 : .86; a.auto = !s.manual; }
+  control(dt: number, i: Input) {
+    const c = i.car(), r = this.raw, k = this.car, v = this.b.fwd, V = Math.abs(v), sim = this.set.aid === 'sim'; r.thr = c.thr; r.brk = c.brk; r.hb = c.hb;
+    // a foot takes a fifth of a second to floor a pedal
+    this.pt = slew(this.pt, c.thr, 5.5, 10, dt); this.pb = slew(this.pb, c.brk, 7, 12, dt); k.thr = this.pt; k.brk = this.pb; k.hb = c.hb; k.clutchIn = c.clutch;
+    // stopped with both feet off: the car holds itself, on slopes too
+    const any = c.thr > .04 || c.brk > .04 || c.hb > .5; if (any || V > 3 || !k.grounded) this.hold = false; else if (V < .3) this.hold = true; k.hold = this.hold ? .6 : 0;
+    // a key turns the wheel at a hand's pace, slower at speed; a thumb is filtered for tremor and never jumps
+    const want = clamp(c.steer * this.set.sens, -1, 1); if (c.analog) { this.sm += (want - this.sm) * Math.min(1, dt / .045); const d = this.sm - this.cs; this.cs += Math.sign(d) * Math.min(Math.abs(d), 6 * dt); } else { const R = this.b.R, wy = -(R[1] * this.b.wx + R[4] * this.b.wy + R[7] * this.b.wz), counter = V > 4 && want * wy < 0 && Math.abs(wy) > .18; const back = Math.abs(want) < Math.abs(this.cs) || want * this.cs < 0; const f = counter ? 6 : back ? 4.6 : lerp(3.1, 1.75, sstep(8, 55, V)) * (sim ? 1.1 : 1); this.cs += clamp(want - this.cs, -f * dt, f * dt); this.sm = this.cs; } k.st = this.cs; r.steer = this.cs;
+  }
+  step(h: number, W: WorldGround) {
+    this.save(); const k = this.car, b = this.b; if (this.idle) { if (k.still && b.speed < .05) { b.vx = b.vy = b.vz = b.wx = b.wy = b.wz = 0; return; } k.thr = k.brk = 0; k.hold = .6; }
+    k.step(h, W); const [w, H, L] = this.dim, cy = this.car.comY, cz = this.car.comZ; W.collide(b, w / 2 - .03, -L / 2 - cz + .06, L / 2 - cz - .06, -cy + .3, H - cy, h, (v, x, y, z, soft) => { this.hits.push({ v, x, y, z, soft }); });
+    if (this.sea > -1) { const d = this.sea - (b.py - cy + .35); if (d > 0) { const f = Math.min(1.04, d / (H * .8)); b.vy += (9.81 * f - b.vy * 1.6 * f) * h; const q = Math.exp(-1.5 * f * h); b.vx *= q; b.vz *= q; b.wx *= q; b.wy *= q; b.wz *= q; this.sink += h; } else this.sink = Math.max(0, this.sink - h); } k.on = this.sink < 1.5;
+  }
+  sea = -1e9;
+  sync(a: number, dt: number) {
+    const b = this.b, p = this.p0, v = this.v, q = v.q; q.set(p[3], p[4], p[5], p[6]); Q.set(b.qx, b.qy, b.qz, b.qw); q.slerp(Q, a); O.set(-this.com[0], -this.com[1], -this.com[2]).applyQuaternion(q); v.x = p[0] + (b.px - p[0]) * a + O.x; v.y = p[1] + (b.py - p[1]) * a + O.y; v.z = p[2] + (b.pz - p[2]) * a + O.z; this.speed = b.fwd; const k = this.car;
+    for (let i = 0; i < 4; i++) { const w = k.w[i], s = w.s; v.setWheel(i, s.x, s.y + w.c + this.com[1], s.z + this.com[2], w.steer, s.camber * (i % 2 ? 1 : 1) + w.lean * 0, w.ang); } v.setSteer(k.delta * 14 * (this.spec.cls === '포뮬러' ? .55 : 1)); this.blink += dt;
+    const L = v.lamp, on = this.lights; L[LAMP.head] = on; L[LAMP.tail] = on ? 1 : 0; L[LAMP.drl] = this.idle ? 0 : 1; const br = !this.idle && (k.gear < 0 ? this.raw.thr > .05 : this.raw.brk > .05); L[LAMP.brake] = br ? 3 : 0; L[LAMP.rev] = !this.idle && k.gear < 0 ? 2 : 0;
+  }
+  /** where the driver steps out */
+  exit(): [number, number] { const R = this.b.R, s = this.eye[0] > .1 ? 1 : -1, d = this.dim[0] / 2 + .55; return [this.b.px + R[0] * d * s, this.b.pz + R[6] * d * s]; }
+  get surface() { return this.car.w[2].on ? this.car.w[2].surf : S.asphalt; }
+}
+const Q = new THREE.Quaternion(), O = new THREE.Vector3();
+/** driver's eyes where the steering wheel does not tell */
+const EYE: Record<string, [number, number, number]> = { turbo: [-.37, 1.13, .27], formula: [0, .93, .1], formula2: [0, .95, .1] };
