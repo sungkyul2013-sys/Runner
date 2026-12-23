@@ -17,6 +17,7 @@ export class CarRide implements Ride {
     const w: number[][] = v.m.p.x?.wheels?.length === 4 ? v.m.p.x.wheels : WHEELS[spec.pack]; this.wl = w; this.car = new Car(spec, w, tune); this.b = this.car.b; this.com = [0, this.car.comY, this.car.comZ]; this.dim = spec.dim; this.id = spec.id; this.name = spec.n; this.sub = spec.sub; const s = v.m.names.has('steer') ? v.origin('steer') : [-.36, spec.dim[1] * .62, -.35]; this.eye = EYE[spec.pack] ?? [s[0], s[1] + .33, s[2] + .52];
   }
   put(x: number, y: number, z: number, yaw: number) { this.car.place(x, y, z, yaw); this.save(); this.hold = true; this.sm = this.cs = this.pt = this.pb = 0; this.car.gear = 1; this.car.we = 90; this.sink = 0; }
+  /** forget the last step: the next picture shows the state as it is */ p1() { this.save(); }
   private save() { const b = this.b, p = this.p0; p[0] = b.px; p[1] = b.py; p[2] = b.pz; p[3] = b.qx; p[4] = b.qy; p[5] = b.qz; p[6] = b.qw; }
   aids() { const a = this.car.as, s = this.set, e = s.aid === 'easy', q = s.aid === 'sim'; a.abs = q ? 0 : 1; a.tc = q || s.drift ? 0 : e ? 2 : 1; a.esc = q || s.drift ? 0 : 1; a.steer = q ? 0 : s.drift ? .72 : e ? 1 : .86; a.auto = !s.manual; }
   control(dt: number, i: Input) {

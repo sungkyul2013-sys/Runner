@@ -15,7 +15,7 @@ uniform vec4 uDent[4]; // the player's bodywork: where it was hit, how deep
 vec3 dent(vec3 p){ return p; }
 vec3 place(vec3 p){ vec4 q = vec4(p,1.); return vec3(dot(iM0,q),dot(iM1,q),dot(iM2,q)); }`;
 const VV = PREC + CURVE + VI + /* glsl */ `
-in vec2 aT; in vec4 iC; in vec4 iD; in vec4 iL; uniform float uCamAlt, uUm, uIn, uCab; uniform vec4 uMa[48]; uniform vec4 uMb[48]; uniform vec4 uScrB;
+in vec2 aT; in vec4 iC; in vec4 iD; in vec4 iL; uniform float uCamAlt, uUm, uIn, uCab; uniform vec4 uMir; uniform vec4 uMa[48]; uniform vec4 uMb[48]; uniform vec4 uScrB;
 out vec3 vP; out vec3 vR; out vec3 vN; out vec3 vO; out vec2 vT; out vec4 vK; flat out vec4 vA; flat out vec4 vB; flat out vec4 vD;
 vec3 unp(float c){ return vec3(floor(c/65536.), mod(floor(c/256.),256.), mod(c,256.))/255.; }
 void main(){
@@ -23,13 +23,13 @@ void main(){
   vP = place(p); vN = vec3(dot(iM0.xyz,n),dot(iM1.xyz,n),dot(iM2.xyz,n)); vT = aT*uUm; if (int(a.w+.5) == 5) vT = (vT-uScrB.xy)*uScrB.zw; vK = vec4(aB.rgb/255.,aA.w/255.); vK.rgb *= vK.rgb;
   float fl = b.w, lamp = mod(fl,16.), slot = mod(floor(fl/16.),8.); if (slot > .5) { float c = slot < 4.5 ? iC[int(slot)-1] : iD[int(slot)-5]; if (c >= 0.) { vec3 u = unp(c); a.rgb = u*u; } }
   vA = a; float L = iL[int(lamp)>>2]; float m = mod(lamp,4.); float s4 = m < .5 ? 1. : m < 1.5 ? 4. : m < 2.5 ? 16. : 64.; vB = vec4(b.x,b.y,b.z, lamp < .5 ? 0. : lamp+mod(floor(L/s4),4.)*.25); vD = vec4(floor(fl/128.)>.5?1.:0., iD.z, iD.w, slot);
-  vR = curve(vP,uCamAlt); vec4 q = projectionMatrix*viewMatrix*vec4(vR,1.);
+  vR = curve(vP,uCamAlt); if (uMir.w > 0.) vR.y = 2.*uMir.y-vR.y; vec4 q = projectionMatrix*viewMatrix*vec4(vR,1.); // seen in a glossy floor
   if (uIn > .5 && uCab < .5 && mod(aA.w,2.) > .5) { float d = length(vR), k = .03*smoothstep(7.,15.,d)/d; vec4 w = projectionMatrix*viewMatrix*vec4(vR*(1.+k),1.); q.z = w.z/w.w*q.w; } // from afar the lining always stays behind the skin
   gl_Position = q;
 }`;
 const FC = LIT + /* glsl */ `
 in vec3 vP; in vec3 vR; in vec3 vN; in vec3 vO; in vec2 vT; in vec4 vK; flat in vec4 vA; flat in vec4 vB; flat in vec4 vD; layout(location=0) out vec4 o;
-uniform sampler2DArray uVa, uVn; uniform sampler2D uScr; uniform float uScrOn, uCab;
+uniform sampler2DArray uVa, uVn; uniform sampler2D uScr; uniform float uScrOn, uCab; uniform vec4 uMir;
 vec3 facing(vec3 N, vec3 v){ vec3 g = cross(dFdx(vP),dFdy(vP)); if (dot(g,v) < 0.) g = -g; if (dot(N,g) < 0.) N = -N; return N; }
 vec3 bump(vec3 N, vec3 t){ vec3 a = dFdx(vP), b = dFdy(vP); vec2 d1 = dFdx(vT), d2 = dFdy(vT); vec3 q = cross(b,N), p = cross(N,a); vec3 T = q*d1.x+p*d2.x, B = q*d1.y+p*d2.y; float im = inversesqrt(max(dot(T,T),dot(B,B))+1e-20); return normalize(T*im*t.x-B*im*t.y+N*t.z); }
 /** what a smooth surface mirrors: sky, street, sun disc */
@@ -42,6 +42,7 @@ vec3 lampCol(float id){ return id < 1.5 ? vec3(1.,.93,.82) : id < 3.5 ? vec3(1.,
 `;
 const FO = FC + /* glsl */ `
 void main(){
+  if (uMir.w > 0. && (length(vP.xz-uMir.xz) > uMir.w || vP.y < uMir.y-.02)) discard;
   float dist = length(vP); vec3 v = -vP/dist, N = facing(normalize(vN),v), N0 = N; int k = int(vA.w+.5); Surf s; s.alb = vA.rgb*vK.rgb; s.rough = vB.x; s.metal = vB.y; s.spec = .5; s.emit = vec3(0.); s.ao = vK.a;
   if (vB.z > -.5 && k != 5) { vec4 t = texture(uVa, vec3(vT,vB.z)); if (t.a < .25) discard; vec4 n = texture(uVn, vec3(vT,vB.z)); s.alb *= t.rgb; s.metal = saturate(t.a*2.-1.004); s.rough = clamp(n.b,.04,1.); if (vD.x > .5) { vec2 q = n.xy*2.-1.; N = bump(N, vec3(q, sqrt(max(.05,1.-dot(q,q))))); } }
   float coat = 0., cr = .025; float px = length(fwidth(vO)); vec3 q = vO;
@@ -81,7 +82,7 @@ export class VehModel {
     this.r = Math.hypot(...p.hi.map((x, i) => (x - p.lo[i]) / 2));
     for (const q of p.parts) { this.names.add(q.n); const seen = new Map<Lod, PartGeo['lods'][0]>(); this.parts.push({ n: q.n, o: q.o, g: q.g, lods: q.lods.map((l) => { let G = seen.get(l); if (!G) seen.set(l, (G = { pos: new THREE.BufferAttribute(l.pos, 4), ab: new THREE.InterleavedBuffer(l.attr, 8), uv: new THREE.BufferAttribute(l.uv || new Int16Array(l.n * 2), 2), idx: new THREE.BufferAttribute(l.idx, 1), tris: l.idx.length / 3 })); return G; }) }); }
     const ma = new Float32Array(48 * 4), mb = new Float32Array(48 * 4); p.mats.slice(0, 48).forEach((m, i) => { ma.set([m.c[0], m.c[1], m.c[2], m.k], i * 4); mb.set([m.r, m.k === 6 ? m.a : m.m, m.l, m.e + m.f * 16 + m.n * 128], i * 4); });
-    const sb = this.scan(); const u: any = { ...U, uQ: { value: p.q }, uUm: { value: p.um }, uMa: { value: ma }, uMb: { value: mb }, uVa: { value: null }, uVn: { value: null }, uScr: this.scr, uScrOn: this.scrOn, uScrB: { value: new THREE.Vector4(...sb) }, uCab: this.cab, uIn: { value: (p as any).v > 2 ? 1 : 0 }, uDent: { value: [0, 1, 2, 3].map(() => new THREE.Vector4()) } };
+    const sb = this.scan(); const u: any = { ...U, uMir: { value: new THREE.Vector4(0, 0, 0, 0) }, uQ: { value: p.q }, uUm: { value: p.um }, uMa: { value: ma }, uMb: { value: mb }, uVa: { value: null }, uVn: { value: null }, uScr: this.scr, uScrOn: this.scrOn, uScrB: { value: new THREE.Vector4(...sb) }, uCab: this.cab, uIn: { value: (p as any).v > 2 ? 1 : 0 }, uDent: { value: [0, 1, 2, 3].map(() => new THREE.Vector4()) } };
     this.mat = new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: VV, fragmentShader: FO, uniforms: u, side: THREE.DoubleSide, ...PRE });
     this.glass = new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: VV, fragmentShader: FG, uniforms: u, side: THREE.DoubleSide, transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor });
   }
@@ -116,10 +117,10 @@ export class VehInst {
   toWorld(p: number[], o = new THREE.Vector3()) { o.set(p[0], p[1], p[2]).applyQuaternion(this.q); o.x += this.x; o.y += this.y; o.z += this.z; return o; }
 }
 export const pack3 = (hex: number) => hex; // 0xRRGGBB is exact in a float
-interface Batch { m: THREE.Mesh; b: THREE.InstancedInterleavedBuffer; a: Float32Array; n: number; used: number }
+interface Batch { m: THREE.Mesh; mm?: THREE.Mesh; b: THREE.InstancedInterleavedBuffer; a: Float32Array; n: number; used: number }
 const WN = ['wfl', 'wfr', 'wrl', 'wrr'], CN = ['cfl', 'cfr', 'crl', 'crr'];
 export class Vehicles {
-  models = new Map<string, Promise<VehModel>>(); insts = new Set<VehInst>(); private batches = new Map<string, Batch>(); private dep: THREE.ShaderMaterial; private deps = new Map<VehModel, THREE.ShaderMaterial>(); tris = 0; private fr = new THREE.Frustum(); private sp = new THREE.Sphere(); glow: Glow;
+  models = new Map<string, Promise<VehModel>>(); insts = new Set<VehInst>(); private batches = new Map<string, Batch>(); private dep: THREE.ShaderMaterial; private deps = new Map<VehModel, THREE.ShaderMaterial>(); tris = 0; /** the same cars seen in a polished floor: its plane and centre relative to the camera, radius in w */ mirror = new THREE.Scene(); mir = { value: new THREE.Vector4(0, 0, 0, 0) }; mirrorOn = false; private mmat = new Map<VehModel, THREE.ShaderMaterial>(); private fr = new THREE.Frustum(); private sp = new THREE.Sphere(); glow: Glow;
   constructor(private e: Engine) { this.dep = new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: DV, fragmentShader: DF, side: THREE.DoubleSide }); this.glow = new Glow(e); e.onLamps.push(() => this.lamps()); }
   model(name: string, size = 0): Promise<VehModel> {
     let p = this.models.get(name); if (!p) { p = fetchModel(new URL(BASE + `v_${name}.json`, location.href).href).then(async (k) => { const m = new VehModel(name, k); await m.load(this.e.r, size || (tier.name === 'low' ? 256 : tier.name === 'mid' ? 512 : 1024)); return m; }); this.models.set(name, p); p.catch(() => this.models.delete(name)); } return p;
@@ -129,7 +130,7 @@ export class Vehicles {
     const k = `${m.name}/${pi}/${li}/${inside}`; let b = this.batches.get(k); if (b) return b; const P = m.parts[pi], L = P.lods[li], a = new Float32Array(NI * 4), ib = new THREE.InstancedInterleavedBuffer(a, NI); ib.setUsage(THREE.DynamicDrawUsage); const g = new THREE.InstancedBufferGeometry();
     g.setIndex(L.idx); g.setAttribute('aP', L.pos); g.setAttribute('aA', new THREE.InterleavedBufferAttribute(L.ab, 4, 0)); g.setAttribute('aB', new THREE.InterleavedBufferAttribute(L.ab, 4, 4)); g.setAttribute('aT', L.uv); ['iM0', 'iM1', 'iM2', 'iC', 'iD', 'iL'].forEach((n, i) => g.setAttribute(n, new THREE.InterleavedBufferAttribute(ib, 4, i * 4))); g.instanceCount = 0;
     const mk = (mat: THREE.Material) => { const o = new THREE.Mesh(g, mat); o.frustumCulled = false; o.matrixAutoUpdate = false; o.matrixWorldAutoUpdate = false; return o; }; let M: THREE.Mesh; if (inside === 2) { let d = this.deps.get(m); if (!d) { d = this.dep.clone(); d.uniforms = { uQ: { value: m.p.q }, uDent: m.mat.uniforms.uDent }; this.deps.set(m, d); } M = mk(d); this.e.shadows.scene.add(M); } else { M = mk(P.g ? m.glass : m.mat); M.renderOrder = P.g ? 5 : 0; (inside ? this.e.cockpit : P.g ? this.e.fx : this.e.scene).add(M); }
-    b = { m: M, b: ib, a, n: 0, used: 0 }; this.batches.set(k, b); return b;
+    b = { m: M, b: ib, a, n: 0, used: 0 }; if (!inside && !P.g) { let q = this.mmat.get(m); if (!q) { q = m.mat.clone(); q.uniforms = { ...m.mat.uniforms, uMir: this.mir }; this.mmat.set(m, q); } b.mm = mk(q); b.mm.visible = false; this.mirror.add(b.mm); } this.batches.set(k, b); return b;
   }
   private put(b: Batch, W: THREE.Matrix4, v: VehInst) {
     const need = (b.n + 1) * NI; if (need > b.a.length) { const a = new Float32Array(b.a.length * 2); a.set(b.a); b.a = a; const ib = new THREE.InstancedInterleavedBuffer(a, NI); ib.setUsage(THREE.DynamicDrawUsage); const g = b.m.geometry as THREE.InstancedBufferGeometry; ['iM0', 'iM1', 'iM2', 'iC', 'iD', 'iL'].forEach((n, i) => g.setAttribute(n, new THREE.InterleavedBufferAttribute(ib, 4, i * 4))); b.b = ib; }
@@ -140,7 +141,7 @@ export class Vehicles {
     for (const v of this.insts) { const m = v.m; if (!v.visible || !m.ready) continue; const X = v.x - cam.x, Y = v.y - cam.y, Z = v.z - cam.z, d = Math.hypot(X, Y, Z); v.near = d; const far = m.r * 420; if (d > far) continue; this.sp.center.set(X, Y + m.r * .3, Z); this.sp.radius = m.r * 1.1; if (d > 60 + m.r * 2 && !this.fr.intersectsSphere(this.sp)) continue; if (d > 1500) this.sp.center.y -= 0;
       const size = m.r / (Math.max(d - m.r * .6, .1) * K); let li = size > (v.hero ? .1 : .3) * f ? 0 : size > .1 * f ? 1 : size > .032 * f ? 2 : 3; if (v.lod >= 0) li = v.lod; const sh = !v.noShadow && d < 160 + m.r * 6; W4.compose(V3.set(X, Y, Z), v.q, ONE);
       for (let i = 0; i < m.parts.length; i++) { const P = m.parts[i]; if (v.hide.has(P.n)) continue; const l = Math.min(li, P.lods.length - 1); if (!P.lods[l].tris) continue; const b = this.batch(m, i, l, v.inside ? 1 : 0), S = sh && !P.g ? this.batch(m, i, Math.min(li + 1, P.lods.length - 1), 2) : null; const w0 = P.n === 'wr' ? 2 : 0, w1 = P.n === 'wheel' ? 4 : P.n === 'wf' ? 2 : P.n === 'wr' ? 4 : 0; if (w1) { for (let w = w0; w < w1 && w < v.wheels.length; w++) { this.put(b, M4.multiplyMatrices(W4, v.wheels[w]), v); if (S) this.put(S, M4, v); this.tris += P.lods[l].tris; } continue; } const wi = WN.indexOf(P.n), ci = CN.indexOf(P.n); if (ci >= 0 && v.hubs[ci]) { const c = m.p.x.wheels[ci]; M4.multiplyMatrices(W4, v.hubs[ci]); const e = M4.elements, a = P.o[0] - c[0], q = P.o[1] - c[1], z = P.o[2] - c[2]; e[12] += e[0] * a + e[4] * q + e[8] * z; e[13] += e[1] * a + e[5] * q + e[9] * z; e[14] += e[2] * a + e[6] * q + e[10] * z; this.put(b, M4, v); this.tris += P.lods[l].tris; continue; } const L = wi >= 0 ? v.wheels[wi] : v.local.get(P.n); if (L) M4.multiplyMatrices(W4, L); else { M4.copy(W4); const e = M4.elements, [a, c, z] = P.o; e[12] += e[0] * a + e[4] * c + e[8] * z; e[13] += e[1] * a + e[5] * c + e[9] * z; e[14] += e[2] * a + e[6] * c + e[10] * z; } this.put(b, M4, v); if (S) this.put(S, M4, v); this.tris += P.lods[l].tris; } }
-    for (const b of this.batches.values()) { const g = b.m.geometry as THREE.InstancedBufferGeometry; g.instanceCount = b.n; b.m.visible = b.n > 0; if (b.n) { b.b.clearUpdateRanges(); b.b.addUpdateRange(0, b.n * NI); b.b.needsUpdate = true; } } this.glows();
+    for (const b of this.batches.values()) { const g = b.m.geometry as THREE.InstancedBufferGeometry; g.instanceCount = b.n; b.m.visible = b.n > 0; if (b.mm) b.mm.visible = b.m.visible && this.mirrorOn; if (b.n) { b.b.clearUpdateRanges(); b.b.addUpdateRange(0, b.n * NI); b.b.needsUpdate = true; } } this.glows();
   }
   private L = new THREE.Vector3();
   /** light on the road: headlight cones and red pools behind braking cars */

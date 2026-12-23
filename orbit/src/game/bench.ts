@@ -1,8 +1,9 @@
 import type { Game } from './game';
 import type { CarRide } from './drive';
+import { bumps } from '../world/bumps';
 /** scripted drives for checking the simulation inside the real world */
 export function bench(G: Game) {
-  const w = window as any;
+  const w = window as any; w.__bumps = bumps;
   /** speed-holding driver along a heading; returns what the suspension and the body went through */
   w.__run = async (id: string, x: number, z: number, yaw: number, kmh: number, sec: number, y?: number, aid = 'std') => {
     const old = G.cur as CarRide | null; await w.__view(`${x},60,${z},${yaw},-20,60,${G.e.time}`, 0); const c = await G.car(id, x, z, yaw, undefined, y); c.set.aid = aid as any; c.aids(); if (old) { G.V.free(old.v); G.rides = G.rides.filter((r) => r !== old); } G.take(c); const k = c.car, V = kmh / 3.6, b = c.b; b.vx = Math.sin(yaw / 57.29578) * V; b.vz = -Math.cos(yaw / 57.29578) * V; for (const q of k.w) q.w = V / q.s.R; k.we = 250; k.gear = Math.max(1, Math.min(k.ratios.length, Math.round(kmh / 28)));
@@ -12,6 +13,8 @@ export function bench(G: Game) {
   };
   /** settle the camera and draw a few frames of the running game */
   w.__game = async (view = 'chase', frames = 6, dt = 1 / 30) => { G.rig.view = view as any; G.rig.cut(); await w.__settle(); for (let i = 0; i < frames; i++) { G.frame(i < 3 ? .3 : dt); await new Promise((r) => setTimeout(r, 0)); } return [Math.round(cam_()[0]), Math.round(cam_()[1]), Math.round(cam_()[2])]; };
+  /** nearest street of a class: a point on its left-hand lane and the heading of travel */
+  w.__street = async (x: number, z: number, cls: number, min = 60) => { w.cam.x = x; w.cam.y = 60; w.cam.z = z; await w.__settle(); let best = 1e9, r: any = null; G.e.city.near(x, z, 900, (e: any) => { if (e.c !== cls || e.L < min || e.f) return; const i = e.x.length >> 1, X = e.ch.x0 + e.x[i], Z = e.ch.z0 + e.z[i], d = Math.hypot(X - x, Z - z); if (d < best) { best = d; const j = Math.min(e.x.length - 1, i + 1), k = Math.max(0, i - 1), yaw = Math.atan2(e.x[j] - e.x[k], -(e.z[j] - e.z[k])) * 57.29578; r = { x: X, z: Z, yaw, hw: e.hw, L: e.L, bumps: (w.__bumps(e) as any[]).map((b) => [b.k, Math.round(b.s), +b.t.toFixed(1), +b.h.toFixed(3)]) }; } }); return r; };
   const cam_ = () => [w.cam.x, w.cam.y, w.cam.z];
   w.__settle = async () => { const e = G.e, c = G.cur; if (c) { w.cam.x = c.b.px; w.cam.y = c.b.py + 2; w.cam.z = c.b.pz; } e.terrain.instant = e.city.instant = true; for (let k = 0; k < 2500; k++) { e.terrain.update(9, e.camera, 0); e.city.update(9, e.camera, 0); if (e.terrain.ready === 0 && e.terrain.loaded && k > 2 && e.city.pending === 0) break; await new Promise((r) => setTimeout(r, 10)); } for (let k = 0; k < 300; k++) { (e.props as any).at.x = 1e9; e.props.update(9); (e.trees as any).tick = 0; e.trees.dirty = true; e.trees.update(9); if (!e.props.busy && !e.trees.busy && k > 3) break; await new Promise((r) => setTimeout(r, 10)); } e.terrain.instant = e.city.instant = false; };
 }

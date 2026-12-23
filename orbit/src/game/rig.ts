@@ -35,7 +35,7 @@ export class Rig {
     if (sh > .002) { Q2.setFromEuler(E.set(sh * .018 * Math.sin(t * 47), sh * .014 * Math.sin(t * 39 + 1), sh * .016 * Math.sin(t * 53 + 2), 'YXZ')); C.quaternion.multiply(Q2); } this.apply(); this.fresh = false; this.kick *= Math.exp(-dt * 5);
   }
   /** turntable for the garage, menus and photographs */
-  orbit(x: number, y: number, z: number, yaw: number, pitch: number, dist: number, fov = 40, dt = 1) { const c = Math.cos(pitch); const k = this.fresh ? 1 : 1 - Math.exp(-dt * 7); const X = x + Math.sin(yaw) * dist * c, Y = y + Math.sin(pitch) * dist, Z = z + Math.cos(yaw) * dist * c; this.x += (X - this.x) * k; this.y += (Y - this.y) * k; this.z += (Z - this.z) * k; M.lookAt(V.set(this.x, this.y, this.z), W.set(x, y, z), UP); this.e.camera.quaternion.setFromRotationMatrix(M); this.setFov(fov); this.fresh = false; this.apply(); }
+  orbit(x: number, y: number, z: number, yaw: number, pitch: number, dist: number, fov = 40, dt = 1, ox = 0, oy = 0) { const c = Math.cos(pitch); const k = this.fresh ? 1 : 1 - Math.exp(-dt * 7); const X = x + Math.sin(yaw) * dist * c, Y = y + Math.sin(pitch) * dist, Z = z + Math.cos(yaw) * dist * c; this.x += (X - this.x) * k; this.y += (Y - this.y) * k; this.z += (Z - this.z) * k; M.lookAt(V.set(this.x, this.y, this.z), W.set(x, y, z), UP); this.e.camera.quaternion.setFromRotationMatrix(M); this.setFov(fov); const ty = Math.tan(this.e.camera.fov * Math.PI / 360); if (ox || oy) this.e.camera.quaternion.multiply(Q.setFromEuler(E.set(-Math.atan(oy * ty), Math.atan(ox * ty * this.e.camera.aspect), 0, 'YXZ'))); this.fresh = false; this.apply(); }
   private apply() { cam.x = this.x; cam.y = this.y; cam.z = this.z; }
   get heading() { return this.yaw + this.lx; }
 }

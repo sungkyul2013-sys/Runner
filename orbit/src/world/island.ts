@@ -94,7 +94,7 @@ export class Island {
     // slalom, double lane change, free area, drag strip
     for (let i = 0; i < 12; i++) this.cones.push([-1000 + i * 18, -193]); let x = -640; for (const [L, w, o] of [[12, 2.5, 0], [13.5, 0, 0], [11, 3, 3.75], [12.5, 0, 0], [12, 3, 0]]) { if (w) for (const e of [-1, 1]) for (let q = 0; q <= L + .1; q += L / 4) this.cones.push([x + q, -193 + o + e * w / 2]); x += L; }
     { const [X, Z] = this.at(-1018, -193); P.text('SLALOM', X, Y, Z, Math.PI / 2, 2.6, PAINT.yellow); const [a, b] = this.at(-655, -193); P.text('LANE CHANGE', a, Y, b, Math.PI / 2, 2.6, PAINT.yellow); }
-    this.spot('slalom', '슬라럼 · 급차선 변경', '18 m 간격 콘 12개', -1060, -193, 90);
+    this.spot('slalom', '슬라럼', '18 m 간격 콘 12개', -1060, -193, 90); this.spot('moose', '급차선 변경', '장애물 회피 시험', -790, -193, 90);
     for (const z of [-55, -45]) { const s = this.flat(this.seg(-1040, z, -40, z), [{ a: -4, b: 4, k: K.asphalt, n: 2, x: 0, u1: 460 }], { du: 20, pri: 1, over: true, small: true }); P.across(s, 40, -3.6, 3.6, .5); P.across(s, 38, -3.6, 3.6, .15); for (const [d, t] of [[18.3, '60FT'], [100, '100'], [201.2, '201'], [305, '305'], [402.3, '402']] as [number, string][]) { P.across(s, 40 + d, -4, 4, d > 400 ? .6 : .2); const [X, Z] = s.p.pos(40 + d + 3, z < -50 ? -3 : 3); P.text(t, X, Y, Z, Math.PI / 2, 1.6); } for (const e of [-1, 1]) P.along(s, e * 4, .15, 30, 900); }
     this.spot('drag', '드래그 스트립', '402 m · 신호등 출발', -1003, -55, 90); this.spot('brake', '제동 시험로', '건조 · 젖음 · 타일 · 자갈 · 눈 · 얼음', -1225, -336, 90);
     for (const x of [-1080, -600, -120]) this.flat(this.seg(x, -28, x, -5.6), [{ a: -5, b: 5, k: K.asphalt, n: 1, x: 30 }], { du: 10, blend: 6 });
