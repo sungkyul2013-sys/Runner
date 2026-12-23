@@ -47,15 +47,17 @@ export class City implements Carver {
   /** 0 nothing built in this chunk's cell, 1 still loading, 2 ready */
   cellState(i: number, j: number): 0 | 1 | 2 { const k = (i >> 3) + '_' + (j >> 3); if (!this.inR.has(k) && !this.inB.has(k)) return 0; const c = this.chunks.get(i + '_' + j); return this.cells.get(k)?.ok && c?.st === 2 && c.full ? 2 : 1; }
   // ------------------------------------------------------------- terrain cuts
-  ready(x0: number, z0: number, x1: number, z1: number) { for (let g = Math.floor((z0 + HALF) / CH); g <= Math.floor((z1 + HALF) / CH); g++) for (let i = Math.floor((x0 + HALF) / CH); i <= Math.floor((x1 + HALF) / CH); i++) { if (!this.inR.has((i >> 3) + '_' + (g >> 3))) continue; const c = this.chunks.get(i + '_' + g); if (!c || c.st !== 2 || !c.full) return false; } return true; }
+  /** roads for a rectangle are here, or will not come for as long as we stay this far away */
+  ready(x0: number, z0: number, x1: number, z1: number) { for (let g = Math.floor((z0 + HALF) / CH); g <= Math.floor((z1 + HALF) / CH); g++) for (let i = Math.floor((x0 + HALF) / CH); i <= Math.floor((x1 + HALF) / CH); i++) { if (!this.inR.has((i >> 3) + '_' + (g >> 3))) continue; const c = this.chunks.get(i + '_' + g); if (c && c.st === 2 && c.full) continue; const X = i * CH - HALF - cam.x, Z = g * CH - HALF - cam.z; if (Math.hypot(Math.max(0, X, -X - CH), Math.max(0, Z, -Z - CH)) < this.near1) return false; } return true; }
+  private near1 = 0;
   carvers: ((x0: number, z0: number, s: number, n: number, h: Float32Array) => void)[] = [];
   carve(x0: number, z0: number, s: number, n: number, h: Float32Array) {
     const A = new Float32Array(n * n), B = new Float32Array(n * n), W = new Float32Array(n * n), Q = new Float32Array(n * n).fill(1e9), T = s * n, cut: [REdge, number][] = [];
     for (const c of this.chunks.values()) { if (!c.grid || c.x0 + c.bb[0] - 20 > x0 + T || c.x0 + c.bb[2] + 20 < x0 || c.z0 + c.bb[1] - 20 > z0 + T || c.z0 + c.bb[3] + 20 < z0) continue;
       for (const e of c.edges) { if (e.f === 2) continue; const w = e.hw + e.walk + .5, m = Math.max(BLEND, s * 1.35), R = w + m; const E = e.f === 1;
         for (let q = 0; q < e.x.length - 1; q++) { const ax = c.x0 + e.x[q] - x0, az = c.z0 + e.z[q] - z0, bx = c.x0 + e.x[q + 1] - x0, bz = c.z0 + e.z[q + 1] - z0; const i0 = Math.max(0, Math.ceil((Math.min(ax, bx) - R) / s)), i1 = Math.min(n - 1, Math.floor((Math.max(ax, bx) + R) / s)), j0 = Math.max(0, Math.ceil((Math.min(az, bz) - R) / s)), j1 = Math.min(n - 1, Math.floor((Math.max(az, bz) + R) / s)); if (i0 > i1 || j0 > j1) continue; const dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz + 1e-9;
-          for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const px = i * s - ax, pz = j * s - az, t = Math.max(0, Math.min(1, (px * dx + pz * dz) / l2)), d = Math.hypot(px - dx * t, pz - dz * t); if (d > R) continue; const y = e.y[q] + (e.y[q + 1] - e.y[q]) * t, k = j * n + i; if (E) { if (d < w + s && h[k] > y - 1.9) { h[k] = Math.min(h[k], y - 1.9); } continue; } const in_ = d < w + s * .7, a = in_ ? 1 : 1 - (d - w) / m, a2 = (in_ ? 1e4 : a * a * a * a) * (7 - e.c); if (in_ && y < Q[k]) Q[k] = y; if (a > A[k]) A[k] = a; B[k] += (y - .07) * a2; W[k] += a2; } } } }
-    void cut; for (let k = 0; k < n * n; k++) if (W[k] > 0) { const a = A[k], t = a * a * (3 - 2 * a); h[k] += (Math.min(B[k] / W[k], Q[k] - .07) - h[k]) * t; } for (const f of this.carvers) f(x0, z0, s, n, h);
+          for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const px = i * s - ax, pz = j * s - az, t = Math.max(0, Math.min(1, (px * dx + pz * dz) / l2)), d = Math.hypot(px - dx * t, pz - dz * t); if (d > R) continue; const y = e.y[q] + (e.y[q + 1] - e.y[q]) * t, k = j * n + i; if (E) { if (d < w + s && h[k] > y - 1.9) { h[k] = Math.min(h[k], y - 1.9); } continue; } const in_ = d < w + s * .7, a = in_ ? 1 : 1 - (d - w) / m, a2 = (in_ ? 1e4 : a * a * a * a) * (7 - e.c); if (d < w + s * 1.45 && y < Q[k]) Q[k] = y; if (a > A[k]) A[k] = a; B[k] += (y - .07) * a2; W[k] += a2; } } } }
+    void cut; for (let k = 0; k < n * n; k++) if (W[k] > 0) { const a = A[k], t = a * a * (3 - 2 * a); h[k] += (Math.min(B[k] / W[k], Q[k] - .07) - h[k]) * t; } for (let k = 0; k < n * n; k++) if (h[k] > Q[k] - .07) h[k] = Q[k] - .07; /* one corner further out than the pavement, so that no triangle leans over it */ for (const f of this.carvers) f(x0, z0, s, n, h);
   }
   // ------------------------------------------------------------- queries
   /** nearest road surface below y+1.3; kerbs included */
@@ -74,7 +76,7 @@ export class City implements Carver {
   }
   // ------------------------------------------------------------- frame
   update(dt: number, camera: THREE.PerspectiveCamera, speed: number) {
-    this.tick -= dt; const e = this.e, T = e.terrain, agl = Math.max(0, cam.y - Math.max(0, T.height(cam.x, cam.z))); const [R1b, R2] = RAD[tier.name], R1 = speed > 160 ? R1b * .75 : R1b; const now = performance.now() / 1000;
+    this.tick -= dt; const e = this.e, T = e.terrain, agl = Math.max(0, cam.y - Math.max(0, T.height(cam.x, cam.z))); const [R1b, R2] = RAD[tier.name], R1 = speed > 160 ? R1b * .75 : R1b; this.near1 = agl < 2600 ? R1 : 0; const now = performance.now() / 1000;
     if (this.tick <= 0 || this.instant) {
       this.tick = .15; const gx = Math.floor((cam.x + HALF) / CH), gz = Math.floor((cam.z + HALF) / CH), n = Math.ceil(R2 / CH) + 1, cand: [number, Chunk, boolean][] = []; let hole = R2; this.pending = 0;
       for (let j = gz - n; j <= gz + n; j++) for (let i = gx - n; i <= gx + n; i++) { const x0 = i * CH - HALF, z0 = j * CH - HALF, d = Math.hypot(Math.max(0, x0 - cam.x, cam.x - x0 - CH), Math.max(0, z0 - cam.z, cam.z - z0 - CH)); if (d > R2) continue; const cell = (i >> 3) + '_' + (j >> 3), hb = this.inB.has(cell), hr = this.inR.has(cell); if (!hb && !hr) continue;

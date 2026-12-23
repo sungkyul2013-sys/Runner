@@ -19,6 +19,17 @@ const MOVE: Record<string, Record<string, number[]>> = {
 interface Hinge { n: string; m: THREE.Matrix4; P: THREE.Vector3; A: THREE.Vector3; O: THREE.Vector3; t: number[] }
 interface Leg { i: number; id: string; P: THREE.Vector3; A: THREE.Vector3; d: number; U: THREE.Vector3; H: THREE.Vector3; b: number; parts: { k: string; n: string; m: THREE.Matrix4; O: THREE.Vector3 }[] }
 export interface FlySet { law: Law; /** gear and flaps by themselves */ auto: boolean; sens: number }
+/** What the crew can set before a flight: fuel as a share of full tanks, engine rating, how hard the controls bite, how many g they allow, where the weight sits, wheel brakes. */
+export interface PlaneTune { fuel?: number; pow?: number; gain?: number; g?: number; cg?: number; brk?: number }
+export const PTUNE: { k: keyof PlaneTune; n: string; u: string; min: number; max: number; st: number; t: string }[] = [
+  { k: 'fuel', n: '연료', u: '%', min: 10, max: 100, st: 5, t: '적게 실으면 가볍고 짧게 떠요.' }, { k: 'pow', n: '엔진 출력', u: '%', min: 70, max: 130, st: 1, t: '추력이 그대로 늘고 줄어요.' }, { k: 'gain', n: '조종 반응', u: '%', min: 50, max: 160, st: 5, t: '조종면이 얼마나 빠르고 크게 움직이는지 정해요.' },
+  { k: 'g', n: '하중 제한', u: 'g', min: 2, max: 12, st: .5, t: '당길 때 허용하는 최대 하중이에요. 기체 한계를 크게 넘기면 날개가 상해요.' }, { k: 'cg', n: '무게 중심', u: 'cm', min: -30, max: 30, st: 1, t: '뒤로 옮기면 기수가 가볍고 예민해져요.' }, { k: 'brk', n: '바퀴 제동', u: '%', min: 50, max: 160, st: 5, t: '착륙 후 서는 거리가 달라져요.' }];
+export const pstock = (s: PlaneSpec): Required<PlaneTune> => ({ fuel: Math.round(s.fuel / s.fmax * 20) * 5, pow: 100, gain: 100, g: s.g[1], cg: 0, brk: 100 });
+/** the same aeroplane as the mechanics left it */
+export function tuned(s: PlaneSpec, t?: PlaneTune): PlaneSpec {
+  if (!t || !Object.keys(t).length) return s; const o = { ...pstock(s), ...t }, k = o.pow / 100, q = o.gain / 100, z = o.cg / 100; const f = Math.max(s.fmax * .05, s.fmax * o.fuel / 100), m = (s.m + f) / (s.m + s.fuel);
+  return { ...s, fuel: t.fuel === undefined ? s.fuel : f, J: [s.J[0] * m, s.J[1] * m, s.J[2] * m], cg: [s.cg[0], s.cg[1], s.cg[2] + z], eng: s.eng.map((e) => ({ ...e, F: e.F * k, A: e.A ? e.A * k : e.A, P: e.P ? e.P * k : e.P })), gear: s.gear.map((g) => ({ ...g, brake: g.brake === undefined ? undefined : g.brake * o.brk / 100 })), kp: s.kp * q, kq: s.kq * q, kr: s.kr * Math.sqrt(q), roll: s.roll * Math.sqrt(q), act: s.act * Math.sqrt(q), g: [s.g[0], o.g] };
+}
 const V = (a: number[]) => new THREE.Vector3(a[0], a[1], a[2]);
 export class PlaneRide implements Ride {
   kind = 'plane' as const; p: Plane; b: Body; com: [number, number, number]; dim: [number, number, number]; eye: [number, number, number]; id: string; name: string; sub: string; speed = 0; idle = false; pilot: Pilot; judge: Judge; set: FlySet = { law: 'easy', auto: true, sens: 1 }; /** power lever 0..1 */ lev = 0; lights = 1; say: (t: string, warn?: boolean) => void = () => {}; onScore: ((s: Score) => void) | null = null; onWreck: (() => void) | null = null; warn = ''; private st = [0, 0, 0]; private lim = 1; private p0 = new Float64Array(7); private hin: Hinge[] = []; private legs: Leg[] = []; private doors: Hinge[] = []; private prop: { m: THREE.Matrix4; P: THREE.Vector3; O: THREE.Vector3; r: number; a: number } | null = null; private hand = 0; private t = 0; private dead = 0; private wt = 0; /** nozzles in body axes */ noz: number[][]; tips: number[][]; tail: number[]; /** loose gravel, runway… under each wheel */ near: End | null = null; brk = 0;
@@ -51,7 +62,7 @@ export class PlaneRide implements Ride {
   }
   /** gear and flaps by themselves, unless the player has just moved them */
   private helper(_dt: number) {
-    const p = this.p, s = this.s, b = this.b; if (this.hand > 0) return; if (!s.fixed && p.gearDn && !p.wow && p.agl > 45 && b.vy > 2 && p.ias > s.vs * 1.22) { p.gearDn = false; this.say('기어 올림'); } if (p.flapI && !p.wow && b.vy > 0 && p.agl > 90 && p.ias > s.vs * 1.5) { p.flapI--; this.hand = 1.5; }
+    const p = this.p, s = this.s, b = this.b; if (this.hand > 0) return; if (!s.fixed && p.gearDn && !p.wow && p.agl > (s.cls === 'jet' ? 9 : 28) && b.vy > 2 && p.ias > s.vs * 1.15) { p.gearDn = false; this.say('기어 올림'); } if (p.flapI && !p.wow && b.vy > 0 && p.agl > 90 && p.ias > s.vs * 1.5) { p.flapI--; this.hand = 1.5; }
     const e = this.near; if (e && !p.wow) { const r = Pilot.rel(p, e), on = r.s > -200 && r.s < 9000 && Math.abs(r.d) < .6 && Math.abs(r.l) < 700 + r.s * .3 && r.y < 900 && b.vy < 1; if (on && this.lev < .7) { if (!s.fixed && !p.gearDn && p.ias < s.vle * .95 && r.s < 6500) { p.gearDn = true; this.say('기어 내림'); } const n = s.flaps.length - 1, w = p.ias < s.vref * 1.25 ? n : p.ias < s.vref * 1.6 ? Math.min(n, 1 + (n >> 1)) : p.flapI; if (w > p.flapI && p.ias < s.vfe * .95) { p.flapI++; this.hand = 1.2; } } }
   }
   private closest(): End | null { const p = this.p; let b = 1e12, r: End | null = null; for (const e of this.ends()) { const q = Pilot.rel(p, e), d = Math.hypot(q.s, q.l); if (q.s < -e.len * .6 || d > 40000) continue; const c = d * (1 + Math.abs(q.d) * 1.2) + Math.abs(q.l); if (c < b) { b = c; r = e; } } return r; }

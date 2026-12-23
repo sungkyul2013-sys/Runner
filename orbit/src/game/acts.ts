@@ -4,24 +4,38 @@ import { Body, clamp } from './body';
 import type { CarRide } from './drive';
 import type { Game } from './game';
 import { D, keep } from './store';
-/** Things to do with a car: measured tests on the proving ground, laps, drift scoring, the four-post rig. Every script runs in step with the physics, 240 times a second. */
+import type { End } from '../world/airfield';
+import type { App, Dest } from '../ui/app';
+import type { PlaneSpec } from './plane';
+import type { Score } from './pilot';
+import type { Mark } from '../ui/flight';
+import type { Gate } from './gates';
+import { PLANE } from './planes';
+import { isPlane } from './machines';
+import { FLIGHTS } from './flights';
+/** Things to do with a machine: measured tests on the proving ground, laps, drift scoring, the four-post rig; the flying ones are in flights.ts. Every script runs in step with the physics, 240 times a second. */
 export interface Result { id: string; title: string; grade: string; rows: [string, string, string?][]; plot?: { x: number[]; y: { c: string; n: string; v: number[] }[]; xl: string; log?: boolean } }
-export interface Act { id: string; n: string; s: string; g: string; spot: string; low?: boolean; fmt?: (v: number) => string; art: string; run: (a: Acts) => Generator<void, Result | null> }
+export interface Act { id: string; /** missing: a car */ kind?: 'plane' | 'car'; /** big word on the curtain */ w?: string; n: string; s: string; g: string; spot: string; low?: boolean; fmt?: (v: number) => string; art: string; /** aeroplanes that can do it */ ok?: (s: PlaneSpec) => boolean; /** where it begins */ at?: (a: Acts, app: App, id: string) => Dest; run: (a: Acts) => Generator<void, Result | null> }
 const tm = (t: number) => { const m = Math.floor(t / 60), s = t - m * 60; return m ? `${m}:${s < 10 ? '0' : ''}${s.toFixed(2)}` : s.toFixed(2) + ' 초'; };
 const H = 1 / 240, k1 = (v: number) => v.toFixed(1);
 /** where a point lies along a path; remembers the last place */
 class Along { i = -1; u = 0; v = 0; constructor(private p: Path) {} at(x: number, z: number) { const p = this.p, n = p.n; let b = 1e18, bi = this.i; const lo = this.i < 0 ? 0 : -14, hi = this.i < 0 ? n : 15; for (let q = lo; q < hi; q++) { let j = (this.i < 0 ? 0 : this.i) + q; if (p.closed) j = (j + n) % n; else if (j < 0 || j >= n) continue; const d = (p.x[j] - x) ** 2 + (p.z[j] - z) ** 2; if (d < b) { b = d; bi = j; } } if (b > 3600) this.i = -1; else this.i = bi; const dx = x - p.x[bi], dz = z - p.z[bi]; this.u = p.s[bi] + dx * p.tx[bi] + dz * p.tz[bi]; if (p.closed) this.u = (this.u + p.len) % p.len; this.v = -dx * p.tz[bi] + dz * p.tx[bi]; return this; } }
 export class Acts {
-  cur: Act | null = null; private it: Generator<void, Result | null> | null = null; title = ''; vals: [string, string][] = []; /** start lights: 0 off, 1-3 amber, 4 green, 5 red */ lights = 0; end = false; onDone: ((r: Result) => void) | null = null; t = 0; say: (t: string, warn?: boolean) => void = () => {};
+  cur: Act | null = null; private it: Generator<void, Result | null> | null = null; title = ''; vals: [string, string][] = []; /** start lights: 0 off, 1-3 amber, 4 green, 5 red */ lights = 0; end = false; onDone: ((r: Result) => void) | null = null; t = 0; say: (t: string, warn?: boolean) => void = () => {}; /** frames of light to fly through */ gates: Gate[] | null = null; goal: Mark | null = null; /** the runway in use */ field: End | null = null; score: Score | null = null;
   constructor(public G: Game) { G.onStep.push(() => this.step()); }
   get c() { return this.G.cur as CarRide; }
   get b(): Body { return this.G.cur!.b; }
   /** metres in island coordinates of the car's nose */
   nose(): [number, number] { const b = this.b, R = b.R, c = this.c, d = c.dim[2] / 2 + c.com[2]; return [b.px - R[2] * d - OX, b.pz - R[8] * d - OZ]; }
+  find(id: string) { return LIST.find((q) => q.id === id); }
+  /** the machine that goes: the one in hand if it can, else the last of its kind */
+  who(a: Act): string { if (a.kind !== 'plane') return isPlane(D.ride) ? D.last.road : D.ride; const L = [D.ride, D.last.air, 'f22'].filter(isPlane); return L.find((q) => !a.ok || a.ok(PLANE[q])) || 'f22'; }
+  place(a: Act, app: App): Dest { const id = this.who(a); if (a.kind === 'plane') { this.field = app.pickEnd(id); return { word: a.w, label: a.n, ...a.at!(this, app, id), id }; } const s = this.G.isl.spots.find((q) => q.id === a.spot)!; return { x: s.x, z: s.z, yaw: s.yaw * Math.PI / 180, word: 'PROVING GROUND', label: a.n, id }; }
+  landed(s: Score) { this.score = s; }
   start(id: string) { const a = LIST.find((q) => q.id === id); if (!a) return; this.stop(true); this.cur = a; this.title = a.n; this.vals = []; this.end = false; this.t = 0; this.G.cones.reset(); this.it = a.run(this); }
   /** the player ends the test: scripts with something to show return it */
-  stop(quiet = false) { if (!this.it) { this.cur = null; return; } this.end = true; if (!quiet) { for (let i = 0; i < 3 && this.it; i++) this.step(); } this.it = null; this.cur = null; this.lights = 0; for (const m of this.G.isl.site.movers) m.y = Y; }
-  private step() { if (!this.it) return; if (!this.G.cur || this.G.cur.kind !== 'car') { this.stop(true); return; } this.t += H; const r = this.it.next(); if (r.done) { this.it = null; const a = this.cur; this.cur = null; this.lights = 0; if (r.value) this.onDone?.(r.value); void a; } }
+  stop(quiet = false) { if (!this.it) { this.cur = null; return; } this.end = true; if (!quiet) { for (let i = 0; i < 3 && this.it; i++) this.step(); } this.it?.return(null); this.it = null; this.cur = null; this.lights = 0; for (const m of this.G.isl.site.movers) m.y = Y; }
+  private step() { if (!this.it) return; if (!this.G.cur || this.G.cur.kind !== (this.cur?.kind || 'car')) { this.stop(true); return; } this.t += H; const r = this.it.next(); if (r.done) { this.it = null; const a = this.cur; this.cur = null; this.lights = 0; if (r.value) this.onDone?.(r.value); void a; } }
   *wait(s: number) { for (let t = 0; t < s && !this.end; t += H) yield; }
   best(k: string, v: number, low: boolean) { const o = D.best[k]; const nw = o === undefined || (low ? v < o : v > o); if (nw) { D.best[k] = +v.toFixed(3); keep(); } return nw ? '신기록' : ''; }
 }
@@ -68,7 +82,7 @@ function* rig(a: Acts): Generator<void, Result | null> {
   return { id: 'rig.' + c.id, title: '4포스트 가진기', grade: grade(gb, [1.5, 1.8, 2.2, 2.8]), rows: [['차체 고유 진동수', fb.toFixed(2) + ' Hz'], ['차체 공진 배율', gb.toFixed(2) + ' 배'], ['추정 감쇠비', clamp(z, 0, 1.5).toFixed(2)], ['바퀴 공진', `${fw.toFixed(1)} Hz · ${gw.toFixed(2)} 배`], ['가장 가벼워진 접지력', Math.max(0, Math.round(al * 100)) + ' %']], plot: { x: F, xl: 'Hz', log: true, y: [{ c: '#FF4F00', n: '차체', v: B1 }, { c: '#5CE1FF', n: '바퀴', v: W1 }, { c: '#F3F5F7', n: '접지력 변화', v: L1 }] } };
 }
 const s2 = (v: number) => tm(v), g2 = (v: number) => v.toFixed(2) + ' g', m1 = (v: number) => k1(v) + ' m', r2 = (v: number) => v.toFixed(2) + ' m/s²';
-export const LIST: Act[] = [
+export const LIST: Act[] = [...FLIGHTS,
   { id: 'track', n: '핸들링 서킷', s: '4.7 km · 랩 타임과 구간 기록', g: '서킷', spot: 'track', low: true, fmt: s2, art: 'track', run: lap((a) => ({ p: a.G.isl.track.p, u0: a.G.isl.start, w: 7.6 }), 'track', '핸들링 서킷', [105, 125, 150, 185]) },
   { id: 'drift', n: '드리프트 코스', s: '1.8 km · 표식에 붙여 각도와 속도로 채점', g: '드리프트', spot: 'drift', fmt: (v) => Math.round(v).toLocaleString() + '점', art: 'drift', run: drift },
   { id: 'oval', n: '고속 주회로', s: '7.6 km · 34° 뱅크', g: '서킷', spot: 'oval', low: true, fmt: s2, art: 'oval', run: lap((a) => ({ p: a.G.isl.oval.p, u0: 40, w: 14 }), 'oval', '고속 주회로', [90, 110, 135, 175]) },

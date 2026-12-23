@@ -1,7 +1,7 @@
 import { clamp } from './body';
 /** One place for every way of steering: keys, gamepad and the touch controls. Buttons become actions, sticks and pedals stay analogue. */
 export type Mode = 'foot' | 'car' | 'plane' | 'heli' | 'boat' | 'menu';
-export type Act = 'enter' | 'cam' | 'reset' | 'map' | 'pause' | 'up' | 'down' | 'manual' | 'tc' | 'abs' | 'esc' | 'drift' | 'lights' | 'horn' | 'xray' | 'chassis' | 'drs' | 'rev' | 'data' | 'gear' | 'flapU' | 'flapD' | 'sbrk' | 'pbrk' | 'level' | 'ap' | 'ab' | 'fire' | 'missile' | 'target' | 'hook' | 'jump' | 'photo' | 'garage' | 'look' | 'slow' | 'time';
+export type Act = 'enter' | 'cam' | 'reset' | 'map' | 'pause' | 'up' | 'down' | 'manual' | 'tc' | 'abs' | 'esc' | 'drift' | 'lights' | 'horn' | 'xray' | 'chassis' | 'drs' | 'rev' | 'data' | 'gear' | 'flap' | 'land' | 'flapU' | 'flapD' | 'sbrk' | 'pbrk' | 'level' | 'ap' | 'ab' | 'fire' | 'missile' | 'target' | 'hook' | 'jump' | 'photo' | 'garage' | 'look' | 'slow' | 'time';
 const COMMON: Record<string, Act> = { KeyC: 'cam', KeyM: 'map', Escape: 'pause', KeyP: 'photo', KeyF: 'enter', KeyR: 'reset', KeyG: 'garage' };
 const KEYS: Record<Mode, Record<string, Act>> = {
   foot: { ...COMMON, KeyE: 'enter', Space: 'jump' }, menu: { Escape: 'pause' }, boat: { ...COMMON, KeyL: 'lights', KeyH: 'horn' },

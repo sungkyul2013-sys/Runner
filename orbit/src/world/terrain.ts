@@ -13,22 +13,23 @@ const N = 64, W = 256, SEA: [number, number, number, number] = [.02, .045, .058,
 /** ground made by hand on top of the data: islands, embankments. h gets the natural height, mask and paint change what the ground is made of */
 export interface Patch { x0: number; z0: number; x1: number; z1: number; h(x: number, z: number, s: number, h: number): number; mask?(x: number, z: number, o: { sd: number; tree: number; veg: number }): void; paint?(c: CanvasRenderingContext2D, x0: number, z0: number, k: number): void }
 export interface Carver { carve(x0: number, z0: number, s: number, n: number, h: Float32Array): void; ready(x0: number, z0: number, x1: number, z1: number): boolean }
-interface Level { s: number; T: number; h: Float32Array; m: Uint8Array | null; own: Int32Array; ti: number; tj: number; fade: number; on: boolean; dirty: boolean }
+interface Level { s: number; T: number; h: Float32Array; m: Uint8Array | null; own: Int32Array; /** pieces cut before their roads had arrived */ old: Uint8Array; ti: number; tj: number; fade: number; on: boolean; dirty: boolean }
 type Tile = { h: Float32Array | null; d: TileData | null; key: string };
 const tmpN = new Uint8Array((N + 2) * (N + 2) * 4);
 
 const VERT = PREC + CURVE + /* glsl */ `
-in vec4 aBlk; // cell x, cell z, level
+in vec4 aBlk; // cell x, cell z, level, cells per mesh step
 uniform highp sampler2DArray uH; uniform sampler2D uTrans;
 uniform ivec2 uCell[9]; uniform vec2 uFrac[9]; uniform float uFade[9]; uniform float uStep; uniform vec3 uCamW; uniform float uCamAlt;
 out vec3 vP; out vec3 vR; out float vM; flat out int vG;
 float H(int g, ivec2 c){ return texelFetch(uH, ivec3(c & 255, g), 0).r; }
 void main(){
-  int g = int(aBlk.z); int st = int(uStep); ivec2 gi = ivec2(position.xz); ivec2 c = ivec2(aBlk.xy) + gi*st;
+  int g = int(aBlk.z); int st = int(aBlk.w); ivec2 gi = ivec2(position.xz); ivec2 c = ivec2(aBlk.xy) + gi*st;
   float s = 4.*exp2(float(g)); vec2 rel = vec2(c-uCell[g])*s - uFrac[g];
   float h = H(g,c), T = 64.*s, d = max(abs(rel.x),abs(rel.y)), m = max(smoothstep(1.2,1.44,d/T), 1.-uFade[g]);
   if (g>=8) m = 0.;
-  if (m>0.) { ivec2 q = c/st; if (c.x<0) q.x = (c.x-st+1)/st; if (c.y<0) q.y = (c.y-st+1)/st; ivec2 o = (q&1)*st, b = (q>>1)*st; h = mix(h, .5*(H(g+1,b)+H(g+1,b+o)), m); }
+  // slide onto the very triangles that the next coarser level draws (their step may differ from ours)
+  if (m>0.) { int e = uStep>1.5 && g+1>=3 ? 2 : 1; vec2 u = vec2(c)/float(2*e), b0 = floor(u), f = u-b0; ivec2 b = ivec2(b0)*e; float A = H(g+1,b), B = H(g+1,b+ivec2(e,0)), C = H(g+1,b+ivec2(0,e)), D = H(g+1,b+ivec2(e)); h = mix(h, f.x>f.y ? A+(B-A)*f.x+(D-B)*f.y : A+(D-C)*f.x+(C-A)*f.y, m); }
   vP = vec3(rel.x, h-uCamAlt, rel.y); vR = curve(vP, uCamAlt); vM = m; vG = g;
   gl_Position = projectionMatrix * viewMatrix * vec4(vR,1.);
 }`;
@@ -116,7 +117,7 @@ export class Terrain {
     this.hTex = new TexArray(r, W, W, G, gl.R32F, gl.RED, gl.FLOAT, 1, false); this.nTex = new TexArray(r, W, W, G, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE);
     this.iTex = new TexArray(r, 1024, 1024, NL, gl.SRGB8_ALPHA8, gl.RGBA, gl.UNSIGNED_BYTE, 6, true, 8); this.mTex = new TexArray(r, 512, 512, NL, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE);
     for (let l = 0; l < NL; l++) { this.iTex.fill(l, SEA); this.mTex.fill(l, [0, 0, .3, 1]); }
-    for (let g = 0; g < G; g++) { this.lv.push({ s: 4 * 2 ** g, T: 256 * 2 ** g, h: new Float32Array(W * W), m: g >= D0 ? new Uint8Array(512 * 512 * 4) : null, own: new Int32Array(32).fill(-1e9), ti: 1e9, tj: 1e9, fade: 0, on: g >= D0, dirty: false }); this.hTex.put(0, 0, g, W, W, this.lv[g].h); this.nTex.fill(g, [.5, .5, 1, 1]); }
+    for (let g = 0; g < G; g++) { this.lv.push({ s: 4 * 2 ** g, T: 256 * 2 ** g, h: new Float32Array(W * W), m: g >= D0 ? new Uint8Array(512 * 512 * 4) : null, own: new Int32Array(32).fill(-1e9), old: new Uint8Array(16), ti: 1e9, tj: 1e9, fade: 0, on: g >= D0, dirty: false }); this.hTex.put(0, 0, g, W, W, this.lv[g].h); this.nTex.fill(g, [.5, .5, 1, 1]); }
     this.geo = new THREE.InstancedBufferGeometry(); this.aBlk = new THREE.InstancedBufferAttribute(this.blk, 4); this.aBlk.setUsage(THREE.DynamicDrawUsage); this.geo.setAttribute('aBlk', this.aBlk); this.grid();
     this.u = { ...U, uH: { value: this.hTex.tex }, uNrm: { value: this.nTex.tex }, uImg: { value: this.iTex.tex }, uMask: { value: this.mTex.tex }, uWave: { value: null }, uWaveT: { value: 0 }, uDetOn: { value: 0 }, uDeep: { value: new THREE.Vector3(.004, .017, .026) },
       uCell: { value: new Int32Array(18) }, uFrac: { value: new Float32Array(18) }, uFade: { value: new Float32Array(9) }, uStep: { value: tier.terrainHalf ? 2 : 1 }, uImgO: { value: new Float32Array(12) }, uNrmO: { value: new Float32Array(18) }, uCrater: { value: Array.from({ length: 8 }, () => new THREE.Vector4(0, 0, 0, 0)) } };
@@ -166,7 +167,7 @@ export class Terrain {
       this.mTex.put(mx, mz, l, 128, 128, m ?? seaMask); const ix = (i & 3) * 256, iz = (j & 3) * 256;
       if (d) this.iTex.putImage(ix, iz, l, d.bmp as TexImageSource, 256, 256); else this.iTex.put(ix, iz, l, 256, 256, seaImg); this.iTex.mips(ix, iz, l, 256, 6);
     }
-    L.own[((j & 3) * 4 + (i & 3)) * 2] = i; L.own[((j & 3) * 4 + (i & 3)) * 2 + 1] = j;
+    L.own[((j & 3) * 4 + (i & 3)) * 2] = i; L.own[((j & 3) * 4 + (i & 3)) * 2 + 1] = j; L.old[(j & 3) * 4 + (i & 3)] = 0;
   }
   private normals(g: number) {
     const L = this.lv[g], h = L.h, s = L.s, out = new Uint8Array(W * W * 4);
@@ -187,7 +188,8 @@ export class Terrain {
     for (let q = 0; q < 4; q++) { const o = ((j - 1 + q) & 255) * W, w = q === 0 ? b0 : q === 1 ? b1 : q === 2 ? b2 : b3; r += w * (a0 * h[o + ((i - 1) & 255)] + a1 * h[o + (i & 255)] + a2 * h[o + ((i + 1) & 255)] + a3 * h[o + ((i + 2) & 255)]); }
     return r;
   }
-  invalidateSynth() { for (let g = 0; g < D0; g++) this.lv[g].own.fill(-1e9); }
+  /** new roads arrived in a rectangle: cut the ground there again, piece by piece, while the old pieces stay in the picture */
+  touch(x0: number, z0: number, x1: number, z1: number) { for (let g = 0; g < D0; g++) { const L = this.lv[g]; for (let k = 0; k < 16; k++) { const a = L.own[k * 2] * L.T - HALF, b = L.own[k * 2 + 1] * L.T - HALF; if (L.own[k * 2] > -1e8 && a < x1 && a + L.T > x0 && b < z1 && b + L.T > z0) L.old[k] = 1; } } }
   // ---------------- queries
   /** ground height from the finest loaded level */
   height(x: number, z: number): number {
@@ -227,7 +229,7 @@ export class Terrain {
   // ---------------- per frame
   instant = false;
   update(dt: number, camera: THREE.PerspectiveCamera, speed: number) {
-    const agl = cam.y - this.height(cam.x, cam.z); this.gmin = agl > 5000 ? 4 : agl > 1500 || speed > 420 ? 3 : agl > 500 || speed > 200 ? 2 : agl > 180 ? 1 : 0; let budget = this.instant ? 999 : 6, waiting = 0; if (this.instant) dt = 9;
+    const agl = cam.y - this.height(cam.x, cam.z); this.gmin = agl > 5000 ? 4 : agl > 1500 || speed > 420 ? 3 : agl > 500 || speed > 200 ? 2 : agl > 180 ? 1 : 0; let budget = this.instant ? 999 : 4.2, waiting = 0; if (this.instant) dt = 9;
     for (let g = G - 1; g >= 0; g--) {
       const L = this.lv[g], ci = Math.floor((cam.x + HALF) / L.T + .5), cj = Math.floor((cam.z + HALF) / L.T + .5); let ok = true;
       if (g < this.gmin && g < D0) { L.fade = Math.max(0, L.fade - dt * 2); if (L.fade <= 0) continue; }
@@ -239,6 +241,7 @@ export class Terrain {
         if (g >= D0) { const t = this.need(g - D0, i, j, () => (g > D0 + 2 ? -9 : (g - D0) * .6) + Math.hypot((i + .5) * L.T - HALF - cam.x, (j + .5) * L.T - HALF - cam.z) / L.T); if (t === undefined) { waiting++; if (inner) ok = false; continue; } if (budget <= 0) { if (inner) ok = false; continue; } budget -= t ? 1 : .2; this.place(g, i, j, t ? t.h : null, t); }
         else { if (budget <= 0) { if (inner) ok = false; continue; } budget -= .7; const h = this.synth(g, i, j); if (!h) { if (inner) ok = false; continue; } this.place(g, i, j, h, null); }
       }
+      if (g < D0 && budget > 0) for (let k = 0; k < 16 && budget > 0; k++) if (L.old[k]) { const i = L.own[k * 2], j = L.own[k * 2 + 1], h = this.synth(g, i, j); if (h) { budget -= .7; this.place(g, i, j, h, null); if (!this.instant) break; } }
       if (L.dirty) { L.dirty = false; this.normals(g); if (g === D0) for (let q = 0; q < D0; q++) { /* finer levels keep their own copies */ } }
       if (g >= this.gmin || g >= D0) L.fade = ok ? Math.min(1, L.fade + dt * 1.6) : Math.max(0, L.fade - dt * 5);
       if (g === G - 1 && ok) L.fade = 1;
@@ -253,7 +256,8 @@ export class Terrain {
       const s = this.lv[g].s, x0 = cx * s - HALF - cam.x, z0 = cz * s - HALF - cam.z, w = 32 * s; const nx = Math.max(0, x0, -(x0 + w)), nz = Math.max(0, z0, -(z0 + w)), fd = Math.hypot(Math.max(Math.abs(x0), Math.abs(x0 + w)), Math.max(Math.abs(z0), Math.abs(z0 + w))); let lo = 1e9, hi = -1e9; const L = this.lv[g].h, st = g > 5 ? 2 : 4;
       for (let z = 0; z <= 32; z += st) for (let x = 0; x <= 32; x += st) { const h = L[((cz + z) & 255) * W + ((cx + x) & 255)]; if (h < lo) lo = h; if (h > hi) hi = h; }
       const e = Math.min(60, s * .6) + 4; box.min.set(x0, lo - e - cam.y - drop(fd), z0); box.max.set(x0 + w, hi + e - cam.y - drop(Math.hypot(nx, nz)), z0 + w); if (!this.frustum.intersectsBox(box) || n >= 1000) return;
-      out[n * 4] = cx; out[n * 4 + 1] = cz; out[n * 4 + 2] = g; out[n * 4 + 3] = 0; n++; };
+      // the lightest setting draws every second point, but never where roads are cut into the ground
+      if (!tier.terrainHalf) { out[n * 4] = cx; out[n * 4 + 1] = cz; out[n * 4 + 2] = g; out[n * 4 + 3] = 1; n++; } else if (g >= 3) { out[n * 4] = cx; out[n * 4 + 1] = cz; out[n * 4 + 2] = g; out[n * 4 + 3] = 2; n++; } else for (let q = 0; q < 4; q++) { out[n * 4] = cx + (q & 1) * 16; out[n * 4 + 1] = cz + (q >> 1) * 16; out[n * 4 + 2] = g; out[n * 4 + 3] = 1; n++; } };
     const visit = (g: number, i: number, j: number) => { // tile of 64 cells at level g -> four 32-cell quadrants
       for (let q = 0; q < 4; q++) { const a = i * 2 + (q & 1), b = j * 2 + (q >> 1); if (g > 0 && this.lv[g - 1].fade > 0) { const T = this.lv[g - 1].T, x0 = a * T - HALF - cam.x, z0 = b * T - HALF - cam.z, d = Math.max(Math.max(0, x0, -(x0 + T)), Math.max(0, z0, -(z0 + T))); if (d < 1.45 * T) { visit(g - 1, a, b); continue; } } emit(g, a * 32, b * 32); } };
     for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) visit(G - 1, i, j);
