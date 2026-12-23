@@ -150,8 +150,8 @@ void main(){
   vec3 N = normalize(cross(dFdy(vP),dFdx(vP))); if (N.y < 0. && kind < 201.) N = -N; if (dist > 700. && kind < 201.) N = vec3(0.,1.,0.); if (dot(N,v)<0. && kind>200.5) N = -N;
   Surf s; s.metal = 0.; s.emit = vec3(0.); s.spec = .5; s.ao = 1.; s.n = N; float near = smoothstep(260.,40.,dist);
   if (kind < 200.) {
-    float ft = fwidth(vA.x)+.004, t = vA.x, d0 = vA.z, d1 = vA.w, along = d0; float lay = c<=1 ? 11. : 6.; vec4 a = texture(uDet,vec3(w*.42,lay)), b = texture(uDet,vec3(w*.021+.3,6.)), n4 = texture(uDet,vec3(w*.42,lay+12.));
-    float base = c<=1 ? .058 : c<=4 ? .066 : .088; base *= .86+.28*vnoise(w*.03)+.1*vnoise(w*.27); vec3 al = vec3(base,base*1.0,base*1.03)*mix(vec3(1.),a.rgb*2.,.75*near+.1)*mix(vec3(1.),b.rgb*2.,.8); float pn = vnoise(w*.11+31.); al *= mix(1., .72, smoothstep(.62,.66,pn)*step(2.5,float(c)));   // repair patches
+    float ft = fwidth(vA.x)+.004, t = vA.x, d0 = vA.z, d1 = vA.w, along = d0; float lay = c<=1 ? 11. : 6.; vec4 a = texture(uDet,vec3(w*.42,lay)), b = texture(uDet,vec3(w*.021+.3,6.)), n4 = texture(uDet,vec3(w*.42,lay+12.)); a.rgb = mix(vec3(dot(a.rgb,vec3(.33))),a.rgb,.35); b.rgb = mix(vec3(dot(b.rgb,vec3(.33))),b.rgb,.4);
+    float base = c<=1 ? .058 : c<=4 ? .066 : .088; base *= .86+.28*vnoise(w*.03)+.1*vnoise(w*.27); vec3 al = vec3(base*.965,base*1.0,base*1.055)*mix(vec3(1.),a.rgb*2.,.75*near+.1)*mix(vec3(1.),b.rgb*2.,.8); float pn = vnoise(w*.11+31.); al *= mix(1., .72, smoothstep(.62,.66,pn)*step(2.5,float(c)));   // repair patches
     float nl = one ? LO[c] : LT[c], lw = LW[c], half_ = nl*lw*.5; float m = 0.; vec3 pc = vec3(.62,.62,.6); float open_ = step(0.,d0)*step(0.,d1), dn = min(d0,d1);
     if (kind >= 0. && vA.y > 0. && !(d0 < -8.5 && d1 < -8.5)) {
       float lx = (t+half_)/lw, wt = abs(fract(lx)-.5); al *= mix(1.,.86,smoothstep(.12,.2,wt)*smoothstep(.38,.3,wt)*near); // wheel tracks

@@ -29,14 +29,21 @@ void main(){
 }`;
 const FC = LIT + /* glsl */ `
 in vec3 vP; in vec3 vR; in vec3 vN; in vec3 vO; in vec2 vT; in vec4 vK; flat in vec4 vA; flat in vec4 vB; flat in vec4 vD; layout(location=0) out vec4 o;
-uniform sampler2DArray uVa, uVn; uniform sampler2D uScr; uniform float uScrOn, uCab; uniform vec4 uMir;
+uniform sampler2DArray uVa, uVn; uniform sampler2D uScr; uniform float uScrOn, uCab; uniform vec4 uMir; uniform vec4 uStd;
 vec3 facing(vec3 N, vec3 v){ vec3 g = cross(dFdx(vP),dFdy(vP)); if (dot(g,v) < 0.) g = -g; if (dot(N,g) < 0.) N = -N; return N; }
 vec3 bump(vec3 N, vec3 t){ vec3 a = dFdx(vP), b = dFdy(vP); vec2 d1 = dFdx(vT), d2 = dFdy(vT); vec3 q = cross(b,N), p = cross(N,a); vec3 T = q*d1.x+p*d2.x, B = q*d1.y+p*d2.y; float im = inversesqrt(max(dot(T,T),dot(B,B))+1e-20); return normalize(T*im*t.x-B*im*t.y+N*t.z); }
 /** what a smooth surface mirrors: sky, street, sun disc */
+// showroom: two long soft lights above the car and one low band on each side; they exist only as reflections
+vec3 studio(vec3 p, vec3 r, float ro){
+  if (uStd.w <= 0.) return vec3(0.); vec3 q = p-uStd.xyz, o = vec3(0.); float k = 0.;
+  if (r.y > .03) { float t = max(3.3-q.y,.2)/r.y, w = .03+ro*t*.9; vec2 h = q.xz+r.xz*t; k += (1.-smoothstep(.26-w,.26+w,abs(abs(h.x)-1.15)))*(1.-smoothstep(3.4-w,3.7+w,abs(h.y))); }
+  if (abs(r.x) > .05) { float t = (sign(r.x)*5.2-q.x)/r.x, w = .02+ro*t*.7; vec2 h = vec2(q.y+r.y*t, q.z+r.z*t); k += .62*smoothstep(.95-w,1.02+w,h.x)*(1.-smoothstep(1.62-w,1.7+w,h.x))*(1.-smoothstep(4.6-w,5.4+w,abs(h.y))); }
+  return vec3(1.,.985,.955)*dot(textureLod(uEnv, octEnc(vec3(0.,.94,.34)), 5.).rgb, vec3(.25,.5,.25))*k*uStd.w;
+}
 vec3 mirrorOf(vec3 N, vec3 v, float ro, float sh, out vec3 sunS){
   vec3 r = reflect(-v,N); vec2 m = sunMask(vP); vec3 sunC = uSunE*transmittance((uCamAlt+vP.y)*.001, uSunDir.y); vec4 oc = skyOcc(vP+vec3(0.,1.,0.)); vec3 lb = bounce(sunC, oc.w, m.y);
   vec3 e = mix(lb, envMap(r,ro)*mix(1.,.35+.65*m.y,.5), smoothstep(.1,.48,.5*oc.w+dot(oc.xyz,r))); if (uTier > .5 && dot(vP,vP) < 6400.) { vec4 h = cityHit(vP+N*.4, r, sunC, m.y); e = mix(e, h.rgb, h.a*(1.-ro)); }
-  e += lamps(vP+r*3., vec3(0.,1.,0.))*.25*smoothstep(.2,-.5,r.y); float nl = max(dot(N,uSunDir),0.), a = max(ro*ro,.0018); vec3 h = normalize(v+uSunDir); sunS = sunC*(nl*min(D_GGX(saturate(dot(N,h)),a)*V_Smith(max(dot(N,v),.001),max(nl,.001),a),900.)*sh*m.x*m.y); return e;
+  e += lamps(vP+r*3., vec3(0.,1.,0.))*.25*smoothstep(.2,-.5,r.y); float nl = max(dot(N,uSunDir),0.), a = max(ro*ro,.0018); vec3 h = normalize(v+uSunDir); sunS = sunC*(nl*min(D_GGX(saturate(dot(N,h)),a)*V_Smith(max(dot(N,v),.001),max(nl,.001),a),900.)*sh*m.x*m.y); return e+studio(vP,r,ro);
 }
 vec3 lampCol(float id){ return id < 1.5 ? vec3(1.,.93,.82) : id < 3.5 ? vec3(1.,.02,.012) : id < 5.5 ? vec3(1.,.36,.02) : id < 6.5 ? vec3(1.,.95,.9) : id < 8.5 ? vec3(1.) : id < 9.5 ? vec3(1.,.72,.42) : id < 10.5 ? vec3(.86,.93,1.) : id < 12.5 ? vec3(1.,.03,.02) : vec3(.03,1.,.25); }
 `;
@@ -60,7 +67,7 @@ void main(){
   if (vD.y > .01 && k != 5) { float h = saturate(1.05-vO.y*.95), nz = vnoise(q.zy*7.+q.x*3.)*.65+vnoise(q.zx*31.+q.y*23.)*.35, d = saturate(vD.y*1.5*(h*.9+.28*max(N0.y,0.)+.1)-(1.-nz)*.55); s.alb = mix(s.alb, vec3(.16,.13,.095), d*.86); s.rough = mix(s.rough,.94,d); s.metal *= 1.-d; coat *= 1.-d*.9; s.emit *= 1.-d*.7; }
   if (uWet > .01) { float w = uWet*saturate(N0.y+.4); coat = max(coat, w*.8); cr = mix(cr,.12,w*.4*vnoise(q.xz*60.)); }
   s.n = N; gN = N0; float sh = sunShadow(vP,N0); bool mir = s.metal > .6 && s.rough < .3; if (mir) { vec3 sn; gRefl = vec4(mirrorOf(N,v,s.rough,0.,sn),1.); }
-  vec3 c = shade(s,vP,v,sh); if (coat > .01) { vec3 sn; vec3 e = mirrorOf(N0,v,cr,sh,sn); float F = (.04+.96*p5(1.-max(dot(N0,v),0.)))*coat, oa = saturate(.35+s.ao*.75); c = (c-s.emit)*(1.-F)+(e*oa+sn)*F+s.emit; }
+  vec3 c = shade(s,vP,v,sh); if (uStd.w > 0.) c += studio(vP, reflect(-v,N), s.rough)*envBRDF(mix(vec3(.04),s.alb,s.metal), s.rough, max(dot(N,v),.02))*s.ao+s.alb*(1.-s.metal)*s.ao*(.35+.65*max(N.y,0.))*dot(textureLod(uEnv, vec2(.5), 5.).rgb, vec3(.33))*.03*uStd.w; if (coat > .01) { vec3 sn; vec3 e = mirrorOf(N0,v,cr,sh,sn); float F = (.04+.96*p5(1.-max(dot(N0,v),0.)))*coat, oa = saturate(.35+s.ao*.75); c = (c-s.emit)*(1.-F)+(e*oa+sn)*F+s.emit; }
   o = vec4(applyAP(c,vR), encD(vR));
 }`;
 const FG = FC + /* glsl */ `
@@ -137,8 +144,8 @@ export class Vehicles {
     const e = W.elements, a = b.a; let o = b.n++ * NI; for (let r = 0; r < 3; r++) for (let c = 0; c < 4; c++) a[o++] = e[c * 4 + r]; for (let i = 0; i < 6; i++) a[o++] = v.col[i]; a[o++] = v.dirt; a[o++] = v.finish; const L = v.lamp; for (let i = 0; i < 4; i++) a[o++] = L[i * 4] + L[i * 4 + 1] * 4 + L[i * 4 + 2] * 16 + L[i * 4 + 3] * 64;
   }
   update() {
-    const C = this.e.camera, K = Math.tan(C.fov * Math.PI / 360), sm = this.e.shadows.scene, f = tier.name === 'low' ? 1.9 : tier.name === 'mid' ? 1.35 : tier.name === 'high' ? 1 : .7; void sm; this.fr.setFromProjectionMatrix(M4.multiplyMatrices(C.projectionMatrix, C.matrixWorldInverse)); for (const b of this.batches.values()) b.n = 0; this.tris = 0;
-    for (const v of this.insts) { const m = v.m; if (!v.visible || !m.ready) continue; const X = v.x - cam.x, Y = v.y - cam.y, Z = v.z - cam.z, d = Math.hypot(X, Y, Z); v.near = d; const far = m.r * 420; if (d > far) continue; this.sp.center.set(X, Y + m.r * .3, Z); this.sp.radius = m.r * 1.1; if (d > 60 + m.r * 2 && !this.fr.intersectsSphere(this.sp)) continue; if (d > 1500) this.sp.center.y -= 0;
+    const C = this.e.camera, K = Math.tan(C.fov * Math.PI / 360), sm = this.e.shadows.scene, f = tier.name === 'low' ? 1.9 : tier.name === 'mid' ? 1.35 : tier.name === 'high' ? 1 : .7; void sm; this.fr.setFromProjectionMatrix(M4.multiplyMatrices(C.projectionMatrix, C.matrixWorldInverse)); for (const b of this.batches.values()) b.n = 0; this.tris = 0; const HR = this.e.shadows.hero; HR.on = false;
+    for (const v of this.insts) { const m = v.m; if (!v.visible || !m.ready) continue; const X = v.x - cam.x, Y = v.y - cam.y, Z = v.z - cam.z, d = Math.hypot(X, Y, Z); v.near = d; const far = m.r * 420; if (d > far) continue; if (v.hero && !v.noShadow && !HR.on && d < 45 + m.r * 4) { HR.on = true; HR.x = v.x; HR.y = v.y + m.r * .25; HR.z = v.z; HR.R = Math.ceil((m.r * 1.22 + .5) * 2) / 2; } this.sp.center.set(X, Y + m.r * .3, Z); this.sp.radius = m.r * 1.1; if (d > 60 + m.r * 2 && !this.fr.intersectsSphere(this.sp)) continue; if (d > 1500) this.sp.center.y -= 0;
       const size = m.r / (Math.max(d - m.r * .6, .1) * K); let li = size > (v.hero ? .1 : .3) * f ? 0 : size > .1 * f ? 1 : size > .032 * f ? 2 : 3; if (v.lod >= 0) li = v.lod; const sh = !v.noShadow && d < 160 + m.r * 6; W4.compose(V3.set(X, Y, Z), v.q, ONE);
       for (let i = 0; i < m.parts.length; i++) { const P = m.parts[i]; if (v.hide.has(P.n)) continue; const l = Math.min(li, P.lods.length - 1); if (!P.lods[l].tris) continue; const b = this.batch(m, i, l, v.inside ? 1 : 0), S = sh && !P.g ? this.batch(m, i, Math.min(li + 1, P.lods.length - 1), 2) : null; const w0 = P.n === 'wr' ? 2 : 0, w1 = P.n === 'wheel' ? 4 : P.n === 'wf' ? 2 : P.n === 'wr' ? 4 : 0; if (w1) { for (let w = w0; w < w1 && w < v.wheels.length; w++) { this.put(b, M4.multiplyMatrices(W4, v.wheels[w]), v); if (S) this.put(S, M4, v); this.tris += P.lods[l].tris; } continue; } const wi = WN.indexOf(P.n), ci = CN.indexOf(P.n); if (ci >= 0 && v.hubs[ci]) { const c = m.p.x.wheels[ci]; M4.multiplyMatrices(W4, v.hubs[ci]); const e = M4.elements, a = P.o[0] - c[0], q = P.o[1] - c[1], z = P.o[2] - c[2]; e[12] += e[0] * a + e[4] * q + e[8] * z; e[13] += e[1] * a + e[5] * q + e[9] * z; e[14] += e[2] * a + e[6] * q + e[10] * z; this.put(b, M4, v); this.tris += P.lods[l].tris; continue; } const L = wi >= 0 ? v.wheels[wi] : v.local.get(P.n); if (L) M4.multiplyMatrices(W4, L); else { M4.copy(W4); const e = M4.elements, [a, c, z] = P.o; e[12] += e[0] * a + e[4] * c + e[8] * z; e[13] += e[1] * a + e[5] * c + e[9] * z; e[14] += e[2] * a + e[6] * c + e[10] * z; } this.put(b, M4, v); if (S) this.put(S, M4, v); this.tris += P.lods[l].tris; } }
     for (const b of this.batches.values()) { const g = b.m.geometry as THREE.InstancedBufferGeometry; g.instanceCount = b.n; b.m.visible = b.n > 0; if (b.mm) b.mm.visible = b.m.visible && this.mirrorOn; if (b.n) { b.b.clearUpdateRanges(); b.b.addUpdateRange(0, b.n * NI); b.b.needsUpdate = true; } } this.glows();

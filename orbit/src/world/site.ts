@@ -154,8 +154,8 @@ float vein(vec2 p, float w){ float n = vnoise(p)+.5*vnoise(p*2.7+7.)+.25*vnoise(
 void lay(int k, float x, vec2 uv, vec2 w, float dist, float near, inout Surf s, vec3 N){
   gF = max(fwidth(w.x),fwidth(w.y)); float fu = fwidth(uv.x)+1e-4, fv = fwidth(uv.y)+1e-4, big = vn(w,.021)*.6+vnoise(w*.0067+3.)*.4, mid = vn(w,.31), n1 = .8*near; vec3 al = vec3(.06); float ro = .9; vec2 nn = vec2(0.);
   if (k == 0 || k == 13 || k == 22 || k == 3 || k == 4 || k == 1 || k == 19 || k == 18) {
-    float ly = k == 1 || k == 4 ? 6. : 11.; det(ly, w*(k==1||k==4?.72:1.05), .85); nn = (dN.xy*2.-1.)*n1; ro = mix(.9, clamp(dN.w*.9+.08,.5,1.), near);
-    float b = k==1 ? .088 : k==4 ? .083 : k==3 ? .064 : .052; al = vec3(b,b,b*(k==4?.94:1.03))*(.82+.36*big)*(.92+.16*mid)*mix(vec3(1.),dA.rgb,.35+.6*near);
+    float ly = k == 1 || k == 4 ? 6. : 11.; det(ly, w*(k==1||k==4?.72:1.05), .85); dA.rgb = mix(vec3(dot(dA.rgb,vec3(.333))),dA.rgb,.3); nn = (dN.xy*2.-1.)*n1; ro = mix(.9, clamp(dN.w*.9+.08,.5,1.), near);
+    float b = k==1 ? .088 : k==4 ? .083 : k==3 ? .064 : .052; al = vec3(b*.965,b,b*(k==4?1.01:1.055))*(.82+.36*big)*(.92+.16*mid)*mix(vec3(1.),dA.rgb,.35+.6*near);
     float lane = floor(uv.y/3.9+.5), tone = hash12(vec2(lane,floor(uv.x/160.+hash12(vec2(lane,3.))))); al *= .93+.14*tone; float seam = ln(abs(fract(uv.y/3.9)-.5)*3.9, 0., .035, fv); al *= 1.-.45*seam*(.5+.5*mid);
     if (k == 1 || k == 4) { float age = smoothstep(.42,.7,vnoise(w*.043+11.)); float v1 = vein(w*.16, .010)*age, v2 = vein(w*.52+31., .008)*smoothstep(.55,.8,vnoise(w*.09+5.)); al = mix(al, vec3(.018), v1*.85); al *= 1.-.55*v2*near; vec2 q = floor(w/vec2(9.,5.)), f = fract(w/vec2(9.,5.)); float pt = step(.86,hash12(q))*step(.12,f.x)*step(f.x,.7)*step(.2,f.y)*step(f.y,.8); al *= mix(1.,.66,pt); }
     if (k == 0 || k == 13 || k == 22) { float r = exp(-pow((uv.y-x)/1.9,2.)), st = vnoise(vec2(uv.y*7.5,uv.x*.017))*.65+vnoise(vec2(uv.y*21.,uv.x*.05))*.35; al *= 1.-r*(.18+.42*st); ro = mix(ro, .74, r*.6); }

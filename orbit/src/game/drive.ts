@@ -19,7 +19,7 @@ export class CarRide implements Ride {
   put(x: number, y: number, z: number, yaw: number) { this.car.place(x, y, z, yaw); this.save(); this.hold = true; this.sm = this.cs = this.pt = this.pb = 0; this.car.gear = 1; this.car.we = 90; this.sink = 0; }
   /** forget the last step: the next picture shows the state as it is */ p1() { this.save(); }
   private save() { const b = this.b, p = this.p0; p[0] = b.px; p[1] = b.py; p[2] = b.pz; p[3] = b.qx; p[4] = b.qy; p[5] = b.qz; p[6] = b.qw; }
-  aids() { const a = this.car.as, s = this.set, e = s.aid === 'easy', q = s.aid === 'sim'; a.abs = q ? 0 : 1; a.tc = q || s.drift ? 0 : e ? 2 : 1; a.esc = q || s.drift ? 0 : 1; a.steer = q ? 0 : s.drift ? .72 : e ? 1 : .86; a.auto = !s.manual; }
+  aids() { const a = this.car.as, s = this.set, e = s.aid === 'easy', q = s.aid === 'sim'; a.abs = q ? 0 : 1; a.drift = s.drift; a.tc = q ? 0 : e && !s.drift ? 2 : 1; a.esc = q || s.drift ? 0 : e ? 2 : 1; a.steer = q ? 0 : e ? 1 : .86; a.auto = !s.manual; }
   control(dt: number, i: Input) {
     const c = i.car(), r = this.raw, k = this.car, v = this.b.fwd, V = Math.abs(v), sim = this.set.aid === 'sim'; r.thr = c.thr; r.brk = c.brk; r.hb = c.hb;
     // a foot takes a fifth of a second to floor a pedal

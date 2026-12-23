@@ -2,11 +2,11 @@ import * as THREE from 'three';
 /** Uniform objects shared by reference between all materials */
 export const U = {
   uSunDir: { value: new THREE.Vector3(.5, .5, .5).normalize() }, uSunE: { value: new THREE.Vector3(1, 1, 1) },
-  uCamW: { value: new THREE.Vector3() }, uCamAlt: { value: 2 }, uTime: { value: 0 }, uNight: { value: 0 }, uWet: { value: 0 },
+  uCamW: { value: new THREE.Vector3() }, uCamAlt: { value: 2 }, uTime: { value: 0 }, uNight: { value: 0 }, uWet: { value: 0 }, /** showroom lights: floor centre relative to the camera, strength */ uStd: { value: new THREE.Vector4(0, 0, 0, 0) },
   uTrans: { value: null as THREE.Texture | null }, uSkyView: { value: null as THREE.Texture | null }, uAmbient: { value: null as THREE.Texture | null },
   uAP: { value: null as THREE.Texture | null }, uAPp: { value: new THREE.Vector4(100000, 0, 1, 0) }, uViewR: { value: new THREE.Matrix3() }, uProjT: { value: new THREE.Vector2(1, 1) },
   uSunMask: { value: null as THREE.Texture | null }, uSunMaskP: { value: new THREE.Vector4(0, 0, 1 / 64000, 0) },
-  uShadow: { value: null as THREE.Texture | null }, uShadowM: { value: [new THREE.Matrix4(), new THREE.Matrix4(), new THREE.Matrix4()] }, uShadowS: { value: new THREE.Vector4(40, 160, 700, 1 / 2048) },
+  uShadow: { value: null as THREE.Texture | null }, uShadowM: { value: [new THREE.Matrix4(), new THREE.Matrix4(), new THREE.Matrix4(), new THREE.Matrix4()] }, /** hero cascade: on, texel in metres */ uShadowH: { value: new THREE.Vector2(0, .01) }, uShadowS: { value: new THREE.Vector4(40, 160, 700, 1 / 2048) },
   uEnv: { value: null as THREE.Texture | null }, uWind: { value: new THREE.Vector2(6, 2) }, uLampT: { value: null as THREE.Texture | null }, uLampP: { value: new THREE.Vector4(0, 0, 1 / 640, 0) }, uOccH: { value: null as THREE.Texture | null }, uOccA: { value: null as THREE.Texture | null }, uOccB: { value: null as THREE.Texture | null }, uOccP: { value: new THREE.Vector4(0, 0, 1e9, 0) }, uOccQ: { value: new THREE.Vector4(0, 0, 1e9, 0) }, uOccF: { value: 1 }, uTier: { value: 2 }, uOccN: { value: 160 }, uDet: { value: null as THREE.Texture | null }, uFa: { value: null as THREE.Texture | null }, uFn: { value: null as THREE.Texture | null },
 };
 export type Shared = typeof U;

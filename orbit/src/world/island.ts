@@ -70,7 +70,7 @@ export class Island {
     const p = new Path(pts.map((q) => [q[0] - (a + b) / 2 + OX, q[1] - (c + e) / 2 + OZ]), true), bk = table(p, (i) => Math.min(1, Math.abs(p.k[i]) * R), 60), y = (u: number, v: number) => { const w = Math.max(-3.2, v + 7), q = bk(u), W = Math.min(w, 15.2); return Y + (1 - q) * .015 * W + q * (W < 0 ? .08 * W : .1 * W + .58 * W * W / 28); };
     this.oval = this.site.add(new Strip(p, y, [{ a: -10.2, b: -7, k: K.old }, { a: -7, b: 7, k: K.asphalt, n: 7, x: 9 }, { a: 7, b: 8, k: K.slabs }], { du: 6, blend: 13, name: '고속 주회로' }));
     const P = this.site.paint; P.along(this.oval, -6.7, .2); P.along(this.oval, 6.7, .2); for (const v of [-2.3, 2.3]) P.along(this.oval, v, .15, 0, p.len, PAINT.white, [20, 8]); const L = p.len; for (const [u, v, t] of [[L * .02, -4.6, '150'], [L * .02, 0, '200'], [L * .02, 4.6, '250'], [L * .5, -4.6, '150'], [L * .5, 0, '200'], [L * .5, 4.6, '250']] as [number, number, string][]) { const [X, Z] = p.pos(u, v); P.text(t, X, y(u, v), Z, p.yaw(u) / 57.29578, 9, PAINT.white, .8); }
-    this.spot('oval', '고속 주회로', '8.1 km · 뱅크 34° · 중립 속도 150 / 200 / 250', ...this.loc(p, 40, -4.6), p.yaw(40));
+    this.spot('oval', '고속 주회로', '7.6 km · 뱅크 34° · 중립 속도 150 / 200 / 250', ...this.loc(p, 40, -4.6), p.yaw(40));
   }
   private loc(p: Path, u: number, v: number): [number, number] { const [x, z] = p.pos(u, v); return [x - OX, z - OZ]; }
   // ---------------------------------------------------------------- causeway, bridge over the bowl, spine road
@@ -109,7 +109,7 @@ export class Island {
     const ramp = (z: number, up: number, top: number, dn: number, H: number, name: string, k: number = K.old) => { const p = this.seg(-1147, z, -753, z), xc = 197, a0 = xc - top / 2 - H / up, b0 = xc + top / 2 + H / dn, y0 = (u: number) => (u < xc - top / 2 ? Math.max(0, Math.min(H, (u - a0) * up)) : u > xc + top / 2 ? Math.max(0, Math.min(H, (b0 - u) * dn)) : H), T = table(this.fineP(p), (i) => y0(i), 9), s = this.site.add(new Strip(p, (u) => Y + T(u), [{ a: -4.5, b: 4.5, k, n: 1 }], { du: 3, blend: 15, name })); for (const e of [-1, 1]) P.along(s, e * 4.2, .15, 6, 388, PAINT.white, [0, 0], 4); P.across(s, a0 + 2, -4, 4, .4, PAINT.yellow); for (const [u, t] of [[a0 - 7, Math.round(up * 100) + '%'], [b0 + 9, Math.round(dn * 100) + '%']] as [number, string][]) { const [X, Z] = p.pos(u, 0); P.text(t, X, Y, Z, u < xc ? Math.PI / 2 : -Math.PI / 2, 3.2); } return s; };
     ramp(78, .1, 30, .08, 9, '경사로 10 / 8 %'); ramp(130, .3, 26, .2, 9, '경사로 30 / 20 %', K.slabs); ramp(182, .6, 24, .4, 9, '경사로 60 / 40 %', K.slabs);
     { const p = this.seg(-1147, 240, -753, 240), q = (u: number) => .2 * sm(40, 90, u) * sm(190, 160, u) + .3 * sm(205, 245, u) * sm(355, 310, u); this.site.add(new Strip(p, (u, v) => Y + q(u) * (v + 5), [{ a: -5, b: 5, k: K.old, n: 2 }], { du: 5, blend: 9, name: '횡경사로 20 / 30 %' })); }
-    this.spot('hill', '언덕 시험로', '오르막 10 · 30 · 60 % · 옆경사 30 %', -1150, 30, 180);
+    this.spot('hill', '언덕 시험로', '오르막 10 · 30 · 60 % · 옆경사 30 %', -1143, 78, 90);
   }
   private fineP(p: Path) { const n = Math.ceil(p.len); return new Path(Array.from({ length: n + 1 }, (_, i) => p.pos(i))); }
   // ---------------------------------------------------------------- off-road

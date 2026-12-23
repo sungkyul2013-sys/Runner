@@ -31,7 +31,7 @@ uniform vec2 uProjT;           // tan(fov/2)*aspect, tan(fov/2)
 uniform sampler2D uSunMask;    // terrain + cloud shadow around the camera
 uniform vec4 uSunMaskP;        // offset xz, 1/size, layer height
 uniform sampler2DShadow uShadow;
-uniform mat4 uShadowM[3];
+uniform mat4 uShadowM[4]; uniform vec2 uShadowH;
 uniform vec4 uShadowS;         // cascade far distances, texel size
 uniform sampler2D uEnv;        // prefiltered sky probe (octahedral, mips by roughness)
 uniform sampler2D uLampT;      // night light map around the camera
@@ -98,10 +98,11 @@ float shPCF(vec3 q, float t){
 /** cascaded sun shadow, p camera-relative metres */
 float sunShadow(vec3 p, vec3 n){
   float d = length(p);
-  if (d > uShadowS.z) return 1.;
+  if (d > uShadowS.z) return 1.; float tilt = 1.7-saturate(dot(n,uSunDir));
+  if (uShadowH.x > .5) { vec4 q = uShadowM[3]*vec4(p+n*(uShadowH.y*1.3+.006)*tilt,1.); vec2 e = abs(q.xy-.75); if (max(e.x,e.y) < .246 && q.z > 0. && q.z < 1.) return shPCF(q.xyz, uShadowS.w*1.7); }
   int c = d < uShadowS.x ? 0 : d < uShadowS.y ? 1 : 2;
-  float bias = c==0 ? .02 : c==1 ? .09 : .4;
-  vec4 q = uShadowM[c]*vec4(p+n*bias*(1.6-saturate(dot(n,uSunDir))),1.);
+  float bias = uShadowS.w*(c==0 ? 105. : c==1 ? 420. : 1700.);
+  vec4 q = uShadowM[c]*vec4(p+n*bias*tilt,1.);
   float s = shPCF(q.xyz, uShadowS.w*(c==0?1.35:1.));
   return mix(s, 1., smoothstep(uShadowS.z*.82, uShadowS.z, d));
 }
