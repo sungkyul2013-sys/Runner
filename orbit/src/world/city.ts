@@ -69,10 +69,10 @@ export class City implements Carver {
         if (d <= e.hw) { if (yy > best + .02 || (yy > best - .05 && o.road && e.c < o.road.c)) { best = Math.max(best, yy); o.road = e; o.t = d * side; o.s = e.s[q] + L * t; o.dx = dx / L; o.dz = dz / L; o.kind = e.f === 1 ? 3 : 1; } } else { const s = e.s[q] + L * t, d0 = e.f0 & 16 ? 99 : s - e.r0, d1 = e.f1 & 16 ? 99 : e.L - s - e.r1, r = Math.max(0, Math.min(1, (Math.min(d0, d1) - 1) / 4)), yw = yy + .15 * r; if (yw > walkY) { walkY = yw; wr = e; wt = d * side; ws = s; wdx = dx / L; wdz = dz / L; } } } }
     if (o.road) { o.y = o.road.f === 0 ? best : best; return o; } if (wr) { o.road = wr; o.y = walkY; o.t = wt; o.s = ws; o.dx = wdx; o.dz = wdz; o.kind = 2; } return o;
   }
-  /** edges around a point */
-  near(x: number, z: number, r: number, f: (e: REdge, seg: number, d: number) => void) {
+  /** edges around a point, with the closest point on each of them */
+  near(x: number, z: number, r: number, f: (e: REdge, seg: number, d: number, X: number, Z: number) => void) {
     for (const c of this.chunks.values()) { if (!c.grid) continue; const lx = x - c.x0, lz = z - c.z0; if (lx < c.bb[0] - r || lx > c.bb[2] + r || lz < c.bb[1] - r || lz > c.bb[3] + r) continue;
-      for (const e of c.edges) { let b = 1e9, s = 0; for (let q = 0; q < e.x.length - 1; q++) { const ax = e.x[q], az = e.z[q], dx = e.x[q + 1] - ax, dz = e.z[q + 1] - az, t = Math.max(0, Math.min(1, ((lx - ax) * dx + (lz - az) * dz) / (dx * dx + dz * dz + 1e-9))), d = Math.hypot(lx - ax - dx * t, lz - az - dz * t); if (d < b) { b = d; s = q; } } if (b < r) f(e, s, b); } }
+      for (const e of c.edges) { let b = 1e9, s = 0, X = 0, Z = 0; for (let q = 0; q < e.x.length - 1; q++) { const ax = e.x[q], az = e.z[q], dx = e.x[q + 1] - ax, dz = e.z[q + 1] - az, t = Math.max(0, Math.min(1, ((lx - ax) * dx + (lz - az) * dz) / (dx * dx + dz * dz + 1e-9))), d = Math.hypot(lx - ax - dx * t, lz - az - dz * t); if (d < b) { b = d; s = q; X = ax + dx * t; Z = az + dz * t; } } if (b < r) f(e, s, b, X + c.x0, Z + c.z0); } }
   }
   // ------------------------------------------------------------- frame
   update(dt: number, camera: THREE.PerspectiveCamera, speed: number) {

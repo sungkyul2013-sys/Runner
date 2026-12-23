@@ -9,9 +9,9 @@ const N = 48, VS = PREC + CURVE + /* glsl */ `in vec4 aP, aQ, aR; uniform float 
 const FS = LIT + /* glsl */ `
 in vec2 vU, vW; in vec3 vR; flat in float vK; uniform float uT; layout(location=0) out vec4 o;
 void main(){
-  vec2 p = abs(vU); float d = length(vR), px = max(fwidth(vU.x), fwidth(vU.y)), w = max(vW.x*.028, px*1.35); vec2 e = vW - p; float edge = min(e.x, e.y); float ln = smoothstep(px*1.2, 0., abs(edge) - w*.5) * step(-w, edge);
+  vec2 p = abs(vU); float d = length(vR), px = max(fwidth(vU.x), fwidth(vU.y)), w = max(vW.x*(vK > .5 && vK < 1.5 ? .044 : .03), px*(vK > .5 && vK < 1.5 ? 2.3 : 1.6)); vec2 e = vW - p; float edge = min(e.x, e.y); float ln = smoothstep(px*1.2, 0., abs(edge) - w*.5) * step(-w, edge);
   // open corners: only the four L pieces and a short tick in the middle of each side
-  float cx = step(vW.x*.52, p.x), cz = step(vW.y*.52, p.y); float corner = max(cx*step(e.y, w*2.), cz*step(e.x, w*2.)); float tick = max(step(p.x, vW.x*.05)*step(e.y, vW.y*.16)*step(-w, e.y), step(p.y, vW.y*.05)*step(e.x, vW.x*.16)*step(-w, e.x)); float a = max(ln*corner, tick*.8);
+  float lo = vK > .5 && vK < 1.5 ? .3 : .52, cx = step(vW.x*lo, p.x), cz = step(vW.y*lo, p.y); float corner = max(cx*step(e.y, w*2.), cz*step(e.x, w*2.)); float tick = max(step(p.x, vW.x*.05)*step(e.y, vW.y*.16)*step(-w, e.y), step(p.y, vW.y*.05)*step(e.x, vW.x*.16)*step(-w, e.x)); float a = max(ln*corner, tick*.8); if (vK > .5 && vK < 1.5) a = max(a, .06*exp(-max(edge,0.)/(vW.x*.07))*step(0., edge));
   vec3 c = vK < .5 ? vec3(.92,.9,.86) : vK < 1.5 ? vec3(1.,.16,.05) : vK < 2.5 ? vec3(.24,1.,.55) : vK < 3.5 ? vec3(.5) : vK < 4.5 ? vec3(1.,.55,.08) : vec3(.2,.62,1.); float pulse = vK > .5 && vK < 1.5 ? .85+.35*sin(uT*5.) : 1.; float far = 1.-smoothstep(9000., 14000., d), near = smoothstep(4., 40., d); a *= far*near*(vK < .5 ? .5 : vK > 2.5 && vK < 3.5 ? .2 : vK > 3.5 ? .85*smoothstep(vW.x*165.,vW.x*80.,d) : .95); if (a < .004) discard; float day = 1.-uNight; o = vec4(c*pulse*mix(1.6, 17., day), a); }`;
 export class Gates {
   list: Gate[] = []; private m: THREE.Mesh; private b: THREE.InstancedInterleavedBuffer; private a = new Float32Array(N * 12); private g: THREE.InstancedBufferGeometry; private t = { value: 0 };

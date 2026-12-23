@@ -8,7 +8,7 @@ import { START } from './starts';
 const H = 1 / 240, tm = (t: number) => { const m = Math.floor(t / 60), s = t - m * 60; return `${m}:${s < 10 ? '0' : ''}${s.toFixed(2)}`; };
 interface Run { id: string; n: string; s: string; w: string; g: string; art: string; /** start place, or a point on the graph */ from: string | [number, number]; to: [number, number]; hour: number; /** share of the calm driving time for S, A, B, C */ t: number[]; /** what is on the seat beside the driver */ cargo?: string }
 export const RUNS: Run[] = [
-  { id: 'run.gangnam', n: '테헤란로 러시', s: '4.7 km · 노을 진 빌딩 숲을 가로질러', w: 'GANGNAM', g: '시티 런', art: 'city', from: 'teheran', to: [47600, 12700], hour: 18, t: [.36, .45, .58, .8] },
+  { id: 'run.gangnam', n: '테헤란로 러시', s: '4.7 km · 노을 진 빌딩 숲을 가로질러', w: 'GANGNAM', g: '시티 런', art: 'city', from: 'teheran', to: [47600, 12700], hour: 17.2, t: [.36, .45, .58, .8] },
   { id: 'run.han', n: '한강 하이스피드', s: '9.2 km · 올림픽대로를 따라 동쪽으로', w: 'RIVERSIDE', g: '시티 런', art: 'river', from: 'olympic', to: [42000, 11800], hour: 17.2, t: [.3, .38, .5, .72] },
   { id: 'run.shibuya', n: '시부야 나이트 런', s: '4.2 km · 네온을 지나 신주쿠까지', w: 'NIGHT RUN', g: '시티 런', art: 'neon', from: 'shibuya', to: [-8584, -15783], hour: 18.7, t: [.36, .45, .58, .8] },
   { id: 'run.bay', n: '베이 브리지 최고속', s: '5.1 km · 바다 위 직선에서 끝까지', w: 'BAY LINK', g: '시티 런', art: 'bridge', from: 'bay', to: [8063, 9488], hour: 17.3, t: [.16, .2, .26, .4] },
