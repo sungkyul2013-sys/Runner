@@ -7,7 +7,7 @@ from body import rot, ex, ey, ez, rodr
 from acts import leg, place
 TURN = pair.TURN
 # the elder (north) is upright on his knees, the boy (south) has sunk lower; their knees alternate: his, the other's, his, the other's
-CFG = dict(north=1, tilt=22., low=.10, turn=0., close=0., curl=dict(north=(12, 14, 16, 20), south=(26, 28, 30, 34)), knees=dict(north=(.245, -.090), south=(.245, -.090)), tuck=dict(north=(1, 1), south=(1, 0)),
+CFG = dict(north=1, tilt=22., low=.10, turn=0., close=0., curl=dict(north=(12, 14, 16, 20), south=(26, 28, 30, 34)), knees=dict(north=(.275, -.090), south=(.275, -.090)), tuck=dict(north=(1, 1), south=(1, 0)),
            bow=dict(north=((16, 8, 0), (18, 10, 0)), south=((4, 0, 0), (4, 0, 0))), spine=dict(north=11., south=11.), aside=.0,
            hands=dict(north=dict(right=('head', .015, -.070, [.88, .47, 0], [-.44, -.16, -.02], .046), left=('spine_2', .045, .0, [-.96, .16, 0], [.42, -.20, -.02], .036)), south=dict(right=('spine_3', -.060, .085, [.72, -.62, 0], [-.34, .16, -.06], .036), left=('spine_2', .050, .03, [-.95, .22, 0], [.42, -.20, .0], .036))),
            stiff=1.)
@@ -30,7 +30,7 @@ def legs(p, R, root, who, c, ground=.055):
     """Knees planted on the ground wherever the hips are: thigh from the hip to the ground, shin straight back from there."""
     J = p.J; j = p.j; L = np.linalg.norm(J[j('left_leg')] - J[j('left_knee')]); Ls = np.linalg.norm(J[j('left_knee')] - J[j('left_foot')]); G, o = p.fk(R, root); out = dict(R)
     for i, sd in enumerate(('left', 'right')):
-        h = o[j(sd + '_leg')]; dx = np.clip(c['knees'][who][i] - h[0], -.17, .17); K = np.array([h[0] + dx, ground, h[2] + np.sqrt(max(L ** 2 - (h[1] - ground) ** 2 - dx ** 2, 1e-5))]); t = c['tuck'][who][i]; ay = .155 if t else .085; d = np.array([.10 * np.sign(dx + 1e-9), 0, -1.]); d /= np.linalg.norm(d); A = K + d * np.sqrt(Ls ** 2 - (ay - ground) ** 2); A[1] = ay
+        h = o[j(sd + '_leg')]; dx = np.clip(c['knees'][who][i] - h[0], -.21, .21); K = np.array([h[0] + dx, ground, h[2] + np.sqrt(max(L ** 2 - (h[1] - ground) ** 2 - dx ** 2, 1e-5))]); t = c['tuck'][who][i]; ay = .155 if t else .085; d = np.array([.10 * np.sign(dx + 1e-9), 0, -1.]); d /= np.linalg.norm(d); A = K + d * np.sqrt(Ls ** 2 - (ay - ground) ** 2); A[1] = ay
         out = leg(p, out, root, sd, A, K + (K - (h + A) / 2) * 2, np.array([.05 * np.sign(dx + 1e-9), -1., .10] if t else [.10 * np.sign(dx + 1e-9), -.28, -1.]))
     return out
 

@@ -162,15 +162,15 @@ def liquid(name, kind='blood'):
 
 # ---- fibres that stand clear of the surface --------------------------------------------------------------------------
 
-def loose(s, rng, n, eye, rmax, near=3., arc=None, m=14, length=(.30, .6), rad=(3.4, .30), lift=.13, curl=1.0, k='a', mask=None):
+def loose(s, rng, n, eye, rmax, near=3., arc=None, m=14, length=(.26, .62), rad=(2.3, .38), lift=.075, curl=.62, k='a', mask=None):
     """The fuzz of worn paper: hair-thin fibres held at one or both ends. rad in micrometres of paper. Returns points, radii, tone, ink."""
     u = rng.random(n); r = near * np.sqrt(np.expm1(u * np.log1p((rmax / near) ** 2))); a = rng.uniform(-np.pi, np.pi, n) if arc is None else arc[0] + rng.uniform(-arc[1], arc[1], n); x, y = eye[0] + r * np.cos(a), eye[1] + r * np.sin(a)
     if mask is not None: q = rng.random(n) < mask(x, y); x, y, r = x[q], y[q], r[q]; n = len(x)
     L = np.clip(length[0] * np.exp(rng.normal(0, length[1], n)), .10, 3.2) * K; t = np.linspace(0, 1, m); th = rng.uniform(0, 2 * np.pi, n); k1, k2 = rng.normal(0, curl, (2, n)); H = th[:, None] + k1[:, None] * t + k2[:, None] * np.sin(3.1 * t + th[:, None]) * .7; st = L[:, None] / (m - 1); X = x[:, None] + np.cumsum(np.cos(H) * st, 1); Y = y[:, None] + np.cumsum(np.sin(H) * st, 1)
-    both = rng.random(n) < .55; arch = np.where(both[:, None], np.sin(np.pi * t)[None], t[None] ** 1.3 * (1 - .35 * t[None] ** 3)); up = np.abs(rng.normal(0, lift, n)) * L * .42; Z = s.z(X, Y, k) + arch * up[:, None] + rad[0] * UM * .5; R = np.clip(rad[0] * np.exp(rng.normal(0, rad[1], n)), 2.2, 10.) * UM; tp = np.clip(np.minimum(t * 12 + .5, (1 - t) * 6 + .30), 0, 1); ink = ss(-.10, .05, s.ink(X, Y)); return np.stack([X, Y, Z], -1), R[:, None] * tp[None], rng.random(n), ink
+    both = rng.random(n) < .55; arch = np.where(both[:, None], np.sin(np.pi * t)[None], t[None] ** 1.3 * (1 - .35 * t[None] ** 3)); up = np.abs(rng.normal(0, lift, n)) * L * .42; Z = s.z(X, Y, k) + arch * up[:, None] + rad[0] * UM * .5; R = np.clip(rad[0] * np.exp(rng.normal(0, rad[1], n)), 1.3, 6.5) * UM; tp = np.clip(np.minimum(t * 12 + .5, (1 - t) * 6 + .30), 0, 1); ink = ss(-.10, .05, s.ink(X, Y)); return np.stack([X, Y, Z], -1), R[:, None] * tp[None], rng.random(n), ink
 
 
-def fibre(name='fibre', white=(.80, .725, .585)):
+def fibre(name='fibre', white=(.745, .680, .560)):
     m, t, out = nodes(name); g = G(t); tone, ink = g.attr('tone').outputs['Fac'], g.attr('ink').outputs['Fac']; w = np.array(white); col = g.mix(tone, (*(w * .74), 1), (*np.minimum(w * 1.15, 1), 1)); col = g.mix(ink, col, (.012, .014, .024, 1)); col = g.mix(g.attr('redf').outputs['Fac'], col, (.088, .0036, .0034, 1)); p = g.new('BsdfPrincipled', Roughness=.42); g.set(p, 'Base Color', col); g.set(p, 'Specular IOR Level', .45); tr = g.new('BsdfTranslucent'); g.set(tr, 'Color', col); mx = g.new('MixShader'); g.set(mx, 0, .38); g.set(mx, 1, p.outputs[0]); g.set(mx, 2, tr.outputs[0]); t.links.new(mx.outputs[0], out.inputs[0]); return m
 
 

@@ -228,7 +228,7 @@ def pit(c):
     for k in ('south', 'north'):
         for sg in ('left', 'right'):
             kn, ft = d[k + '_o'][p.j(sg + '_knee')], d[k + '_o'][p.j(sg + '_foot')]; x, y = W2(kn); fx, fy = W2(ft); t = math.atan2(fy - y, fx - x); base.append((kn[1] - .062, x, y)); s.press.append([x, y, .15, .13, t, .035]); s.press.append([(x * .35 + fx * .65), (y * .35 + fy * .65), .26, .075, t, .018])
-    new = 'uni2' in c.get('pair', '')
+    new = 'uni' in c.get('pair', '')
     if new:
         import uniform2, soldiers2; H = {k + '_V': d[k + '_V'] for k in ('south', 'north')}; gr = uniform2.Ground(p, H); loc = lambda Q: ((Q[:, 0] - mx) * ca + (Q[:, 1] - my) * sa, (Q[:, 0] - mx) * sa - (Q[:, 1] - my) * ca); f = lambda Q: gr(*loc(Q)); seg = [(np.array(W2(gr.at[2 * i])), np.array(W2(gr.at[2 * i + 1]))) for i in range(4)]; dz = float(np.mean([s.H(*W2(q)) - q[1] for q in gr.at])) + c.get('lift', 0.); s.press = [[*q[:4], q[4], q[5]] for q in s.press]; s.kneel = (f, seg, dz)
     if not c.get('old'): s.cut = 12.85; s.earthwork(eye, at, lens, s.w, c.get('aspect', 2.388), px=c.get('px', 1.3), look=c.get('look')); s.H = s.Hs; s.litter(tuple(c.get('litter', (60000, 15000, 1000, 70, 300, 170))), clear=[(*W2((0, 0, 0)), .50)])
