@@ -65,3 +65,18 @@ def kneel(p, up=0., bow=1., look=0., lantern=(.10, .325, .66), breathe=0.):
     for k, f in (('spine_1', .3), ('spine_2', .35), ('spine_3', .35)): R[k] = rot(ex, lean_ * f)
     h = (34 * bow) * (1 - .35 * u) - 6 * look; R['neck'] = rot(ex, h * .45) @ rot(ey, 14 * look + 1e-9); R['head'] = rot(ex, h * .55) @ rot(ey, 10 * look + 1e-9); fl = np.array([.150, .080, .330]) * (1 - u) + np.array([.120, .080, .115]) * u; R = leg(p, R, root, 'left', fl, [.30, .7, 1.6], [.10, -.42, 1.]); ar = np.array([-.125, .115, -.375]) * (1 - u) + np.array([-.115, .080, .035]) * u + np.array([0, .10, 0]) * np.sin(np.pi * np.clip((u - .35) / .65, 0, 1)); R = leg(p, R, root, 'right', ar, [-.16, -.25 + .6 * u, 1.2], np.array([-.04, -1.0, .35]) * (1 - u) + np.array([-.10, -.42, 1.]) * u)
     w0 = np.array(lantern, float); G_, o_ = p.fk(R, root); k = p.j('spine_3'); A, a = G_[k], o_[k] - G_[k] @ J[k]; w1 = A @ np.array([.17, 1.16, .43]) + a; w = w0 * (1 - u) + w1 * u; f = np.array([-.12, -.62, .78]) * (1 - u) + (A @ np.array([-.18, -.12, 1.])) * u; b = np.array([.35, .62, .70]) * (1 - u) + (A @ np.array([.25, 1., .1])) * u; R = place(p, R, root, 'left', w, [.75, .45 + .5 * u, -.1], f, b, local=False); R = curl(R, 'left', (70, 74, 76, 78)); kn = p.fk(R, root)[1][p.j('left_knee')]; rh = (kn + [-.05, .085, .03]) * (1 - u) + (A @ np.array([-.27, .93, .10]) + a) * u; R = place(p, R, root, 'right', rh, [-.62, .55 + .3 * u, -.35], np.array([.85, -.25, .45]) * (1 - u) + np.array([-.05, -1, .2]) * u, np.array([.1, 1., .3]) * (1 - u) + np.array([-1., .05, .2]) * u, local=False); return curl(R, 'right', (28, 34, 38, 42)), root
+
+
+class Loop:
+    """An endless run or walk made from one full stride of a short recording."""
+    def __init__(s, clip, t0, lo=.55, hi=1.25, blend=.16):
+        from scipy.spatial.transform import Rotation as Rn
+        A, a = clip.at(t0); k = [j for j in A if any(q in j for q in ('leg', 'knee', 'foot', 'arm', 'elbow', 'hips', 'spine'))]; best = (1e9, lo)
+        for P in np.arange(lo, hi, 1 / 120):
+            B, b = clip.at(t0 + P); e = sum(np.linalg.norm(A[j] - B[j]) for j in k); B2, _ = clip.at(t0 + P + .05); A2, _ = clip.at(t0 + .05); e += sum(np.linalg.norm(A2[j] - B2[j]) for j in k); best = min(best, (e, P))
+        s.c, s.t0, s.P, s.w = clip, t0, best[1], blend; s.err = best[0]; s.step = clip.at(t0 + s.P)[1] - clip.at(t0)[1]; s.step[1] = 0; s.Rn = Rn
+    def at(s, t):
+        n = np.floor(t / s.P); f = t - n * s.P; R, r = s.c.at(s.t0 + f); u = (f - (s.P - s.w)) / s.w
+        if u > 0:      # lean into the first pose of the next stride before the seam
+            Q, q = s.c.at(s.t0 + f - s.P) if s.t0 + f - s.P >= 0 else s.c.at(s.t0); w = float(ss(0, 1, u)); R = {j: s.Rn.from_matrix(R[j]).as_matrix() if j not in Q else (R[j] @ s.Rn.from_rotvec(w * s.Rn.from_matrix(R[j].T @ Q[j]).as_rotvec()).as_matrix()) for j in R}; r = r * (1 - w) + (q + s.step) * w if s.t0 + f - s.P >= 0 else r
+        return R, r + n * s.step

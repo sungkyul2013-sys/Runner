@@ -3,7 +3,7 @@ import bpy, os, sys, json, math, numpy as np
 from mathutils import Matrix, Vector
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from actor import G, nodes, mesh_obj, set_co, set_attr, Z
-import inkman, acts, subdiv
+import inkman, acts, subdiv, dress, fields as F
 from body import rot, ex, ey, ez
 
 POLY = os.environ.get('POLY', '/tmp/claude-0/s/673020358756/scratchpad/assets/polyhaven/models/')
@@ -17,8 +17,11 @@ def wool(name='wool', col=(.0040, .0043, .0054), dust=True):
     p = g.new('BsdfPrincipled', Roughness=.92); g.set(p, 'Base Color', c); g.set(p, 'Normal', bp.outputs[0]); g.set(p, 'Specular IOR Level', .22); g.set(p, 'Sheen Weight', .30); g.set(p, 'Sheen Roughness', .42); g.set(p, 'Sheen Tint', (.55, .60, .75, 1)); t.links.new(p.outputs[0], out.inputs[0]); return m
 
 
-def plain(name, col, rough=.5, spec=.4, coat=0.):
-    m, t, out = nodes(name); g = G(t); tc = g.new('TexCoord'); n = g.new('TexNoise', Scale=60., Detail=6.); g.set(n, 'Vector', tc.outputs['Object']); bp = g.new('Bump', Strength=.35, Distance=.002, Height=n.outputs[0]); p = g.new('BsdfPrincipled', Roughness=rough); g.set(p, 'Base Color', (*col, 1)); g.set(p, 'Specular IOR Level', spec); g.set(p, 'Coat Weight', coat); g.set(p, 'Normal', bp.outputs[0]); t.links.new(p.outputs[0], out.inputs[0]); return m
+ss_ = lambda q: np.clip(q * 1.2, -.8, 1.2)
+
+
+def plain(name, col, rough=.5, spec=.4, coat=0., sheen=0.):
+    m, t, out = nodes(name); g = G(t); tc = g.new('TexCoord'); n = g.new('TexNoise', Scale=60., Detail=6.); g.set(n, 'Vector', tc.outputs['Object']); bp = g.new('Bump', Strength=.35, Distance=.002, Height=n.outputs[0]); p = g.new('BsdfPrincipled', Roughness=rough); g.set(p, 'Base Color', (*col, 1)); g.set(p, 'Specular IOR Level', spec); g.set(p, 'Coat Weight', coat); g.set(p, 'Sheen Weight', sheen); g.set(p, 'Sheen Roughness', .4); g.set(p, 'Normal', bp.outputs[0]); t.links.new(p.outputs[0], out.inputs[0]); return m
 
 
 def void(): m, t, out = nodes('void'); g = G(t); d = g.new('BsdfDiffuse'); g.set(d, 'Color', (.0004, .0004, .0005, 1)); t.links.new(d.outputs[0], out.inputs[0]); return m
@@ -29,9 +32,9 @@ class View:
     def __init__(s, man, place=Matrix.Identity(4), sub=1, dust=None, fuzz=0, seed=1, lantern='left', power=1.):
         s.man, s.p = man, man.p; s.M = bpy.data.objects.new('man', None); bpy.context.scene.collection.objects.link(s.M); s.M.matrix_world = place; T = man.T; s.sh = subdiv.Shell(T, man.info['cuv'], len(man.X0), sub); d = s.sh.rim_distance(s.sh.S @ man.rest, .06); d = np.where(np.isfinite(d), d, 1.); s.sh.th = .0040 + .0034 * (1 - inkman.ss(.024, .031, d)) * inkman.ss(0, .005, d); s.cl = mesh_obj('cloak', Z(s.sh(man.X0)[0]), s.sh.F, wool(), s.sh.uv.reshape(-1, 2)); s.cl.parent = s.M; set_attr(s.cl, 'hem', np.r_[d, d])
         q = s.p.quads; names = s.p.names; own = s.p.w.argmax(0); isl = np.array([('leg' in names[j] or 'knee' in names[j] or 'hips' in names[j] or 'spine' in names[j] or 'foot' in names[j] or 'toe' in names[j]) for j in own]); isa = np.array([('arm' in names[j] or 'elbow' in names[j] or 'shoulder' in names[j]) for j in own]); ish = np.array(['hand' in names[j] for j in own]); s.parts = []
-        for nm, sel, mat, puff in (('legs', isl, plain('trousers', (.006, .006, .007), .85, .2), .016), ('arms', isa, plain('sleeve', (.0065, .0065, .0075), .85, .2), .010), ('gloves', ish, plain('glove', (.012, .011, .0105), .52, .45), .0022)):
+        for nm, sel, mat, puff in (('legs', isl, plain('trousers', (.0070, .0070, .0078), .9, .18, sheen=.25), .010), ('arms', isa, plain('sleeve', (.0070, .0070, .0078), .9, .18, sheen=.25), .012), ('gloves', ish, plain('glove', (.012, .011, .0105), .52, .45), .0022)):
             f = q[sel[q].any(1) & ~s.p.isHead[q].any(1)]; ids = np.unique(f); inv = np.full(len(s.p.V), -1); inv[ids] = np.arange(len(ids)); o = mesh_obj(nm, Z(s.p.V[ids]), inv[f], mat); o.parent = s.M; s.parts.append((o, ids, inv[f], puff))
-        s.head = mesh_obj('void', np.zeros((0, 3)), np.zeros((0, 4), int), void()) if False else None; bpy.ops.mesh.primitive_uv_sphere_add(segments=32, ring_count=20); s.head = bpy.context.object; s.head.name = 'void'; s.head.data.materials.append(void()); s.head.parent = s.M
+        s.dr = dress.Dress(s.p); s.under = mesh_obj('under', Z(s.dr(*s.p.fk({}, np.zeros(3)))[0]) if False else np.zeros((s.dr.F.max() + 1, 3)), s.dr.F, plain('undercloth', (.0070, .0070, .0078), .9, .18, sheen=.25)); s.under.parent = s.M; V0 = s.p.V; q = F.fbm(np.ascontiguousarray(V0 * [1, .55, 1], np.float64), 9., 4, 7, .5); y = V0[:, 1]; s.loose = np.where(y > 1.02, 1., .35) * (.012 * ss_(q) + .010); s.head = mesh_obj('void', np.zeros((0, 3)), np.zeros((0, 4), int), void()) if False else None; bpy.ops.mesh.primitive_uv_sphere_add(segments=32, ring_count=20); s.head = bpy.context.object; s.head.name = 'void'; s.head.data.materials.append(void()); s.head.parent = s.M
         s.boots(); s.lan = None
         if lantern: s.lantern(lantern, power)
         s.dust = dust; s.fz = None
@@ -58,8 +61,8 @@ class View:
         """X: cloak vertices (his frame, y up); G_, o_: joint frames; swing: lantern angles (forward, side) in radians."""
         set_co(s.cl, Z(s.sh(X)[0])); p = s.p; V = p.verts(G_, o_)
         for o, ids, f, puff in s.parts:
-            import headmesh as hm; v = V[ids]; N = hm.normals(v, f); set_co(o, Z(v + N * puff))
-        c = o_[p.j('head')] + G_[p.j('head')] @ np.array([0, .062, .012]); M = np.eye(4); M[:3, :3] = np.stack([Z(G_[p.j('head')] @ e) for e in (ex, -ez, ey)], 1) @ np.diag([.088, .100, .128]); M[:3, 3] = Z(c); s.head.matrix_local = Matrix(M.tolist())
+            import headmesh as hm; v = V[ids]; N = hm.normals(v, f); set_co(o, Z(v + N * (puff + (0 if puff < .005 else s.loose[ids]))[..., None] if puff >= .005 else v + N * puff))
+        set_co(s.under, Z(s.dr(G_, o_)[0])); c = o_[p.j('head')] + G_[p.j('head')] @ np.array([0, .062, .012]); M = np.eye(4); M[:3, :3] = np.stack([Z(G_[p.j('head')] @ e) for e in (ex, -ez, ey)], 1) @ np.diag([.088, .100, .128]); M[:3, 3] = Z(c); s.head.matrix_local = Matrix(M.tolist())
         for (o, W), sd in zip(s.bt, ('left', 'right')):
             k, f, tb = p.j(sd + '_knee'), p.j(sd + '_foot'), p.j(sd + '_toe_base'); J = p.J; R0 = J[f] - J[k]; base = np.array([J[f][0], 0., J[f][2] + .062]); Y = W * [1, 1, 1] + base; ang = np.arctan2(J[tb][0] - J[f][0], J[tb][2] - J[f][2]); Y = (W @ rot(ey, np.degrees(ang) + 1e-6).T) + base; a = inkman.ss(.075, .20, W[:, 1])[:, None]; b = inkman.ss(.045, .10, W[:, 2] - .0)[:, None]; sh = (Y - J[k]) @ G_[k].T + o_[k]; ft = (Y - J[f]) @ G_[f].T + o_[f]; tt = (Y - J[tb]) @ G_[tb].T + o_[tb]; ft = ft * (1 - b * .8) + tt * b * .8; set_co(o, Z(ft * (1 - a) + sh * a))
         if s.lan:

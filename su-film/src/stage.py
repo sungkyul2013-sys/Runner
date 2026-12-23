@@ -8,13 +8,15 @@ from actor import G, nodes
 def fresh(): bpy.ops.wm.read_factory_settings(use_empty=True); return bpy.context.scene
 
 
-def sky(sc, top=(.20, .24, .30), low=(.62, .64, .66), ground=(.30, .29, .27), strength=1., blots=(), power=.55, lum=None):
+def sky(sc, top=(.20, .24, .30), low=(.62, .64, .66), ground=(.30, .29, .27), strength=1., blots=(), power=.55, glow=()):
     """Vertical gradient; blots are huge soft shapes (azimuth, elevation, width, height, darkness) hanging over the land."""
     w = bpy.data.worlds.new('sky'); w.use_nodes = True; t = w.node_tree; t.nodes.clear(); g = G(t); out = t.nodes.new('ShaderNodeOutputWorld'); tc = g.new('TexCoord'); sp = g.new('SeparateXYZ'); g.set(sp, 0, tc.outputs['Generated']); z = sp.outputs[2]; up = g.m('POWER', g.m('MAXIMUM', z, 0.), power); c = g.mix(up, (*low, 1), (*top, 1)); c = g.mix(g.ramp(z, -.02, -.10), c, (*ground, 1))
     for az, el, wd, ht, dk, col in blots:
         a, e = math.radians(az), math.radians(el); d = Vector((math.cos(a) * math.cos(e), math.sin(a) * math.cos(e), math.sin(e))); r = Vector((-math.sin(a), math.cos(a), 0)); u = r.cross(d) * -1; n = tc.outputs['Generated']
         def dot(v): x = g.new('VectorMath', {'operation': 'DOT_PRODUCT'}); g.set(x, 0, n); x.inputs[1].default_value = v; return x.outputs['Value']
         q = g.m('SQRT', g.m('ADD', g.m('POWER', g.m('DIVIDE', dot(r), math.sin(math.radians(wd))), 2.), g.m('POWER', g.m('DIVIDE', dot(u), math.sin(math.radians(ht))), 2.))); f = g.m('MULTIPLY', g.ramp(q, 1.25, .45), g.ramp(dot(d), 0., .3)); c = g.mix(g.m('MULTIPLY', f, dk), c, (*col, 1))
+    for az, el, wd, k, col in glow:      # light soaked into dusty air around the sun: (azimuth, elevation, width in degrees, strength, colour)
+        a, e = math.radians(az), math.radians(el); x = g.new('VectorMath', {'operation': 'DOT_PRODUCT'}); g.set(x, 0, tc.outputs['Generated']); x.inputs[1].default_value = (math.cos(a) * math.cos(e), math.sin(a) * math.cos(e), math.sin(e)); f = g.m('MULTIPLY', g.m('POWER', g.m('MAXIMUM', x.outputs['Value'], 0.), .693 / (1 - math.cos(math.radians(wd)))), k); q = g.new('Mix', {'data_type': 'RGBA', 'blend_type': 'ADD'}); q.inputs[0].default_value = 1.; h = g.new('VectorMath', {'operation': 'SCALE'}); h.inputs[0].default_value = col; g.set(h, 'Scale', f); t.links.new(c if hasattr(c, 'links') else c, q.inputs[6]); t.links.new(h.outputs[0], q.inputs[7]); c = q.outputs[2]
     b = g.new('Background', Strength=strength); g.set(b, 'Color', c); t.links.new(b.outputs[0], out.inputs[0]); sc.world = w; return w
 
 

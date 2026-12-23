@@ -21,15 +21,18 @@ def take(name, m, mc):
     if name == 'kneel':        # eleven seconds of waiting; the head lifts at the end
         n = 264; P = [acts.kneel(p, 0, 1 - .62 * ss(150, 215, i), .35 * ss(170, 230, i), breathe=np.sin(i / 24 * 2 * np.pi / 4.2)) for i in range(n)]; return P, dict(pre=74, part=(52, 34), **kw)
     if name == 'rise':         # the sky opens: the wind arrives, he stands
-        n = 288; P = [acts.kneel(p, ss(118, 196, i), .38 - .55 * ss(40, 130, i), .35 - .35 * ss(20, 60, i), breathe=np.sin(i / 24 * 2 * np.pi / 3.6)) for i in range(n)]; g = lambda t: np.array([.6, .1, -1.]) * (1.2 * ss(2.0, 3.2, t) + 5.6 * ss(3.4, 4.6, t) - 2.6 * ss(7, 10, t)); return P, dict(pre=74, part=(52, 34), wind=gusts(g, .25, 3), **kw)
-    if name == 'dotwalk': return acts.walk(p, C('105_10'), 4.0, 170), dict(pre=44, wind=gusts(lambda t: np.array([1.2, 0, -.6]), .3, 5), **kw)
-    if name == 'walk': return acts.walk(p, C('105_18'), 3.0, 200), dict(pre=44, wind=gusts(lambda t: np.array([.5, 0, -.5]), .2, 6), **kw)
+        n = 288; P = [acts.kneel(p, ss(118, 196, i), .38 - .55 * ss(40, 130, i), .35 - .35 * ss(20, 60, i), breathe=np.sin(i / 24 * 2 * np.pi / 3.6)) for i in range(n)]; g = lambda t: np.array([.30, .04, -1.]) * (.9 * ss(2.0, 3.2, t) + 2.7 * ss(3.4, 4.8, t) - 1.5 * ss(7, 10, t)); return P, dict(pre=74, part=(52, 34), wind=gusts(g, .25, 3), **kw)
+    if name == 'dotwalk': return acts.walk(p, C('105_10'), 4.0, 170), dict(pre=54, part=(64, 14), wind=gusts(lambda t: np.array([1.2, 0, -.6]), .3, 5), **kw)
+    if name == 'walk': return acts.walk(p, C('105_18'), 3.0, 200), dict(pre=54, part=(64, 14), wind=gusts(lambda t: np.array([.5, 0, -.5]), .2, 6), **kw)
+    if name == 'fall': return acts.walk(p, C('90_18'), 0., 84), dict(pre=54, part=(64, 14), wind=gusts(lambda t: np.array([.4, 0, -.4]), .2, 12), **kw)
+    if name == 'run':
+        q = acts.Loop(C('35_20'), .45); print('stride', round(q.P, 2), 's', q.step.round(2), 'seam', round(q.err, 2)); return acts.walk(p, q, 0., 96), dict(pre=40, part=(64, 14), wind=gusts(lambda t: np.array([.3, 0, -.3]), .2, 13), **kw)
     if name == 'stand':        # one of the four: never moves, only the cloth breathes
-        L, r = acts.kneel(p, 1., .35, 0.); return [(L, r)] * 60, dict(pre=60, wind=gusts(lambda t: np.array([.9, 0, -.3]), .3, 8), **kw)
+        L, r = acts.kneel(p, 1., .35, 0.); R = acts.hang(p, acts.hang(p, L, r), r, 'left'); return [(R, r)] * 60, dict(pre=60, wind=gusts(lambda t: np.array([.9, 0, -.3]), .3, 8), **kw)
     if name == 'salute':
         L = acts.walk(p, C('105_10'), 4.0, 1)[0]; out = []
         for i in range(96): k = float(ss(14, 34, i) - ss(66, 88, i)); R, r = acts.kneel(p, 1., .22 + .10 * k, .30 * k); out.append((acts.salute(p, R, r, k), r))
-        return out, dict(pre=60, wind=gusts(lambda t: np.array([.9, 0, -.3]), .3, 9), **kw)
+        return out, dict(pre=66, part=(64, 118), wind=gusts(lambda t: np.array([.5, 0, -.5]), .25, 9), **kw)
     raise KeyError(name)
 
 

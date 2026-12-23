@@ -34,3 +34,19 @@ def fall(fl, t, wind=(.35, .1, 0), sway=.35):
     """Position of every flake after t seconds; leaving the box below brings it back on top."""
     from scipy.spatial.transform import Rotation as Rn; from actor import set_co
     lo, hi = np.asarray(fl['box'][0], float), np.asarray(fl['box'][1], float); v = .55 + 1.5 * np.sqrt(fl['s'] / .1); C = fl['C'] + np.asarray(wind)[None] * t; C[:, 2] -= v * t; C[:, 0] += sway * np.sin(1.7 * t + fl['ph']); C[:, 1] += sway * np.cos(1.3 * t + fl['ph'] * 1.7); C = lo + (C - lo) % (hi - lo); ax = fl['ax'] / np.linalg.norm(fl['ax'], axis=1, keepdims=True); Q = Rn.from_rotvec(ax * (fl['w'] * t + fl['ph'])[:, None]).as_matrix(); set_co(fl['o'], (np.einsum('nij,nkj->nki', Q, fl['V']) + C[:, None]).reshape(-1, 3))
+
+
+def earth(name='earth'):
+    """Crumbs of real soil at the scale of houses: dark, wet inside, sparkling with grains of quartz."""
+    m, t, out = nodes(name); g = G(t); tc = g.new('TexCoord').outputs['Object']
+    def n(sc, det, r=.6): q = g.new('TexNoise', Scale=sc, Detail=det, Roughness=r); g.set(q, 'Vector', tc); return q.outputs[0]
+    a, b, c = n(2.2, 8., .65), n(9., 6., .7), n(34., 4., .7); v = g.new('TexVoronoi', Scale=26.); g.set(v, 'Vector', tc); gr = g.m('MULTIPLY', g.ramp(v.outputs['Distance'], .11, .04), g.ramp(v.outputs['Color'], .55, .62)); col = g.mix(g.ramp(a, .34, .68), (.040, .029, .021, 1), (.190, .130, .088, 1)); col = g.mix(g.ramp(b, .55, .8, 0, .6), col, (.30, .215, .15, 1)); col = g.mix(g.m('MULTIPLY', gr, .18), col, (.42, .37, .30, 1)); bp = g.new('Bump', Strength=.9, Distance=.03, Height=g.m('ADD', g.m('ADD', g.m('MULTIPLY', a, .8), g.m('MULTIPLY', b, .5)), g.m('ADD', g.m('MULTIPLY', c, .16), g.m('MULTIPLY', gr, .10)))); p = g.new('BsdfPrincipled'); g.set(p, 'Base Color', col); g.set(p, 'Roughness', g.ramp(gr, 0, 1, .86, .25)); g.set(p, 'Normal', bp.outputs[0]); t.links.new(p.outputs[0], out.inputs[0]); return m
+
+
+def rocks(folder, names, mat):
+    """Library boulders normalised to a unit radius around their centre; returns meshes to be instanced."""
+    out = []
+    for k in names:
+        with bpy.data.libraries.load(f'{folder}/{k}/{k}.blend') as (a, b): b.objects = [n for n in a.objects]
+        o = next(o for o in b.objects if o.type == 'MESH'); me = o.data; V = np.empty(len(me.vertices) * 3, np.float32); me.vertices.foreach_get('co', V); V = V.reshape(-1, 3); c = (V.max(0) + V.min(0)) / 2; V = (V - c) / np.linalg.norm(V - c, axis=1).max(); me.vertices.foreach_set('co', V.ravel()); me.update(); me.materials.clear(); me.materials.append(mat); out.append(me)
+    return out

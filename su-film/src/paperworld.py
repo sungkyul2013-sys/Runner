@@ -49,7 +49,7 @@ class Land:
         if np.any(k > 0):
             for a, b in s.dotw[:None if s.last else -1]: c = np.where(np.hypot(np.asarray(x) - a, np.asarray(y) - b) < 7, s.hill(np.array([a]), np.array([b]))[0], c)
             h = np.where(k > 0, h * (1 - k * ss(-1.2, .3, r)) + c * k * ss(-1.2, .3, r), h)
-        return h + s.cut(r, k=1 - k * (1 - s.pool / s.depth))
+        w = s.cut(r, k=1 - k * (1 - s.pool / s.depth)); return h + np.where(w > 0, w * (1 - .75 * k), w)
 
 
 class Lid:
@@ -98,18 +98,18 @@ def scatter(rng, n, eye, rmax, near=14., arc=None):
     u = rng.random(n); r = near * np.sqrt(np.expm1(u * np.log1p((rmax / near) ** 2))); a = rng.uniform(-np.pi, np.pi, n) if arc is None else arc[0] + rng.uniform(-arc[1], arc[1], n); return eye[0] + r * np.cos(a), eye[1] + r * np.sin(a), r
 
 
-def mat_fibres(land, rng, n, eye, rmax, near=14., arc=None, m=18, length=(13., .45), rad=(.060, .38), loft=.42, grow=.006, wavy=.50):
+def mat_fibres(land, rng, n, eye, rmax, near=14., arc=None, m=18, length=(13., .45), rad=(.060, .38), loft=.42, grow=.006, wavy=.50, floor=.5):
     """The felt of fibres lying on the ground. Those that meet a trench are torn off and hang over its edge, soaked black."""
     x, y, r = scatter(rng, n, eye, rmax, near, arc); L = np.clip(length[0] * np.exp(rng.normal(0, length[1], n)), 2., 34.) * (1 + r * grow); th = rng.uniform(0, 2 * np.pi, n); t = np.linspace(-.5, .5, m); kn = rng.normal(0, 1, (n, 4)); bend = np.stack([np.sin(np.pi * (k + 1) * (t + .5) + 0 * t) for k in range(4)], 0) * np.array([1.1, .8, .5, .35])[:, None]; H = th[:, None] + kn @ bend * wavy; st = L[:, None] / (m - 1); dx, dy = np.cos(H) * st, np.sin(H) * st; X = np.cumsum(dx, 1); Y = np.cumsum(dy, 1); X += x[:, None] - X.mean(1, keepdims=True); Y += y[:, None] - Y.mean(1, keepdims=True)
     d = land.sd(X, Y); R = np.clip(rad[0] * np.exp(rng.normal(0, rad[1], n)), .018, .16) * (1 + r * grow * .45); u = np.linspace(0, 1, m); taper = np.clip(np.minimum(u, 1 - u) * 9 + .35, 0, 1)
     # tear at the brink: keep the longer dry end, let a little of it hang
-    wet = d > .15; mid = np.where(wet.any(1), 0, 1); start = np.argmax(~wet, 1); allwet = wet.all(1); seg = np.cumsum(wet, 1); first = np.where(~wet[:, 0], np.argmax(wet, 1), 0); cutf = (mid == 0) & ~wet[:, 0]; cutb = (mid == 0) & wet[:, 0] & ~wet[:, -1]; X2, Y2, d2 = X.copy(), Y.copy(), d.copy()
-    for flip, sel in ((False, cutf), (True, cutb)):
-        i = np.nonzero(sel)[0]
-        if not len(i): continue
-        A, B, D = (q[i][:, ::-1] if flip else q[i] for q in (X, Y, d)); f = np.argmax(D > .15, 1).astype(float); hang = rng.uniform(.05, 1.0, len(i)) / (L[i] / (m - 1)); e = np.minimum(f - 1 + np.clip(hang, .02, 2.5), m - 1); q = np.linspace(0, 1, m)[None] * e[:, None]; k = np.clip(q.astype(int), 0, m - 2); w = q - k; g = lambda Z: np.take_along_axis(Z, k, 1) * (1 - w) + np.take_along_axis(Z, k + 1, 1) * w; X2[i], Y2[i] = g(A), g(B)
+    wet = d > .15; allwet = wet.all(1); X2, Y2 = X.copy(), Y.copy(); i = np.nonzero(wet.any(1) & ~allwet)[0]
+    if len(i):
+        D = np.pad((~wet[i]).astype(np.int8), ((0, 0), (1, 1))); s0, s1 = np.zeros(len(i)), np.zeros(len(i)); g = np.diff(D, axis=1)
+        for k in range(len(i)): a, b = np.nonzero(g[k] == 1)[0], np.nonzero(g[k] == -1)[0] - 1; j = np.argmax(b - a); s0[k], s1[k] = a[j], b[j]
+        st_ = L[i] / (m - 1); s0 = np.where(s0 > 0, s0 - np.clip(rng.uniform(.0, .75, len(i)) / st_, 0, .95), 0); s1 = np.where(s1 < m - 1, s1 + np.clip(rng.uniform(.0, .75, len(i)) / st_, 0, .95), m - 1); s1 = np.maximum(s1, s0 + .4); q = s0[:, None] + (s1 - s0)[:, None] * np.linspace(0, 1, m)[None]; k = np.clip(q.astype(int), 0, m - 2); w = q - k; g = lambda Z: np.take_along_axis(Z, k, 1) * (1 - w) + np.take_along_axis(Z, k + 1, 1) * w; X2[i], Y2[i] = g(X[i]), g(Y[i])
     X, Y = X2, Y2; d = land.sd(X, Y); base = land.hill(X, Y); over = ss(-.3, .5, d); lay = rng.random(n) ** 2.2 * loft; weave = (.55 * np.sin(u[None] * rng.uniform(5, 16, n)[:, None] + rng.uniform(0, 6.3, n)[:, None])) * lay[:, None]; ground = base + .42 * np.exp(-((np.minimum(d, -.0) + .42) / .40) ** 2); droop = np.where(d > 0, np.minimum(d, 1.4) ** 1.5 * rng.uniform(.2, 1.4, n)[:, None], 0.); pk = land.pile(X, Y) if hasattr(land, 'pile') else 1.; Z = ground + R[:, None] * (.35 + .65 * pk) + (lay[:, None] + weave) * pk - droop
-    deep = allwet; Z[deep] = land.z(X[deep], Y[deep], d[deep]) + R[deep][:, None] * .3; reach = rng.exponential(1.1, n) * (rng.random(n) < .75); ink = ss(-.35, .15, d + reach[:, None] * ss(-4., 0, d.max(1))[:, None] + .25 * rng.normal(0, 1, n)[:, None] * .5); keep = ~deep | (rng.random(n) < .5)
+    deep = allwet; Z[deep] = land.z(X[deep], Y[deep], d[deep]) + R[deep][:, None] * .3; reach = rng.exponential(1.1, n) * (rng.random(n) < .75); ink = ss(-.35, .15, d + reach[:, None] * ss(-4., 0, d.max(1))[:, None] + .25 * rng.normal(0, 1, n)[:, None] * .5); keep = ~deep | (rng.random(n) < floor)
     return np.stack([X, Y, Z], -1)[keep], (R[:, None] * taper[None])[keep], ink[keep], rng.random(n)[keep]
 
 
@@ -155,6 +155,19 @@ def beat(g, base):
     v = g.new('Value'); v.name = 'beat'; v.outputs[0].default_value = 0.; tc = g.new('TexCoord'); gm = g.new('NewGeometry'); d = g.new('VectorMath', {'operation': 'DISTANCE'}); g.set(d, 0, gm.outputs['Position']); c = g.new('CombineXYZ'); c.name = 'heart'; g.set(d, 1, c.outputs[0]); f = g.m('MULTIPLY', v.outputs[0], g.m('POWER', 2.718, g.m('MULTIPLY', d.outputs['Value'], -.16))); return f
 
 
+def soaked(g, soft=.22):
+    v = g.new('Value'); v.name = 'blood'; v.outputs[0].default_value = 0.; q = g.m('SUBTRACT', v.outputs[0], g.m('SUBTRACT', 100., g.attr('early').outputs['Fac'])); return g.ramp(q, 0., soft), g.ramp(g.m('ABSOLUTE', g.m('SUBTRACT', q, soft)), .30, .0)
+
+
+def leaded(g):
+    v = g.new('Value'); v.name = 'lead'; v.outputs[0].default_value = 0.; q = g.m('SUBTRACT', v.outputs[0], g.m('SUBTRACT', 100., g.attr('mark').outputs['Fac'])); return g.ramp(q, 0., .06)
+
+
+GRAPHITE = (.030, .031, .035, 1)
+
+BLOOD, BRIM = (.30, .0042, .0030, 1), (.115, .0012, .0011, 1)
+
+
 def quiet():
     """The glow of the sheet is seen by the camera but never sampled as a lamp: millions of fibres would each become one."""
     for m in bpy.data.materials:
@@ -173,35 +186,37 @@ def set_heart(p):
 
 def fibre_material(name='fibre', white=(.83, .805, .75), red=False, glow=.30):
     m, t, out = nodes(name); g = G(t); ink = g.attr('ink').outputs['Fac']; tone = g.attr('tone').outputs['Fac']; tc = g.new('TexCoord'); n = g.new('TexNoise', Scale=9., Detail=3.); g.set(n, 'Vector', tc.outputs['Object']); w = tuple(white); base = g.mix(g.ramp(tone, 0., 1.), (*[c * .80 for c in w], 1), (*[min(1, c * 1.08) for c in w], 1)); base = g.mix(g.ramp(n.outputs[0], .40, .72, 0, .30), base, (*[c * a for c, a in zip(w, (.72, .68, .60))], 1)); col = g.mix(ink, base, (.0065, .0080, .0135, 1))
-    if red: col = g.mix(g.attr('red').outputs['Fac'], col, (.23, .0030, .0022, 1))
-    bp = g.new('Bump', Strength=.55, Distance=.02, Height=n.outputs[0]); p = g.new('BsdfPrincipled'); g.set(p, 'Base Color', col); g.set(p, 'Roughness', g.mix(ink, (.62,) * 3 + (1,), (.30,) * 3 + (1,))); g.set(p, 'Specular IOR Level', .45); g.set(p, 'Normal', bp.outputs[0]); g.set(p, 'Emission Color', (1., .16, .035, 1)); g.set(p, 'Emission Strength', g.m('MULTIPLY', beat(g, col), g.m('SUBTRACT', 1., ink))); tr = g.new('BsdfTranslucent'); g.set(tr, 'Color', col); mx = g.new('MixShader'); g.set(mx, 0, g.m('MULTIPLY', g.m('SUBTRACT', 1., ink), glow)); g.set(mx, 1, p.outputs[0]); g.set(mx, 2, tr.outputs[0]); t.links.new(mx.outputs[0], out.inputs[0]); return m
+    rd = None
+    if red: rd, br = soaked(g); col = g.mix(rd, col, g.mix(br, BLOOD, BRIM)); ink = g.m('MAXIMUM', ink, g.m('MULTIPLY', rd, .55))
+    ld = leaded(g); col = g.mix(ld, col, GRAPHITE); ink = g.m('MAXIMUM', ink, g.m('MULTIPLY', ld, .9)); bp = g.new('Bump', Strength=.55, Distance=.02, Height=n.outputs[0]); p = g.new('BsdfPrincipled'); g.set(p, 'Metallic', g.m('MULTIPLY', ld, .5)); g.set(p, 'Base Color', col); g.set(p, 'Roughness', g.mix(ink, (.62,) * 3 + (1,), (.30,) * 3 + (1,))); g.set(p, 'Specular IOR Level', .45); g.set(p, 'Normal', bp.outputs[0]); g.set(p, 'Emission Color', (1., .16, .035, 1)); g.set(p, 'Emission Strength', g.m('MULTIPLY', beat(g, col), g.m('SUBTRACT', 1., ink))); tr = g.new('BsdfTranslucent'); g.set(tr, 'Color', col); mx = g.new('MixShader'); g.set(mx, 0, g.m('MULTIPLY', g.m('SUBTRACT', 1., ink), glow)); g.set(mx, 1, p.outputs[0]); g.set(mx, 2, tr.outputs[0]); t.links.new(mx.outputs[0], out.inputs[0]); return m
 
 
 def ground_material(name='ground', white=(.70, .675, .62), red=False, far=False):
     m, t, out = nodes(name); g = G(t); ink = g.attr('ink').outputs['Fac']; plate = g.attr('plate').outputs['Fac']; crack = g.attr('crack').outputs['Fac']; tc = g.new('TexCoord'); w = tuple(white); n = g.new('TexNoise', Scale=2.2, Detail=6., Roughness=.62); g.set(n, 'Vector', tc.outputs['Object']); f = g.new('TexNoise', Scale=26., Detail=4., Roughness=.6); g.set(f, 'Vector', tc.outputs['Object'])
     base = g.mix(g.ramp(n.outputs[0], .30, .75), (*[c * .62 for c in w], 1), (*w, 1)); black = g.mix(plate, (.0045, .0055, .0095, 1), (.010, .0125, .021, 1)); black = g.mix(crack, black, (.0012, .0012, .0016, 1)); col = g.mix(ink, base, black)
-    if red: col = g.mix(g.attr('red').outputs['Fac'], col, (.20, .0025, .0018, 1))
+    if red: rd, br = soaked(g); col = g.mix(rd, col, g.mix(br, BLOOD, BRIM)); ink = g.m('MAXIMUM', ink, g.m('MULTIPLY', rd, .8))
     bp = g.new('Bump', Strength=.5, Distance=.03, Height=g.m('ADD', g.m('MULTIPLY', n.outputs[0], .6), g.m('MULTIPLY', f.outputs[0], .35))); rgh = g.mix(ink, (.88,) * 3 + (1,), g.mix(g.ramp(f.outputs[0], .35, .75), (.10,) * 3 + (1,), (.34,) * 3 + (1,)))
     if far:      # beyond the real fibres the felt is drawn as stretched noise
         a = g.new('Mapping'); g.set(a, 'Vector', tc.outputs['Object']); a.inputs['Scale'].default_value = (.30, 2.4, 1.); a.inputs['Rotation'].default_value = (0, 0, .5); b = g.new('Mapping'); g.set(b, 'Vector', tc.outputs['Object']); b.inputs['Scale'].default_value = (2.2, .28, 1.); b.inputs['Rotation'].default_value = (0, 0, -.35); v1, v2 = g.new('TexNoise', Scale=1., Detail=5.), g.new('TexNoise', Scale=1., Detail=5.); g.set(v1, 'Vector', a.outputs[0]); g.set(v2, 'Vector', b.outputs[0]); hh = g.m('ADD', v1.outputs[0], v2.outputs[0]); bp = g.new('Bump', Strength=.9, Distance=.35, Height=hh); col = g.mix(ink, g.mix(g.ramp(hh, .75, 1.25), (*[c * .66 for c in w], 1), (*[min(1, c * 1.12) for c in w], 1)), black)
-    p = g.new('BsdfPrincipled'); g.set(p, 'Base Color', col); g.set(p, 'Roughness', rgh); g.set(p, 'Normal', bp.outputs[0]); g.set(p, 'Specular IOR Level', .5); g.set(p, 'Coat Weight', g.m('MULTIPLY', ink, .6)); g.set(p, 'Coat Roughness', .07); g.set(p, 'Emission Color', (1., .13, .025, 1)); g.set(p, 'Emission Strength', g.m('MULTIPLY', beat(g, col), g.m('SUBTRACT', 1.25, ink))); t.links.new(p.outputs[0], out.inputs[0]); return m
+    ld = leaded(g); col = g.mix(ld, col, GRAPHITE); rgh = g.mix(ld, rgh, (.34, .34, .34, 1)); p = g.new('BsdfPrincipled'); g.set(p, 'Metallic', g.m('MULTIPLY', ld, .5)); g.set(p, 'Base Color', col); g.set(p, 'Roughness', rgh); g.set(p, 'Normal', bp.outputs[0]); g.set(p, 'Specular IOR Level', .5); g.set(p, 'Coat Weight', g.m('MULTIPLY', ink, .6)); g.set(p, 'Coat Roughness', .07); g.set(p, 'Emission Color', (1., .13, .025, 1)); g.set(p, 'Emission Strength', g.m('MULTIPLY', beat(g, col), g.m('SUBTRACT', 1.25, ink))); t.links.new(p.outputs[0], out.inputs[0]); return m
 
 
-def straw_material(name='straw', white=(.83, .805, .75), glow=.26):
+def straw_material(name='straw', white=(.83, .805, .75), glow=.26, red=False):
     """Surface of one cellulose fibre seen close: long wrinkles, fibrils peeling off, small pits."""
     m, t, out = nodes(name); g = G(t); uv = g.new('UVMap').outputs[0]; ink = g.attr('ink').outputs['Fac']; tone = g.attr('tone').outputs['Fac']; w = tuple(white)
     def lay(sx, sy, sc, det, rough=.6): a = g.new('Mapping'); g.set(a, 'Vector', uv); a.inputs['Scale'].default_value = (sx, sy, 1); n = g.new('TexNoise', Scale=sc, Detail=det, Roughness=rough); g.set(n, 'Vector', a.outputs[0]); return n.outputs[0]
     wr, fb, sp = lay(.8, 7., 2.2, 6., .62), lay(1.6, 30., 2.4, 4., .7), lay(6., 6., 3., 5., .7); v = g.new('Mapping'); g.set(v, 'Vector', uv); v.inputs['Scale'].default_value = (3.2, 2.2, 1); vo = g.new('TexVoronoi', Scale=2.); g.set(vo, 'Vector', v.outputs[0]); pit = g.ramp(vo.outputs['Distance'], .03, .16)
     h = g.m('ADD', g.m('ADD', g.m('MULTIPLY', wr, 1.5), g.m('MULTIPLY', fb, .55)), g.m('ADD', g.m('MULTIPLY', sp, .35), g.m('MULTIPLY', pit, .25))); base = g.mix(tone, (*[c * .84 for c in w], 1), (*[min(1, c * 1.06) for c in w], 1)); base = g.mix(g.ramp(wr, .30, .62, .42, 0.), base, (*[c * a for c, a in zip(w, (.60, .55, .46))], 1)); base = g.mix(g.ramp(sp, .56, .80, 0., .35), base, (.95, .94, .90, 1)); col = g.mix(ink, base, g.mix(g.ramp(wr, .3, .7), (.0045, .0055, .010, 1), (.012, .014, .022, 1)))
-    bp = g.new('Bump', Strength=.75, Distance=.022, Height=h); p = g.new('BsdfPrincipled'); g.set(p, 'Base Color', col); g.set(p, 'Roughness', g.mix(ink, (.58,) * 3 + (1,), g.mix(g.ramp(fb, .35, .7), (.18,) * 3 + (1,), (.42,) * 3 + (1,)))); g.set(p, 'Specular IOR Level', .5); g.set(p, 'Normal', bp.outputs[0]); g.set(p, 'Sheen Weight', g.m('MULTIPLY', g.m('SUBTRACT', 1., ink), .25)); g.set(p, 'Emission Color', (1., .16, .035, 1)); g.set(p, 'Emission Strength', g.m('MULTIPLY', beat(g, col), g.m('SUBTRACT', 1., ink))); tr = g.new('BsdfTranslucent'); g.set(tr, 'Color', col); g.set(tr, 'Normal', bp.outputs[0]); mx = g.new('MixShader'); g.set(mx, 0, g.m('MULTIPLY', g.m('SUBTRACT', 1., ink), glow)); g.set(mx, 1, p.outputs[0]); g.set(mx, 2, tr.outputs[0]); t.links.new(mx.outputs[0], out.inputs[0]); return m
+    if red: rd, br = soaked(g); col = g.mix(rd, col, g.mix(br, BLOOD, BRIM)); ink = g.m('MAXIMUM', ink, g.m('MULTIPLY', rd, .6))
+    ld = leaded(g); col = g.mix(ld, col, GRAPHITE); ink = g.m('MAXIMUM', ink, g.m('MULTIPLY', ld, .9)); bp = g.new('Bump', Strength=.75, Distance=.022, Height=h); p = g.new('BsdfPrincipled'); g.set(p, 'Metallic', g.m('MULTIPLY', ld, .5)); g.set(p, 'Base Color', col); g.set(p, 'Roughness', g.mix(ink, (.58,) * 3 + (1,), g.mix(g.ramp(fb, .35, .7), (.18,) * 3 + (1,), (.42,) * 3 + (1,)))); g.set(p, 'Specular IOR Level', .5); g.set(p, 'Normal', bp.outputs[0]); g.set(p, 'Sheen Weight', g.m('MULTIPLY', g.m('SUBTRACT', 1., ink), .25)); g.set(p, 'Emission Color', (1., .16, .035, 1)); g.set(p, 'Emission Strength', g.m('MULTIPLY', beat(g, col), g.m('SUBTRACT', 1., ink))); tr = g.new('BsdfTranslucent'); g.set(tr, 'Color', col); g.set(tr, 'Normal', bp.outputs[0]); mx = g.new('MixShader'); g.set(mx, 0, g.m('MULTIPLY', g.m('SUBTRACT', 1., ink), glow)); g.set(mx, 1, p.outputs[0]); g.set(mx, 2, tr.outputs[0]); t.links.new(mx.outputs[0], out.inputs[0]); return m
 
 
 def grit_material(): m, t, out = nodes('grit'); g = G(t); p = g.new('BsdfPrincipled', Roughness=.45); g.set(p, 'Base Color', g.mix(g.attr('tone').outputs['Fac'], (.55, .53, .48, 1), (.92, .91, .88, 1))); g.set(p, 'Subsurface Weight', 0.); t.links.new(p.outputs[0], out.inputs[0]); return m
 
 
-def pool(land, i, level=.13, name='pool'):
+def pool(land, i, level=.40, name='pool'):
     """The still ink around a man who has taken his place: a black mirror. Returns the object; key its ripples with ripple()."""
-    a, b = land.dotw[i]; c = land.hill(np.array([a]), np.array([b]))[0] - land.pool + level; n = 260; R = 5.0; g = np.linspace(-R, R, n); X, Y = np.meshgrid(g, g); from actor import mesh_obj; q = np.arange(n * n).reshape(n, n); f = np.stack([q[:-1, :-1], q[:-1, 1:], q[1:, 1:], q[1:, :-1]], -1).reshape(-1, 4); m, t, out = nodes('ink mirror'); g_ = G(t); p = g_.new('BsdfPrincipled', Roughness=.015); g_.set(p, 'Base Color', (.0016, .0019, .0032, 1)); g_.set(p, 'IOR', 1.42); g_.set(p, 'Specular IOR Level', .62); t.links.new(p.outputs[0], out.inputs[0]); o = mesh_obj(name, np.stack([X, Y, 0 * X], -1).reshape(-1, 3), f, m); o.location = (a, b, c); o['n'] = n; return o
+    a, b = land.dotw[i]; c = land.hill(np.array([a]), np.array([b]))[0] - land.pool + level; n = 260; R = 5.0; g = np.linspace(-R, R, n); X, Y = np.meshgrid(g, g); from actor import mesh_obj; q = np.arange(n * n).reshape(n, n); f = np.stack([q[:-1, :-1], q[:-1, 1:], q[1:, 1:], q[1:, :-1]], -1).reshape(-1, 4); f = f[np.hypot(X, Y).ravel()[f].max(1) < 4.75]; m, t, out = nodes('ink mirror'); g_ = G(t); p = g_.new('BsdfPrincipled', Roughness=.015); g_.set(p, 'Base Color', (.0016, .0019, .0032, 1)); g_.set(p, 'IOR', 1.42); g_.set(p, 'Specular IOR Level', .62); t.links.new(p.outputs[0], out.inputs[0]); o = mesh_obj(name, np.stack([X, Y, 0 * X], -1).reshape(-1, 3), f, m); o.location = (a, b, c); o['n'] = n; return o
 
 
 def ripple(o, waves, amp=.012, foot=.42):
@@ -223,3 +238,14 @@ class Dust:
             u = t - b
             if u > 0: v = s.v * k; h = np.maximum(v * u - .5 * s.g * u * u, 0); C[:, 2] = np.maximum(C[:, 2], s.C[:, 2] + h); w = np.minimum(u, 2 * v / s.g); C[:, :2] += s.d * w[:, None] * k
         A = s.A + .10 * np.sin(s.ph + t * np.array([.5, .37, .61])) + [0, 0, 0]; W_ = np.asarray(wind, float); C += W_ * gone; A = A + W_ * gone * 1.4; set_co(s.o, (s.I + np.r_[C, A][:, None]).reshape(-1, 3))
+
+
+class Barley:
+    """Thin fibres standing like ripe grain. bend(t, wave) lays them down where the wave passes."""
+    def __init__(s, land, rng, n, eye, rmax, mat, near=16., arc=None, height=(1.75, .28), clear=(), m=8, r0=(.0125, .35)):
+        x, y, r = scatter(rng, n, eye, rmax, near, arc); k = land.sd(x, y) < -.3
+        for a, b, c in clear: k &= np.hypot(x - a, y - b) > c
+        x, y, r = x[k], y[k], r[k]; n = len(x); s.b = np.stack([x, y, land.z(x, y) - .05], -1); s.L = np.clip(height[0] * np.exp(rng.normal(0, height[1], n)), .6, 3.4); s.az = rng.uniform(0, 2 * np.pi, n); s.lean = np.abs(rng.normal(.10, .16, n)); s.droop = rng.uniform(.25, 1.05, n); s.ph = rng.uniform(0, 6.3, n); s.stiff = np.clip(rng.normal(1, .22, n), .5, 1.6); s.m = m; u = np.linspace(0, 1, m); R = np.clip(r0[0] * np.exp(rng.normal(0, r0[1], n)), .006, .03)[:, None] * (1 + r[:, None] * .010) * (1.15 - .55 * u)[None]; s.c = Curves('barley', np.zeros((n, m, 3)), R, mat, np.zeros((n, m)), rng.random(n))
+    def bend(s, ang, direction, flutter=0., t=0.):
+        """ang: extra lean in radians per stalk, along a ground direction."""
+        m = s.m; u = np.linspace(0, 1, m); d = np.asarray(direction, float); a0 = np.stack([np.cos(s.az), np.sin(s.az)], -1) * s.lean[:, None] + d[None] * (ang / s.stiff)[:, None]; f = flutter * np.sin(t * 7.3 + s.ph) * (ang > .05); a0 = a0 + np.stack([-d[1] * f, d[0] * f], -1); A = np.linalg.norm(a0, axis=1) + 1e-6; h = a0 / A[:, None]; th = np.minimum(A[:, None] * (.25 + .75 * u[None] ** .7) + s.droop[:, None] * u[None] ** 3, 1.53); st = s.L[:, None] / (m - 1); H = np.cumsum(np.sin(th) * st, 1); Z = np.cumsum(np.cos(th) * st, 1); H, Z = np.c_[np.zeros(len(H)), H[:, :-1]], np.c_[np.zeros(len(Z)), Z[:, :-1]]; s.c.set(s.b[:, None] + np.concatenate([h[:, None] * H[..., None], Z[..., None]], -1))
