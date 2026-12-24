@@ -41,7 +41,7 @@ class Trench:
 
 
 class Place(Set):
-    def __init__(s, c): s.c = c; s.sc = T.stage(c); s.w = c.get('w', 960); s.t0 = time.time(); s.tr = Trench(c)
+    def __init__(s, c): s.c = c; s.sc = T.fresh(); s.w = c.get('w', 960); s.t0 = time.time(); s.tr = Trench(c)
     def log(s, *a): print(*a, round(time.time() - s.t0, 1), 's', flush=True)
 
 
@@ -62,7 +62,7 @@ def earthwork(s, eye, at, lens, w, aspect, px=1.6, seed=5):
         k = tr.K; z = P[:, 2]; a, b = fbm(P, .55, 4, 91), fbm(P, 2.1, 3, 92); rel = z / tr.depth
         if floor: Q, A_ = E.skin(P, N, seed + 3, wall='brown_mud_03', top='brown_mud_rocks_01', amp=(.030, .014), mix=ss(-.1, .7, a) * .8, k=.42, least=least, mid=.35); A_['damp'] = np.clip(.95 - 5. * np.maximum(P[:, 2] - .02, 0) + .25 * a, .25, 1.15); A_['humus'] = .25 * ss(.1, .8, b); return Q, A_
         lipu = np.minimum(np.abs(u - k[2]), np.abs(u - k[7])); outer = ss(k[2] + .25, k[1] - .1, u) + ss(k[7] - .25, k[8] + .1, u); foot = ss(.45, .0, rel); Q, A_ = E.skin(P, N, seed, wall='excavated_soil_wall', top='burned_ground_01', amp=(.034, .011), mix=np.clip(outer, 0, 1), k=.55 + .35 * foot + .25 * np.clip(a, 0, 1), least=least, mid=.85); A_['humus'] = np.clip(ss(.80, .95, rel + .10 * a) * (1 - outer) * .85 + .25 * ss(.35, .9, b), 0, 1); A_['damp'] = np.clip(ss(.55, .0, rel + .16 * a) * .95 + .45 * ss(.25, .8, b) * (1 - outer), 0, 1.1); A_['soot'] = .45 * ss(.45, .95, a + .5 * b); return Q, A_
-    cuts = c_ = [-1.9, -1.35, -.8, -.25, .35, 1.0, 1.8, 2.8, 4.0, 5.4, s.tr.end + .4]; K = tr.K; regions = [(K[0], K[1] + .02, 0), (K[1], K[4] + .10, 0), (K[4], K[5], 1), (K[5] - .10, K[8], 0), (K[8] - .02, K[9], 0)]
+    cuts = [q for q in (-1.9, -1.35, -.8, -.25, .35, 1.0, 1.8, 2.8, 4.0, 5.4, 7.2) if q < s.tr.end + .1] + [s.tr.end + .4]; K = tr.K; regions = [(K[0], K[1] + .02, 0), (K[1], K[4] + .10, 0), (K[4], K[5], 1), (K[5] - .10, K[8], 0), (K[8] - .02, K[9], 0)]
     for t0, t1 in zip(cuts[:-1], cuts[1:]):
         for ua, ub, fl in regions:
             if fl: ua, ub = ua - .12, ub + .12
@@ -112,19 +112,19 @@ def finer(V, F, uv, seam):
 
 class Bags:
     """Courses of sandbags. Every bag settles on what already lies there: its underside takes the shape of the ones below, its back sinks with it."""
-    H = .009
+    H = .009; SHAPE = np.array([.80, .84, 1.18])          # a bag for one man to carry: 55 x 31 x 13 cm
 
     def __init__(s, place, box, seed=2, level=1):
         s.p = place; s.r = np.random.default_rng(seed); s.src = []; s.lo = np.array(box[:2], float); s.n = np.ceil((np.array(box[2:], float) - s.lo) / s.H).astype(int); s.top = np.full(s.n, -9., np.float32); s.out = []; s.level = level
         for f in sorted(glob.glob(R0 + '/work/bags/*.npz')):
             z = np.load(f); V, F, uv, sm = z['V'].astype(float), z['F'], z['uv'].astype(float), z['seam'].astype(float)
             for _ in range(level): V, F, uv, sm = finer(V, F, uv, sm)
-            V = V - [(V[:, 0].min() + V[:, 0].max()) / 2, (V[:, 1].min() + V[:, 1].max()) / 2, V[:, 2].min()]; s.src.append((V, F, uv, sm))
+            V = V - [(V[:, 0].min() + V[:, 0].max()) / 2, (V[:, 1].min() + V[:, 1].max()) / 2, V[:, 2].min()]; s.src.append((V * s.SHAPE, F, uv * .82, sm))
     def raster(s, xy, z, fn=np.maximum, bad=-9.):
         I = np.full(s.n, bad, np.float32); i = ((xy - s.lo) / s.H).astype(int); k = ((i >= 0) & (i < s.n)).all(1); fn.at(I, (i[k, 0], i[k, 1]), z[k].astype(np.float32)); K = np.ones((5, 5), np.uint8); return cv2.morphologyEx(I, cv2.MORPH_CLOSE, K) if fn is np.maximum else cv2.morphologyEx(I, cv2.MORPH_OPEN, K)
     def ground(s, X, Y, Z): s.top = np.maximum(s.top, s.raster(np.c_[X, Y], Z))
-    def lay(s, x, y, yaw, tilt=0., size=1., z=None, sag=.55):
-        V, F, uv, sm = s.src[s.r.integers(len(s.src))]; V = V * size * np.array([1, s.r.choice([-1, 1]), 1]) if False else V * size; a = rad(yaw) + (np.pi if s.r.random() < .5 else 0); R = np.array([[np.cos(a), -np.sin(a), 0], [np.sin(a), np.cos(a), 0], [0, 0, 1.]]) @ np.array([[1, 0, 0], [0, np.cos(rad(tilt)), -np.sin(rad(tilt))], [0, np.sin(rad(tilt)), np.cos(rad(tilt))]]); P = V @ R.T + [x, y, 0]; i = ((P[:, :2] - s.lo) / s.H).astype(int).clip(0, s.n - 1); lo_, hi_ = s.raster(P[:, :2], P[:, 2], np.minimum, 9.), s.raster(P[:, :2], P[:, 2]); m = (lo_ < 8) & (hi_ > -8); g = s.top; lift = np.where(m & (g > -8), g - lo_, np.nan); core = cv2.erode(m.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0; v = lift[core & np.isfinite(lift)]
+    def lay(s, x, y, yaw, tilt=0., size=1., z=None, sag=.55, on=None):
+        V, F, uv, sm = s.src[s.r.integers(len(s.src))]; V = V * size * np.array([1, s.r.choice([-1, 1]), 1]) if False else V * size; a = rad(yaw) + (np.pi if s.r.random() < .5 else 0); R = np.array([[np.cos(a), -np.sin(a), 0], [np.sin(a), np.cos(a), 0], [0, 0, 1.]]) @ np.array([[1, 0, 0], [0, np.cos(rad(tilt)), -np.sin(rad(tilt))], [0, np.sin(rad(tilt)), np.cos(rad(tilt))]]); R = R if on is None else on @ R; P = V @ R.T + [x, y, 0]; i = ((P[:, :2] - s.lo) / s.H).astype(int).clip(0, s.n - 1); lo_, hi_ = s.raster(P[:, :2], P[:, 2], np.minimum, 9.), s.raster(P[:, :2], P[:, 2]); m = (lo_ < 8) & (hi_ > -8); g = s.top; lift = np.where(m & (g > -8), g - lo_, np.nan); core = cv2.erode(m.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0; v = lift[core & np.isfinite(lift)]
         if not len(v): return
         dz = float(np.percentile(v, 62)) if z is None else z; e = np.where(np.isfinite(lift), lift - dz, 0.).astype(np.float32); e = np.where(e < 0, np.maximum(e * sag, -.034), np.minimum(e, .075)); w = m.astype(np.float32); bl = lambda q, k: cv2.GaussianBlur(q * w, (0, 0), k) / np.maximum(cv2.GaussianBlur(w, (0, 0), k), 1e-3); e1 = np.maximum(bl(e, 2.2), np.where(e > 0, e, -9.)); e2 = bl(e, 6.); lo_, hi_ = np.where(m, lo_, 0), np.where(m, hi_, 1); ii = tuple(i.T); tau = np.clip((P[:, 2] - lo_[ii]) / np.maximum(hi_[ii] - lo_[ii], .02), 0, 1); P[:, 2] += dz + e1[ii] * (1 - tau) ** 1.2 + .70 * e2[ii] * tau; s.top = np.maximum(s.top, s.raster(P[:, :2], P[:, 2])); s.out.append((P, F, uv, sm, float(s.r.random()), 1 - tau)); return P
     def row(s, f, t0, t1, n_off=0., yaw=0., size=1., gap=.47, jit=.012, tilt=0., drop=()):
@@ -172,3 +172,120 @@ class Wood:
     def nails(s, pts, n): pass
     def build(s, mat, name='wood'):
         Q = np.concatenate(s.Q); tri = Q[:, 2] == Q[:, 3]; V = np.concatenate(s.V); me = bpy.data.meshes.new(name); faces = [tuple(q) if not t_ else tuple(q[:3]) for q, t_ in zip(Q.tolist(), tri)]; me.from_pydata(V.tolist(), [], faces); uv = np.concatenate(s.U).reshape(-1, 4, 2); lay = me.uv_layers.new(name='uv'); keep = np.ones((len(Q), 4), bool); keep[tri, 3] = False; lay.data.foreach_set('uv', uv[keep].astype(np.float32).ravel()); me.polygons.foreach_set('use_smooth', np.ones(len(Q), bool)); me.materials.append(mat); me.update(); o = bpy.data.objects.new(name, me); bpy.context.scene.collection.objects.link(o); a = me.attributes.new('at', 'FLOAT_VECTOR', 'POINT'); a.data.foreach_set('vector', np.concatenate(s.at).astype(np.float32).ravel()); set_attr(o, 'rnd', np.concatenate(s.rn)); set_attr(o, 'end', np.concatenate(s.en)); return o
+
+
+# ---- what the company built and left -----------------------------------------------------------------------------------
+
+def plane(s, X, Y, r=.22):
+    """Rotation that lays something on the slope found at (X, Y)."""
+    i = s.tree.query_ball_point([X, Y], r)
+    if len(i) < 12: return np.eye(3)
+    q = s.P[i]; n = np.linalg.svd(q - q.mean(0), full_matrices=False)[2][2]; n = n * np.sign(n[2] + 1e-9); a = np.cross([0, 0, 1.], n); m = np.linalg.norm(a); return np.array(Matrix.Rotation(math.asin(min(m, 1.)), 3, Vector(a / max(m, 1e-9)))) if m > 1e-4 else np.eye(3)
+
+
+def courses(s, left=4, right=3, back=3, seed=2, level=1, roof=None):
+    """Parapets of sandbags on both lips and over the dugout; where the shell came in, the right one lies about on the slope."""
+    tr = s.tr; B = Bags(s, (-3.6, -2.4, 4.6, tr.end + 3.2), seed, level); B.ground(*s.P.T); head = 90. - tr.c.get('axis', tr.AX); r = B.r; sl = s.c.get('slump', [2.9, 1.1, .42])
+    if roof is not None: B.ground(*roof.T)
+    def line(side, off):
+        def f(t): x, z = tr.top(side, np.array([t])); return (*tr.world(float(x[0]) + side * off, t), head)
+        return f
+    for k in range(left): B.row(line(-1, .13 + .045 * k), -2.3, tr.end - .25, (k % 2) * .25, gap=.50, jit=.014, tilt=2. * k, drop=(5, 9) if k == left - 1 else ())
+    for k in range(right):
+        gone = tuple(j for j in range(40) if abs(-2.3 + (k % 2) * .25 + .50 * j - sl[0]) < sl[1] * (.55 + .16 * k)); B.row(line(1, .13 + .045 * k), -2.3, tr.end - .25, (k % 2) * .25, gap=.50, jit=.018, tilt=-2. * k, drop=gone + ((3,) if k == right - 1 else ()))
+    if roof is not None:
+        for k in range(back): B.row(lambda q: (*tr.world(q, tr.end + .10 + .05 * k), head - 90.), -1.45, 1.75, (k % 2) * .25, gap=.50, jit=.014, tilt=2. * k, drop=(4,) if k == back - 1 else ())
+        for k in range(max(back - 1, 1)): B.row(lambda q: (*tr.world(q, tr.end + .52 + .04 * k), head - 90.), -1.45, 1.75, (1 - k % 2) * .25, gap=.50, jit=.02)
+    for t, x, yaw in s.c.get('fallen', [[2.35, 1.02, 20], [2.75, 1.32, 75], [3.15, .92, -35], [3.45, 1.45, 50], [2.05, 1.55, 95], [3.0, 1.75, 10]]): X, Y = tr.world(x, t); B.lay(X, Y, head + yaw, 0., r.uniform(.94, 1.02), on=plane(s, X, Y))
+    return B
+
+
+def carpentry(s, seed=3):
+    """Slatted fire step on the left, planks and stakes that hold the right wall, the timbered mouth of the dugout at the end."""
+    tr = s.tr; W, D = Wood(seed), Wood(seed + 9); r = W.r; w3 = lambda x, t, z: np.array([*tr.world(x, t), z]); ax = np.array([*tr.world(0, 1.), 0.]); ac = np.array([*tr.world(1., 0), 0.]); up = np.array([0, 0, 1.]); fs = s.c.get('step', dict(s0=-1.16, s1=-.60, z=.47, t0=-.4, t1=3.5))
+    if fs:
+        t = fs['t0']; k = 0
+        while t < fs['t1']:
+            if k not in fs.get('gone', (9, 21)): a, b = w3(fs['s0'] + r.normal(0, .010), t + r.normal(0, .004), fs['z'] + r.normal(0, .003)), w3(fs['s1'] + r.normal(0, .014), t + r.normal(0, .010), fs['z'] + r.normal(0, .004)); W.board(a, b, up, r.uniform(.088, .100), .022, d=.011, wear=.30, bend=.0025, chew=.003)
+            t += r.uniform(.118, .128); k += 1
+        for q in (fs['s0'] + .09, fs['s1'] - .08): W.board(w3(q, fs['t0'] - .06, fs['z'] - .046), w3(q, fs['t1'] + .05, fs['z'] - .046), up, .050, .070, d=.02, bend=.004)
+        for t in np.arange(fs['t0'] + .1, fs['t1'], 1.05): W.board(w3(fs['s1'] - .075, t, -.15), w3(fs['s1'] - .08, t + .01, fs['z'] - .02), ax, .075, .070, d=.016, bend=.003)
+        W.board(w3(fs['s1'] - .035, fs['t0'], fs['z'] - .17), w3(fs['s1'] - .035, fs['t1'], fs['z'] - .17), ac, .145, .024, d=.013, bend=.005); W.board(w3(fs['s1'] - .035, fs['t0'], fs['z'] - .325), w3(fs['s1'] - .035, fs['t1'] - .5, fs['z'] - .33), ac, .150, .024, d=.013, bend=.006)
+    # revetment on the right, nearer than the breach
+    R0_ = s.c.get('revet', [.55, 1.85]); xr = lambda t, z: tr.wr + .11 * float(n1(np.array([t]), 1.9, 3)[0]) - .02 + .13 * z
+    for z in (.30, .47, .645, .80, .97): W.board(w3(xr(R0_[0], z) + r.normal(0, .008), R0_[0] - r.uniform(0, .12), z), w3(xr(R0_[1], z) + r.normal(0, .008), R0_[1] + r.uniform(0, .16), z + r.normal(0, .012)), ac * -1, .150, .026, d=.012, bend=.006, chew=.006)
+    for t in (R0_[0] + .15, R0_[1] - .12): W.board(w3(xr(t, 0) - .055, t, -.2), w3(xr(t, 1.2) - .07 + r.normal(0, .02), t + r.normal(0, .02), 1.27), ac * -1, .070, .066, d=.014, bend=.006)
+    # the dugout
+    e = tr.end; a, b, h = -.50, .42, 1.30
+    for x in (a, b): W.board(w3(x, e - .02, -.2), w3(x + .01, e, h), ax * -1, .155, .150, d=.014, wear=.22, bend=.004)
+    W.board(w3(-1.30, e - .015, h + .075), w3(1.42, e + .02, h + .085), ax * -1, .165, .160, d=.014, wear=.22, bend=.005)
+    for x0, x1 in ((-1.42, a - .06), (b + .06, 1.55)):
+        z = .10
+        while z < h - .02: hgt = r.uniform(.135, .165); W.board(w3(x0, e + .055, z + hgt / 2), w3(x1, e + .05, z + hgt / 2 + r.normal(0, .006)), ax * -1, hgt - .006, .028, d=.013, bend=.004, chew=.004); z += hgt
+    for k, t in enumerate(np.arange(e - .20, e + 1.55, .165)): W.board(w3(-1.35, t, h + .185), w3(1.55, t + r.normal(0, .01), h + .185 + r.normal(0, .004)), up, .158, .034, d=.03, bend=.005)
+    for sd, x in ((-1, a - .07), (1, b + .07)):
+        for z in np.arange(.08, h, .16): D.board(w3(x, e + .05, z), w3(x + .02 * sd, e + 1.9, z), ac * -sd, .152, .026, d=.04)
+    for x in np.arange(a - .05, b + .15, .16): D.board(w3(x, e + 1.72, -.1), w3(x, e + 1.72, h + .1), ax * -1, .152, .026, d=.04)
+    for t in np.arange(e + .1, e + 1.8, .16): D.board(w3(a - .2, t, h - .01), w3(b + .2, t, h - .01), up * -1, .152, .026, d=.05)
+    # a knife rest and stakes against the sky
+    for x, t in s.c.get('cross', [[-1.95, 3.9], [-.9, e + 2.0], [.55, e + 2.25], [2.25, 3.1]]):
+        z0 = height(s, *tr.world(np.clip(x, -2.4, 2.6), min(t, e - .1))) if t < e else h + .55
+        for sg in (-1, 1): q = r.uniform(.30, .42); W.board(w3(x - sg * q, t + .05 * sg, z0 - .12), w3(x + sg * q * .85, t - .05 * sg, z0 + r.uniform(.80, 1.02)), ax * -1, .055, .050, d=.02, bend=.012, wear=.5)
+    W.build(timber('timber'), 'timber'); D.build(timber('inside', tone=(.62, .56, .48)), 'inside'); u, t = np.meshgrid(np.linspace(-1.35, 1.55, 340), np.linspace(e - .28, e + 1.5, 210), indexing='ij'); X, Y = tr.world(u.ravel(), t.ravel()); s.log('wood', len(W.V), len(D.V)); return np.c_[X, Y, np.full(len(X), h + .203)]
+
+
+def gltf(uid, M, size=None, dark=1., turn=(0, 0, 0), name=None, keep=None):
+    """A scan from Objaverse, its centre on the origin of M, its largest side `size` metres."""
+    old = set(bpy.data.objects); bpy.ops.import_scene.gltf(filepath=f'{A}/objaverse/{uid}.glb'); new = [o for o in bpy.data.objects if o not in old]; bpy.context.view_layer.update(); ms = [o for o in new if o.type == 'MESH' and (keep is None or any(k in o.name for k in keep))]
+    for o in new:
+        if o.type == 'MESH' and o not in ms: o.hide_render = True
+    P = np.concatenate([np.array([o.matrix_world @ v.co for v in o.data.vertices]) for o in ms]); lo, hi = P.min(0), P.max(0); k = size / float((hi - lo).max()) if size else 1.; E = bpy.data.objects.new(name or uid[:6], None); bpy.context.scene.collection.objects.link(E); R = Matrix.Rotation(rad(turn[2]), 4, 'Z') @ Matrix.Rotation(rad(turn[1]), 4, 'Y') @ Matrix.Rotation(rad(turn[0]), 4, 'X'); Q = (P - (lo + hi) / 2) * k @ np.array(R.to_3x3()).T; E.matrix_world = M @ Matrix.Translation((0, 0, -float(Q[:, 2].min()))) @ R @ Matrix.Scale(k, 4) @ Matrix.Translation(-Vector((lo + hi) / 2))
+    for o in new:
+        if o.parent is None and o is not E: o.parent = E
+    if dark != 1.:
+        for o in ms:
+            for m in o.data.materials:
+                if m and m.use_nodes and not m.get('dk'):
+                    m['dk'] = 1; g = G(m.node_tree)
+                    for q in list(m.node_tree.nodes):
+                        if q.type == 'BSDF_PRINCIPLED':
+                            i = q.inputs['Base Color']
+                            if i.is_linked: g.set(q, 'Base Color', g.mix(1., i.links[0].from_socket, (dark, dark * .95, dark * .88, 1), 'MULTIPLY'))
+                            else: i.default_value = [v * dark for v in i.default_value[:3]] + [1]
+    return E, ms
+
+
+def things(s):
+    """Rifles, ammunition, packs, a ladder: put down by men who thought they would be back in a minute."""
+    tr = s.tr
+    for k in s.c.get('things', []):
+        x, t, z, yaw, tx, ty, sc_ = k[1:8]; X, Y = tr.world(x, t); z0 = height(s, X, Y) if z is None or k[8:9] == ['g'] else 0.; M = Matrix.Translation((X, Y, z0 + (z or 0.))) @ Matrix.Rotation(rad(yaw - s.c.get('axis', tr.AX)), 4, 'Z') @ Matrix.Rotation(rad(tx), 4, 'X') @ Matrix.Rotation(rad(ty), 4, 'Y'); dk = k[9] if len(k) > 9 else .8
+        if len(k[0]) == 32: gltf(k[0], M, sc_, dk, tuple(k[10]) if len(k) > 10 else (0, 0, 0))
+        else: prop(k[0], M @ Matrix.Scale(sc_, 4), None, dark=dk)
+    s.log('things', len(s.c.get('things', [])))
+
+
+def pools(s, seed=4):
+    """Rain water in the low places of the floor."""
+    from scene3 import water
+    m = water(); lv = s.c.get('water', .012)
+    if lv is None: return
+    u, t = np.meshgrid(np.linspace(-1.05, 1.1, 90), np.linspace(-2., s.tr.end - .05, 260), indexing='ij'); X, Y = s.tr.world(u, t); mesh_obj('pool', np.stack([X, Y, np.full_like(X, lv)], -1).reshape(-1, 3), grid_faces(X.shape), m)
+
+
+def trench(c):
+    s = Place(c); tr = s.tr; eye, at, lens = np.array(c.get('eye', [.06, -2.62, 1.47]), float), np.array(c.get('at', [.13, 0., 1.315]), float), c.get('lens', 35.); asp = c.get('aspect', 2.388); s.H = lambda x, y: height(s, x, y); earthwork(s, eye, at, lens, s.w, asp, px=c.get('px', 1.6)); roof = carpentry(s); B = courses(s, **c.get('bags', {}), roof=roof); B.build(burlap()); c.get('litter') is not False and litter(s, *([tuple(c['litter'])] if c.get('litter') else [])); things(s); pools(s)
+    if c.get('wire') is not False:
+        P = [tr.world(x, t) for x, t in c.get('wire', [[-2.15, .6], [-2.05, 2.2], [-2.2, 3.9], [-1.7, tr.end + .9]])]; wire(s, [(x, y, .4 * i) for i, (x, y) in enumerate(P)], seed=5); P = [tr.world(x, t) for x, t in c.get('wire2', [[2.3, tr.end + .3], [2.25, 3.9], [2.35, 2.0], [2.2, .5]])]; wire(s, [(x, y, 2.2 + .5 * i) for i, (x, y) in enumerate(P)], seed=8)
+    if c.get('glow', 1.): X, Y = tr.world(.12, tr.end + 1.15); T.lamp(s.sc, (X, Y, .72), 5. * c.get('glow', 1.), (1, .52, .20), .03)
+    for k in c.get('clouds', []): X, Y = tr.world(*k['at']); card(k['name'], (X, Y, k.get('z', 1.)), k['h'], eye, tuple(k.get('sun', [.30, .30, .30])), tuple(k.get('sky', [.62, .63, .65])), tuple(k.get('albedo', [.62, .61, .60])), k.get('k', 1.), k.get('flip', False))
+    if c.get('pair'):
+        import soldiers2; X, Y = c.get('men', [.15, 0.]); f = [height(s, X + a, Y + b, .06) for a, b in ((-.15, -.2), (.15, -.2), (-.15, .15), (.15, .15))]; M = Matrix.Translation((X, Y, float(np.mean(f)) + c.get('lift', 0.))) @ Matrix.Rotation(rad(180. + c.get('yaw', 0.)), 4, 'Z'); s.men2 = soldiers2.pair_of(R0 + '/work/pair/' + c['pair'], M, fine=c.get('fine', 1))[0]; s.log('men')
+    for k in c.get('keys', []): T.key(s.sc, *k)
+    su = c.get('sun'); k = c.get('sky', 'kloofendal_overcast'); hdri(s.sc, k, c.get('sky_e', 1.), c.get('turn', 0.), tint=tuple(c.get('sky_tint', [1, 1, 1])), sat=c.get('sky_sat', 1.)); su and T.sun(s.sc, *su); T.camera(s.sc, eye, at, lens, c.get('fstop', 0.), float(np.linalg.norm(np.array(c['focus'], float) - eye)) if c.get('focus') else None, c.get('cam_roll', 0.), clip=6000.); return s, lambda f: None
+
+
+if __name__ == '__main__':
+    c = json.loads(sys.argv[sys.argv.index('--') + 1]); t0 = time.time(); s, pose = trench(c); print('built', round(time.time() - t0, 1), 's', flush=True); T.settings(s.sc, c.get('w', 960), c.get('spp', 48), c.get('thr', .02), c.get('aspect', 2.388), c.get('bounces', 5), threads=c.get('threads', 0))
+    if 'border' in c: r = s.sc.render; r.use_border = r.use_crop_to_border = True; r.border_min_x, r.border_max_x, r.border_min_y, r.border_max_y = c['border']
+    print('frame', round(T.shoot(s.sc, c['out'] % 0), 1), 's', flush=True)

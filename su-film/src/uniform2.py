@@ -100,7 +100,8 @@ class Ground:
             V = H[k + '_V']
             for sd in ('left', 'right'):
                 kn, ft, tb = p.wc[p.j(sd + '_knee')] + p.wc[p.j(sd + '_leg')] > .5, p.wc[p.j(sd + '_foot')] > .5, p.wc[p.j(sd + '_toe_base')] > .4
-                for q, r in ((kn, .0), (tb, .0)): v = V[q]; i = v[:, 1].argmin(); P.append(v[i])
+                heel = (p.own == sd + '_foot') & (p.V[:, 1] < .05); up = V[kn][:, 1].min() - V[tb][:, 1].min() > .2
+                for q in ((heel, tb) if up else (kn, tb)): v = V[q]; i = v[:, 1].argmin(); P.append(v[i])                       # standing: heels and toes; kneeling: knees and toes
         s.at = np.array(P); c = s.at.mean(0); out = [[c[0] + 1.3 * np.cos(a), np.nan, c[2] + 1.3 * np.sin(a)] for a in np.linspace(0, 2 * np.pi, 12, endpoint=False)]; o = np.array(out); A = np.c_[s.at[:, [0, 2]], np.ones(len(s.at))]; w = np.linalg.lstsq(np.r_[A, .8 * np.diag([1, 1, 0.])], np.r_[s.at[:, 1], 0, 0, 0], rcond=None)[0]; o[:, 1] = o[:, [0, 2]] @ w[:2] + w[2]; q = np.r_[s.at, o]; s.f = R(q[:, [0, 2]], q[:, 1], kernel='thin_plate_spline', smoothing=1e-5)
     def __call__(s, x, z): x, z = np.asarray(x, float), np.asarray(z, float); return s.f(np.c_[x.ravel(), z.ravel()]).reshape(x.shape)
     def grid(s, drop=.012, lo=-1.6, step=.02, n=161):

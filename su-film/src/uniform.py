@@ -31,11 +31,16 @@ def slerp(A, B, t): return A @ rodr(rlog(A.T @ B) * t + 1e-12)
 OPEN = dict(south=dict(left=(.46, .66, .40, .60), right=(.46, .66, .40, .60), lag=.35, hold=.0), north=dict(left=(.50, 1.05, .36, .60), right=(.50, 1.02, .36, .60), lag=.35, hold=.0))
 
 
+def upright(p, R, root):
+    """How much higher the shoulders are than those of the two men on their knees, whose open arms the numbers above describe."""
+    G, o = p.fk(R, root); return max(0., float(o[p.j('left_arm')][1] + o[p.j('right_arm')][1]) / 2 - .98) if min(o[p.j('left_knee')][1], o[p.j('right_knee')][1]) > .25 else 0.
+
+
 def approach(p, who, R1, r1, n=(22, 14, 26), apart=.30, op=None):
     """On his knees, arms open; they come together; the arms reach past the other's body, close, and only then do the hands settle.
     op: wrist (sideways, height, forward) and elbow height of the open arms; lag: how much later the elbows bend than the shoulders."""
-    from acts import place; op = op or OPEN[who]; Ro = dict(R1); north = who == 'north'
-    for sd in ('left', 'right'): q = 1. if sd == 'left' else -1.; x, y, z, e = op[sd]; Ro = place(p, Ro, r1, sd, np.array([x * q, y, z]), np.array([.95 * q, e, -.10]), np.array([-.10 * q, .20 if north else .05, 1.]), np.array([.9 * q, .3, 0.]), local=False)
+    from acts import place; op = op or OPEN[who]; Ro = dict(R1); north = who == 'north'; dy = upright(p, R1, r1)
+    for sd in ('left', 'right'): q = 1. if sd == 'left' else -1.; x, y, z, e = op[sd]; Ro = place(p, Ro, r1, sd, np.array([x * q, y + dy, z]), np.array([.95 * q, e + dy, -.10]), np.array([-.10 * q, .20 if north else .05, 1.]), np.array([.9 * q, .3, 0.]), local=False)
     I = {k: np.eye(3) for k in p.names}; ro = r1 + [0, 0, -apart]; r0 = np.array([0, 0, -apart]); out = []; L = op['lag']; ez_ = lambda t, a, b: float(ss(a, b, t)); mixR = lambda A, B, f: {k: slerp(A.get(k, np.eye(3)), B.get(k, np.eye(3)), f(k)) for k in p.names}; late = lambda k: any(q in k for q in ('elbow', 'hand'))
     for t in np.linspace(0, 1, n[0]): out.append((mixR(I, Ro, lambda k: ez_(t, 0, 1)), r0 * (1 - ez_(t, 0, 1)) + ro * ez_(t, 0, 1)))
     for t in np.linspace(0, 1, n[1])[1:]: out.append((Ro, ro * (1 - ez_(t, 0, 1)) + r1 * ez_(t, 0, 1)))
