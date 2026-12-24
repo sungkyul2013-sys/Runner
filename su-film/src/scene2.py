@@ -50,6 +50,9 @@ class Set:
         return S.strands('fuzz', d, s.fm, [('redf', ss(-.05, .10, s.redness(d[0][..., 0], d[0][..., 1])))] if getattr(s, 'redness', None) else ())
     def cam(s, eye, at, lens, fstop=0., focus=None, roll=0.): s.eye, s.at = np.array(eye, float), np.array(at, float); return T.camera(s.sc, eye, at, lens, fstop, focus, roll, clip=6000.)
     def fov(s, lens): return 2 * math.atan(18. / lens)
+    def lead_at(s, ld):
+        """Where the pencil is when `ld` of the four words has been written."""
+        P = s.sh.path; k = s.sh.first_added; n = float(P[-1, 2]); q = P[min(len(P) - 1, int(np.searchsorted(P[:, 2], k + ld * (n - k))))]; x, y = s.sh.w(q[0], q[1]); return float(x), float(y)
 
 
 def test(c):
@@ -93,7 +96,7 @@ def open_land(c, **sh):
         q.ink = spilt; s.pool = True
     if c.get('dent'): s.dent = lambda x, y: sum(-d * np.exp(-((np.hypot(x - a, y - b) / r) ** 2)) + .32 * d * np.exp(-((np.hypot(x - a, y - b) - 1.5 * r) / (.45 * r)) ** 2) for a, b, r, d in c['dent'])
     else: s.dent = None
-    e, a = list(c['eye']), list(c['at']); e[2] += H(e[0], e[1]); a[2] += H(a[0], a[1]); eye, at = np.array(e, float), np.array(a, float); lens = c.get('lens', 35.); fv = s.fov(lens); da = fv / s.w * c.get('px', 1.5); hd = math.atan2(at[1] - eye[1], at[0] - eye[0]); half = fv * .64; k = c.get('tile', 'c'); red = c.get('soak', False); m = s.mat = S.paper(q, 'paper', k, soak=red, through=c.get('through', .25), sss=c.get('sss', 0.), **c.get('paper', {})); ex = list(getattr(s, 'extra', []))
+    e, a = list(c['eye']), list(c['at']); e[2] += H(e[0], e[1]); a[2] += H(a[0], a[1]); eye, at = np.array(e, float), np.array(a, float); lens = c.get('lens', 35.); fv = s.fov(lens); da = fv / s.w * c.get('px', 1.5); hd = math.atan2(at[1] - eye[1], at[0] - eye[0]); half = fv * .64; k = c.get('tile', 'c'); red = c.get('soak', False); m = s.mat = S.paper(q, 'paper', k, soak=red, through=c.get('through', .25), sss=c.get('sss', 0.), halo=c.get('halo', 0.), **c.get('paper', {})); ex = list(getattr(s, 'extra', []))
     if red: s.pool(c); ex += [('red', s.redness), ('room', s.stain.roomy)]
     s.extra = ex; lid = c.get('lid'); hy = -(98. - q.o[1]) * S.K; cut = (lambda x, y: np.where(y > hy + .02, np.nan, 0.)) if lid is not None else None
     def lay(pts, name, kk=k):
@@ -118,6 +121,10 @@ def open_land(c, **sh):
     if c.get('veil'): s.veil(c['veil'], eye, hd)
     for i, d in enumerate(c.get('shade', [])): shade(s, d, c['sun'], i)
     for i, d in enumerate(c.get('giant', [])): giant(s, d, i)
+    if c.get('roof') or c.get('scribe'):
+        import colossus
+        for i, d in enumerate(c.get('roof', [])): colossus.roof(s, d, i)
+        for i, d in enumerate(c.get('scribe', [])): colossus.scribe(s, d, i)
     if c.get('pencil'): d = dict(c['pencil']); x, y = d.pop('at'); s.pen = props.pencil((x, y, H(x, y) + d.pop('dz', -.02)), **d)
     if c.get('earth'): s.earth(c['earth'], eye)
     if c.get('flare'): s.flare(**c['flare'])

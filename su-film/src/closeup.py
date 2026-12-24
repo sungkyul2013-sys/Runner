@@ -65,8 +65,8 @@ class Held:
     def press(s, surf, front=.0004, stiff=.0022):
         """Skin gives way at the paper: whatever lies beyond the sheet on the thumb's side or on the fingers' side is flattened against it."""
         own = s.h.own; d, up = surf(s.W); near = np.abs(d) < .012; th = own == 0; k = near & th & (d < front) & (d > -.006); s.W[k] += up[k] * (front - d[k])[:, None]; k = near & ~th & (d > -front) & (d < .006); s.W[k] -= up[k] * (d[k] + front)[:, None]; return s
-    def build(s, base=(.385, .222, .150), red=.55, sub=1):
-        import soldiers2; h = s.h; n = len(s.W); o = mesh_obj(s.name, s.W, s.F, soldiers2.skin(s.name + 'skin', base, s.mud, red, True)); N = h.normals(h.smooth(h.pose(s.P), 10)); fw, up = h.frame[1], h.frame[2]; dors = -(N @ up); r = (np.abs(h.nuv[:, 0]) ** 4 + np.abs(h.nuv[:, 1] * 2 - 1) ** 3.4) ** .27
+    def build(s, base=(.385, .222, .150), red=.55, sub=0):
+        import soldiers2; h = s.h; n = len(s.W); o = mesh_obj(s.name, s.W, s.F, soldiers2.skin(s.name + 'skin', base, s.mud, red, True, net=.12)); N = h.normals(h.smooth(h.pose(s.P), 10)); fw, up = h.frame[1], h.frame[2]; dors = -(N @ up); r = (np.abs(h.nuv[:, 0]) ** 4 + np.abs(h.nuv[:, 1] * 2 - 1) ** 3.4) ** .27
         for k, v in dict(kn=np.full(n, .05), dors=dors, nu=np.where(h.nail > 0, h.nuv[:, 0], 9.), nv=np.where(h.nail > 0, h.nuv[:, 1], 9.), ten=np.full(n, .05), tm=np.zeros(n), amp=np.zeros(n), low=.42 * ss(.012, .11, h.cav) * (r > 1.02) + .16 * ss(.25, 1.1, h.cav2)).items(): set_attr(o, k, v.astype(np.float32))
         if sub: m = o.modifiers.new('s', 'SUBSURF'); m.levels = m.render_levels = sub
         s.o = o; return o
@@ -77,7 +77,7 @@ def writer(c):
     z = json.load(open(R0 + '/work/tripod.json')); h = Held('grip', pose={**z['P'], 'ring': c.get('ring', [8., 0., 52., 24.]), 'little': c.get('little', [6., 0., 44., 20.])}, right=True, name='handR', mud=c.get('mud', .30)); h.trip = (np.array(z['C']), np.array(z['u'])); return h
 
 
-def cloth(hand, name, who='north', side='left', fine=2, soil=.12, **kw):
+def cloth(hand, name, who='north', side='left', fine=1, soil=.12, **kw):
     """A dressed sleeve with the pattern, seams and dirt of the uniform."""
     import soldiers2, stitch, subdiv; X, F, uv, piece = sleeve(hand, who=who, side=side, **kw); D = type('D', (), {})(); D.who = who; D.south = who == 'south'; g, mp = soldiers2.Soldier.maps(D, 'jacket'); d = np.load(R0 + '/work/uni3/a3.npz'); names = [str(q) for q in d[who + '_jacket_names']]; pid = np.full(len(F), names.index(piece)); at = stitch.Atlas.uv(D.atlas, uv.astype(float), pid); sh = subdiv.Shell(F.astype(np.int64), at, len(X), fine); sh.th = np.full(sh.n, .0012); Y, mid, N = sh(X.astype(float)); col = soldiers2.OLIVE if who == 'south' else soldiers2.KHAKI; o = mesh_obj(name, Y, sh.F, soldiers2.cotton(name, tuple(col), mp, D.size), sh.uv.reshape(-1, 2)); set_attr(o, 'low', np.full(len(Y), soil, np.float32)); return o
 
@@ -101,9 +101,9 @@ def soiled(m, prints, seed=0):
     old = p.inputs['Base Color'].links[0].from_socket; c = g.mix(g.m('MULTIPLY', thin, .62), old, (.60, .44, .30, 1), 'MULTIPLY'); c = g.mix(g.m('MULTIPLY', thick, .9), c, g.mix(b.outputs[0], (.060, .040, .026, 1), (.150, .102, .066, 1))); t.links.new(c, p.inputs['Base Color']); return m
 
 
-def hold(sh, pg, right, y=.060, inset=.015, ang=25., swing=18., tilt=0., who='north', mud=.35, size=1., turn=0., over=.018, length=.34, base=None):
+def hold(sh, pg, right, y=.060, inset=.015, ang=25., swing=18., tilt=0., who='north', mud=.35, size=1., turn=0., over=.018, length=.34, base=None, sub=0, fine=1):
     """One hand at the edge of the page: thumb on the writing side, the other fingers behind it."""
-    n = 'R' if right else 'L'; h = Held('grip', right=right, name='hand' + n, mud=mud, size=size, base=base or dict(middle=[-6, 0, -4, 0], ring=[-16, 0, -16, -8], little=[-22, 0, -18, -12])); x = pg.x1 - inset if right else pg.x0 + inset; p, B = pg.at(x, pg.y0 + y); a = rad(180 - ang if right else ang); h.put(p, B[:, 2], B[:, 0] * math.cos(a) + B[:, 1] * math.sin(a), tilt=tilt, swing=swing); h.press(pg.dist); h.at = (x, pg.y0 + y); h.build(); cloth(h, 'sleeve' + n, who=who, over=over, length=length, turn=turn); return h
+    n = 'R' if right else 'L'; h = Held('grip', right=right, name='hand' + n, mud=mud, size=size, base=base or dict(middle=[-6, 0, -4, 0], ring=[-16, 0, -16, -8], little=[-22, 0, -18, -12])); x = pg.x1 - inset if right else pg.x0 + inset; p, B = pg.at(x, pg.y0 + y); a = rad(180 - ang if right else ang); h.put(p, B[:, 2], B[:, 0] * math.cos(a) + B[:, 1] * math.sin(a), tilt=tilt, swing=swing); h.press(pg.dist); h.at = (x, pg.y0 + y); h.build(sub=sub); cloth(h, 'sleeve' + n, who=who, over=over, length=length, turn=turn, fine=fine); return h
 
 
 def reading(c):
@@ -114,10 +114,12 @@ def reading(c):
         for h in hs:
             for dx, dy, r, k in ((0, 0, .013, .85), (.012 * (1 if h.at[0] < 0 else -1), .022, .009, .55), (.020 * (1 if h.at[0] < 0 else -1), -.016, .010, .40)): q += k * np.exp(-((X - h.at[0] - dx) ** 2 + ((Y - h.at[1] - dy) * .8) ** 2) / r ** 2)
         return q.astype(np.float32)
-    m = soiled(S.paper(sh, sss=c.get('sss', .0), through=c.get('through', .34)), hs); pg.mesh(m, c.get('step', .00016), extra=[('soil', soil)]); n = pg.at(0, 0); print('page normal', n[1][:, 2].round(2), 'last stop at', n[0].round(3), flush=True)
+    m = soiled(S.paper(sh, sss=c.get('sss', .0), through=c.get('through', .34), halo=c.get('halo', 0.)), hs); pg.mesh(m, c.get('step', .00016), extra=[('soil', soil)]); n = pg.at(0, 0); print('page normal', n[1][:, 2].round(2), 'last stop at', n[0].round(3), flush=True)
     # what is under the hands: trampled mud, far out of focus
     from actor import G, nodes; gm, t, out = nodes('mud'); g = G(t); tx = f"{A}/polyhaven/tex/{c.get('ground', 'brown_mud_03')}/"; ob = g.new('TexCoord').outputs['Object']; mp = g.new('Mapping'); g.set(mp, 'Vector', ob); mp.inputs['Scale'].default_value = (.62,) * 3; f = lambda k, d: g.img(tx + k + '.jpg', d, 'Linear', 'REPEAT', mp.outputs[0]).outputs[0]; p = g.new('BsdfPrincipled'); g.set(p, 'Roughness', f('Rough', True)); g.set(p, 'Base Color', g.mix(1., f('Diffuse', False), (*c.get('ground_tint', [.62, .55, .50]), 1), 'MULTIPLY')); h = g.new('RGBToBW'); g.set(h, 0, f('Displacement', True)); bp = g.new('Bump', Strength=1., Distance=.05); g.set(bp, 'Height', h.outputs[0]); g.set(p, 'Normal', bp.outputs[0]); t.links.new(p.outputs[0], out.inputs[0]); r = 6.; z = c.get('floor', .30); mesh_obj('mud', np.array([(-r, -r, z), (r, -r, z), (r, r, z), (-r, r, z)], float), np.array([[0, 1, 2, 3]]), gm)
     su = c.get('sun', [150, 14, 5., [1., .62, .34], 1.]); k = c.get('sky', 'belfast_sunset_puresky'); hdri(sc, k, c.get('sky_e', .5), sunaz(k) - su[0]); su[2] and T.sun(sc, *su); [T.key(sc, *q) for q in c.get('keys', [])]
+    if c.get('man'): import colossus; colossus.tiny(sh, pg, c['man'])
+    for i, a_ in enumerate(c.get('drops', [])): import fluid; a_ = dict(a_); q_, b_ = pg.at(*a_.pop('at')); fluid.cloud(f'drop{i}', R0 + '/work/blood/' + a_.pop('npz'), tuple(q_ + np.array([0, 0, 1.]) * a_.pop('above', .012)), scale=.001, **a_)
     N, U = n[1][:, 2], n[1][:, 1]; R = n[1][:, 0]; foc, _ = pg.at(*c.get('focus', [0., 0.])); eye = C0 + N * c.get('dist', .37) + U * c.get('rise', .02) + R * c.get('side', 0.) if 'eye' not in c else np.array(c['eye'], float); at = pg.at(*c.get('look', [-.002, .024]))[0]
     cam = T.camera(sc, eye, at, c.get('lens', 55.), c.get('fstop', 3.2), focus=float(np.linalg.norm(foc - eye)), roll=c.get('cam_roll', 0.), clip=200.); cam.data.clip_start = .004; return sc, lambda f: None
 
