@@ -9,7 +9,7 @@ TURN = pair.TURN
 # the elder (north) is upright on his knees, the boy (south) has sunk lower; their knees alternate: his, the other's, his, the other's
 CFG = dict(north=1, tilt=22., low=.10, turn=0., close=0., curl=dict(north=(12, 14, 16, 20), south=(26, 28, 30, 34)), knees=dict(north=(.275, -.090), south=(.275, -.090)), tuck=dict(north=(1, 1), south=(1, 0)),
            bow=dict(north=((16, 8, 0), (18, 10, 0)), south=((4, 0, 0), (4, 0, 0))), spine=dict(north=11., south=11.), aside=.0,
-           hands=dict(north=dict(right=('head', .015, -.070, [.88, .47, 0], [-.44, -.16, -.02], .046), left=('spine_2', .045, .0, [-.96, .16, 0], [.42, -.20, -.02], .036)), south=dict(right=('spine_3', -.060, .085, [.72, -.62, 0], [-.34, .16, -.06], .036), left=('spine_2', .050, .03, [-.95, .22, 0], [.42, -.20, .0], .036))),
+           hands=dict(north=dict(right=('head', .015, -.070, [.88, .47, 0], [-.44, -.16, -.02], .046), left=('spine_3', .055, -.040, [-.93, -.30, 0], [.40, .04, -.02], .036)), south=dict(left=('spine_3', .050, -.035, [-.93, .30, 0], [.42, -.16, .02], .036), right=('spine_2', -.030, .0, [.92, .38, 0], [-.42, -.18, .0], .036))),
            stiff=1.)
 def cfg(): c = {k: (dict(v) if isinstance(v, dict) else v) for k, v in CFG.items()}; [c[k].update(v) if isinstance(c.get(k), dict) else c.__setitem__(k, v) for k, v in json.loads(os.environ.get('HOLD', '{}')).items()]; return c
 

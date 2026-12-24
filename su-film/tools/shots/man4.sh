@@ -1,0 +1,4 @@
+#!/bin/bash
+# man4.sh threads take:a-b ...   cloak+hood, coat and scarf for every take, in the background
+S=/tmp/claude-0/s/673020358756/scratchpad; n=$1; shift; cd $S; X=/home/user/Runner/su-film/src; export NUMBA_NUM_THREADS=$n OMP_NUM_THREADS=$n
+for t in "$@"; do k=${t%%:*}; a=${t##*:}; a=${a%%-*}; echo "$(date +%T) $t"; nice -n 4 venv/bin/python $X/perf1.py paths.json assets/mocap/bvh work/man4 $t 2>&1 | tail -1; nice -n 4 venv/bin/python $X/tunic.py paths.json work/man4 ${k}_$a 2>&1 | tail -1; nice -n 4 venv/bin/python $X/scarf.py paths.json work/man4 ${k}_$a 2>&1 | tail -1; done; echo ALLDONE
