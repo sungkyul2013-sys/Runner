@@ -24,6 +24,20 @@ def brows(F, base, canon, rng, density=1.75, thick=1.22, long=1.0):
     P = np.concatenate(P); return P, rng.uniform(.030, .050, len(P))
 
 
+def lid_chains(base):
+    """Vertices along the margins of the lids, from the inner to the outer corner: {side: (upper, lower)}."""
+    g = dict(zip(base['names'], base['groups'])); t = base['tile'] == 1001; Q = base['quads'][t]; e = set(); R0 = base['V'].astype(float); out = {}
+    for i in range(4): a, b = Q[:, i], Q[:, (i + 1) % 4]; e |= set(map(tuple, np.sort(np.c_[a, b], 1).tolist()))
+    for sd, sg in (('left', 1), ('right', -1)): k = (g['eyelid_shrinkwrap'] > .5) & (R0[:, 0] * sg > 0); lp = max(hm.loops([x for x in e if k[x[0]] and k[x[1]]]), key=lambda q: len(q[0]))[0]; i0 = int(np.argmin(R0[lp][:, 0] * sg)); lp = lp[i0:] + lp[:i0]; i1 = int(np.argmax(R0[lp][:, 0] * sg)); A, B = lp[:i1 + 1], [lp[0]] + lp[i1:][::-1]; out[sd] = (A, B) if R0[A][:, 1].mean() > R0[B][:, 1].mean() else (B, A)
+    return out
+
+
+def stubble(F, base, rng, n=5200, length=(.35, .9)):
+    """Three days without a razor on a young man's face: thin above the lip and on the chin, almost nothing on the cheeks. Strands in mm."""
+    t = base['tile'] == 1001; q = base['quads'][t]; g = dict(zip(base['names'], base['groups'])); S = F * 1000; N = hm.normals(S, q); T = np.r_[q[:, [0, 1, 2]], q[:, [0, 2, 3]]]; R0 = base['V'] * 1000; c = R0[T].mean(1); lip = np.r_[np.nonzero(g['upper_lip'] > .5)[0], np.nonzero(g['lower_lip'] > .5)[0]]; lip = lip[np.isin(lip, np.unique(q))]; m = R0[lip]; top, bot, hw = m[:, 1].max(), m[:, 1].min(), np.abs(m[:, 0]).max(); bad = (g['mouth_sock'] + g['upper_lip'] + g['lower_lip'] + g['ears']) > .2; x, y, z = np.abs(c[:, 0]), c[:, 1], c[:, 2]; ss_ = lambda a, b, v: np.clip((v - a) / (b - a), 0, 1) ** 2 * (3 - 2 * np.clip((v - a) / (b - a), 0, 1))
+    up = ss_(0, 2.5, y - top) * (1 - ss_(9, 13, y - top)) * (1 - ss_(hw * .95, hw * 1.25, x)) * (.45 + .55 * ss_(2, 9, x)); ch = (1 - ss_(-13, -7, y - bot)) * (1 - ss_(16, 30, x)) + .55 * (1 - ss_(3, 7, x)) * ss_(-10, -7, y - bot) * (1 - ss_(-6, -2, y - bot)); jaw = .26 * (1 - ss_(-30, -10, y - bot)) * ss_(20, 34, x) * (1 - ss_(60, 74, x)); d = np.clip(up + ch + jaw, 0, 1) * (z > 5) * ~bad[T].any(1); ar = np.linalg.norm(np.cross(S[T[:, 1]] - S[T[:, 0]], S[T[:, 2]] - S[T[:, 0]]), axis=1) * d; i = rng.choice(len(T), n, p=ar / ar.sum()); w = rng.dirichlet([1, 1, 1], n); P = (S[T[i]] * w[..., None]).sum(1); nn = nrm((N[T[i]] * w[..., None]).sum(1)); dn = np.tile([0., -1., 0.], (n, 1)); tg = nrm(dn - nn * (dn * nn).sum(1)[:, None] + rng.normal(0, .35, P.shape)); ln = rng.uniform(*length, n); u = np.linspace(0, 1, 3); return P[:, None] + (tg[:, None] * u[None, :, None] * .55 + nn[:, None] * (.80 * u)[None, :, None]) * ln[:, None, None], rng.uniform(.028, .042, n)
+
+
 def lashes(F, base, rng, n_up=118, n_lo=62, wet=.55, scale=1.0, shut=True):
     """Upper and lower lashes from the rims of the lids as they are now; wet ones stick together in points."""
     g = dict(zip(base['names'], base['groups'])); t = base['tile'] == 1001; Q = base['quads'][t]; e = set()

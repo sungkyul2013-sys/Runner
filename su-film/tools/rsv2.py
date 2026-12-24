@@ -1,0 +1,3 @@
+"""rsv2.py who out.jpg   colour and relief of a character's face, side by side"""
+import cv2, sys, numpy as np
+S = '/tmp/claude-0/s/673020358756/scratchpad/'; w = sys.argv[1]; a = cv2.imread(S + f'actors/{w}/maps/albedo.png'); k = a.shape[0] / 2048; c = a[int(420 * k):int(1500 * k), int(560 * k):int(1490 * k)]; h = cv2.imread(S + f'actors/{w}/maps/height.png', -1); q = h.shape[0] / 2048; hh = cv2.resize(h[int(420 * q):int(1500 * q), int(560 * q):int(1490 * q)].astype(np.float32), (790, 918), interpolation=cv2.INTER_AREA); cv2.imwrite(sys.argv[2], np.hstack([cv2.resize(c, (790, 918), interpolation=cv2.INTER_AREA), cv2.cvtColor(np.clip(128 + (hh - 32768) / 32768 * 250, 0, 255).astype(np.uint8), cv2.COLOR_GRAY2BGR)]), [1, 92])

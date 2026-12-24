@@ -10,7 +10,15 @@ TURN = pair.TURN
 CFG = dict(north=1, tilt=22., low=.10, turn=0., close=0., curl=dict(north=(12, 14, 16, 20), south=(26, 28, 30, 34)), knees=dict(north=(.275, -.090), south=(.275, -.090)), tuck=dict(north=(1, 1), south=(1, 0)),
            bow=dict(north=((16, 8, 0), (18, 10, 0)), south=((4, 0, 0), (4, 0, 0))), spine=dict(north=11., south=11.), aside=.0,
            hands=dict(north=dict(right=('head', .015, -.070, [.88, .47, 0], [-.44, -.16, -.02], .046), left=('spine_3', .055, -.040, [-.93, -.30, 0], [.40, .04, -.02], .036)), south=dict(left=('spine_3', .050, -.035, [-.93, .30, 0], [.42, -.16, .02], .036), right=('spine_2', -.030, .0, [.92, .38, 0], [-.42, -.18, .0], .036))),
-           stiff=1.)
+           stiff=1., grid=.020, neck=(6., 7.), torso=(3., 3., 3.), ease=2.5, aim=dict(north=None, south=None))
+EASE = dict(bend=(-6., 26.), side=(-13., 13.), turn=(-32., 32.))          # head on chest, degrees: comfortable, not merely possible
+
+
+def carriage(M):
+    """Head on chest -> (bent forward, tipped toward the left shoulder, turned to the left), radians."""
+    u = M[:, 1]; r = body.between(ey, u).T @ M; return np.array([np.arctan2(u[2], u[1]), np.arctan2(u[0], np.hypot(u[1], u[2])), np.arctan2(r[0, 2], r[0, 0])])
+
+
 def cfg(): c = {k: (dict(v) if isinstance(v, dict) else v) for k, v in CFG.items()}; [c[k].update(v) if isinstance(c.get(k), dict) else c.__setitem__(k, v) for k, v in json.loads(os.environ.get('HOLD', '{}')).items()]; return c
 
 
@@ -71,7 +79,7 @@ def separate(p, P, c, s, log=print):
     tr = np.nonzero(s.part != 'hand')[0]; x = np.zeros(4)
     for r in range(3):
         Q = at(x); F = {}; body_ = np.isin(s.part, ('trunk', 'head', 'leg'))
-        for k in Q: V = s.world(k, *Q[k], sub=False)[0]; N = hm.normals(V, p.quads); F[k] = (hug.Field(V[body_], N[body_], s.LO, s.HI, .012), Q[k][1].copy())
+        for k in Q: V = s.world(k, *Q[k], sub=False)[0]; N = hm.normals(V, p.quads); F[k] = (hug.Field(V[body_], N[body_], s.LO, s.HI, c['grid']), Q[k][1].copy())
         def res(y):
             Q = at(y); out = [y / np.array([.012, .06, .012, .06]) * .5]
             for k, o in (('south', 'north'), ('north', 'south')): V = s.world(k, *Q[k])[0][g]; d = Q[o][1] - F[o][1]; d = d @ TURN if o == 'north' else d; e = F[o][0](V - d); out.append(np.maximum(cl - e, 0) / .004); t = np.sort(e[:s.seg['trunk'].stop - s.seg['trunk'].start])[:40]; out.append(np.maximum(t - .02, 0) / .02)
@@ -104,7 +112,7 @@ class Hold(hug.Solver):
                 for k, w in ((1, .85), (2, 1.), (3, .6)): R[f'{sd}_hand_{f}_{k}'] = R0[f'{sd}_hand_{f}_{k}'] @ rot(np.array([.70, 0, .71 * (1 if sd == 'left' else -1)]), np.degrees(a) * w + 1e-6)
         return legs(s.p, R, root, who, s.c), root
     def solve(s, B, rounds=3, log=print, press=.018):
-        p = s.p; B = {k: (anat(p, *B[k])[0], B[k][1]) for k in B}; J = hug.JOINTS; nq = 3 + 3 * len(J) + 8; X = {k: np.zeros(nq) for k in B}; P = {k: s.build(k, *B[k], X[k]) for k in B}; CL = dict(hand=.011, forearm=.021, upper=.017, trunk=.017, head=.010, leg=.012); W = dict(hand=1 / .0012, forearm=1 / .0015, upper=1 / .002, trunk=1 / .002, head=1 / .002, leg=1 / .004); sig0 = np.radians([3, 3, 3, 6, 7] + [7, 16, 16, 16] * 2) / s.c['stiff']; sig = np.r_[[.03, .02, .03], np.repeat(sig0, 3), np.full(8, np.radians(18))]
+        p = s.p; B = {k: (anat(p, *B[k])[0], B[k][1]) for k in B}; J = hug.JOINTS; nq = 3 + 3 * len(J) + 8; X = {k: np.zeros(nq) for k in B}; P = {k: s.build(k, *B[k], X[k]) for k in B}; CL = dict(hand=.011, forearm=.021, upper=.017, trunk=.017, head=.010, leg=.012); W = dict(hand=1 / .0012, forearm=1 / .0015, upper=1 / .002, trunk=1 / .002, head=1 / .002, leg=1 / .004); sig0 = np.radians([*s.c['torso'], *s.c['neck']] + [7, 16, 16, 16] * 2) / s.c['stiff']; sig = np.r_[[.03, .02, .03], np.repeat(sig0, 3), np.full(8, np.radians(18))]
         for r in range(rounds):
             if r and r == rounds - 1: B = {k: (anat(p, *P[k])[0], P[k][1]) for k in B}; X = {k: np.zeros(nq) for k in B}; P = {k: s.build(k, *B[k], X[k]) for k in B}
             for k, q in (('south', 'north'), ('north', 'south')):
@@ -112,6 +120,8 @@ class Hold(hug.Solver):
                 def res(x):
                     R, root = s.build(k, *B[k], x); V, G, o = s.world(k, R, root); d = E(V); out = [x / sig * .55]
                     for a, g in s.seg.items(): out.append(np.maximum(CL[a] - d[g], 0) * W[a] * .30)
+                    a = np.degrees(carriage(G[p.j('spine_3')].T @ G[p.j('head')])); lo, hi = np.array([EASE[n] for n in ('bend', 'side', 'turn')]).T; out.append((np.maximum(a - hi, 0) + np.maximum(lo - a, 0)) / s.c['ease'] * 1.5)
+                    if s.c['aim'].get(k) is not None: out.append((a - s.c['aim'][k]) / 7.)
                     dh = d[s.seg['hand']]; L = V[s.seg['forearm']]; out.append(np.maximum(.018 - own(L), 0) / .004 * .25); out.append(np.maximum(.012 - own(V[s.seg['hand']][::3]), 0) / .004 * .2)
                     t = np.sort(d[s.seg['trunk']])[:60]; out.append(np.maximum(t - press, 0) / .010 * .5); fa = np.sort(d[s.seg['forearm']])[:40]; out.append(np.maximum(fa - .030, 0) / .02 * .3); t = np.sort(d[s.seg['head']])[:30]; out.append(np.maximum(t - .014, 0) / .010 * .4)
                     for sd in ('left', 'right'):
@@ -142,7 +152,7 @@ def angles(p, P):
     """How far every joint is turned, degrees: a check that nobody is bent further than a person bends."""
     deg = lambda M: np.degrees(np.arccos(np.clip((np.trace(M) - 1) / 2, -1, 1))); out = {}
     for k, (R, root) in P.items():
-        G, o = p.fk(R, root); q = lambda n: o[p.j(n)]; u = lambda a, b: (q(b) - q(a)) / np.linalg.norm(q(b) - q(a)); out[k] = dict(neck_head=round(deg(G[p.j('spine_3')].T @ G[p.j('head')])), spine=round(deg(G[p.j('hips')].T @ G[p.j('spine_3')])), **{f'elbow_{sd[0]}': round(180 - np.degrees(np.arccos(np.clip(u(sd + '_arm', sd + '_elbow') @ u(sd + '_elbow', sd + '_hand'), -1, 1)))) for sd in ('left', 'right')}, hands=anat(p, R, root)[1], **{f'knee_{sd[0]}': round(180 - np.degrees(np.arccos(np.clip(u(sd + '_leg', sd + '_knee') @ u(sd + '_knee', sd + '_foot'), -1, 1)))) for sd in ('left', 'right')})
+        G, o = p.fk(R, root); q = lambda n: o[p.j(n)]; u = lambda a, b: (q(b) - q(a)) / np.linalg.norm(q(b) - q(a)); out[k] = dict(head_on_chest=tuple(np.degrees(carriage(G[p.j('spine_3')].T @ G[p.j('head')])).round().astype(int).tolist()), neck_head=round(deg(G[p.j('spine_3')].T @ G[p.j('head')])), spine=round(deg(G[p.j('hips')].T @ G[p.j('spine_3')])), **{f'elbow_{sd[0]}': round(180 - np.degrees(np.arccos(np.clip(u(sd + '_arm', sd + '_elbow') @ u(sd + '_elbow', sd + '_hand'), -1, 1)))) for sd in ('left', 'right')}, hands=anat(p, R, root)[1], **{f'knee_{sd[0]}': round(180 - np.degrees(np.arccos(np.clip(u(sd + '_leg', sd + '_knee') @ u(sd + '_knee', sd + '_foot'), -1, 1)))) for sd in ('left', 'right')})
     return out
 
 
