@@ -145,13 +145,15 @@ class Hand:
                 b = T[i]; a = X[b].mean(0) - C; h = a @ u; v = a - u * h; L = np.linalg.norm(v); nn = nrm((Y[b] - X[b]).mean(0)); g = -(nn @ v) / L; out += [(L * 1000 - r) * 3., (1 - g) * 7. * w, (h * 1000 - (along[i] - 30.)) * .30]; ang.append(v / L); info.append((round(L * 1000, 1), round(math.degrees(math.acos(np.clip(g, -1, 1)))), round(h * 1000 + 30)))
             c3 = [ang[0] @ ang[1], ang[1] @ ang[2], ang[0] @ ang[2]]; out += [(c3[0] + .55) * 2.5, (c3[1] + .35) * 2.5, (c3[2] + .35) * 2.5]
             pen = np.maximum(r - .55 - R, 0) * ((al > -.024) & (al < .110)); out += [math.sqrt((pen ** 2).sum()) * 1.1]; e = root[(al[root] > .030)]; out += [(R[e].min() - r - .6) * .8 if len(e) else 6.]; K_ = s.joints[1, 3]; w_ = C + u * ((K_ - C) @ u) - K_; Lw = np.linalg.norm(w_); out += [max(0., 15.5 - Lw * 1000) * 1.2, (1 - (w_ / max(Lw, 1e-6)) @ nrm(lat - n * .45)) * 9.]
-            out += list((x[:12] - x0[:12]) * W); return (np.array(out), info, float(pen.max()), [round(math.degrees(math.acos(np.clip(v, -1, 1)))) for v in c3], float(R[e].min()) if len(e) else 99.) if full else np.array(out)
-        W = np.array([.03, .03, .05, .05] + [.03, .10, .03, .06] * 2); best = None
+            # the shaft must lie on the skin, not in it: signed distance of points along its axis
+            nq = Y - X; nq = nq / np.maximum(np.linalg.norm(nq, axis=1, keepdims=True), 1e-9); Qa = C + np.outer(AX, u); _, near = cKDTree(X).query(Qa, k=5); hs = np.median([((Qa - X[near[:, j]]) * nq[near[:, j]]).sum(1) for j in range(5)], 0) * 1000; sunk = np.maximum(r + .2 - hs, 0); out += list(sunk * .9)
+            out += list((x[:12] - x0[:12]) * W); return (np.array(out), info, float(pen.max()), [round(math.degrees(math.acos(np.clip(v, -1, 1)))) for v in c3], float(R[e].min()) if len(e) else 99., np.round(hs, 1).tolist()) if full else np.array(out)
+        AX = np.linspace(.004, .078, 16); W = np.array([.03, .03, .05, .05] + [.03, .10, .03, .06] * 2); best = None
         for sd in seeds or ([26, 5, -6, 4, 34, -2, 30, 6, 40, 2, 38, 6, 6, 2, 16, 20, 5], [34, 12, 0, 12, 24, -2, 38, 4, 32, 2, 44, 6, 8, 6, 20, 35, 5], [20, 0, 6, 14, 42, 0, 22, 4, 48, 2, 30, 6, 8, 4, 12, 10, 10]):
             x0 = np.clip(np.array(sd, float), lo + .5, hi - .5); z = least_squares(res, x0, bounds=(lo, hi), diff_step=.01, x_scale=np.r_[[10.] * 12, [5.] * 3, [10.] * 2], max_nfev=70)
             if best is None or z.cost < best[0]: best = (z.cost, z.x, res(z.x, True)[1:])
         c_, x, inf = best; P, c, a = split(x); X, Y, C, u = facts(x); P = {f: [float(v) for v in P[f]] for f in P}
-        if verbose: print('tripod', {f: np.round(P[f]).astype(int).tolist() for f in P}, 'thumb/index/middle (radius, off-normal, mm from the point)', inf[0], 'deepest', round(inf[1], 2), 'round the shaft', inf[2], 'shaft over the index root', round(inf[3], 1), 'cost', round(c_, 2), flush=True)
+        if verbose: print('tripod', {f: np.round(P[f]).astype(int).tolist() for f in P}, 'thumb/index/middle (radius, off-normal, mm from the point)', inf[0], 'deepest', round(inf[1], 2), 'round the shaft', inf[2], 'shaft over the index root', round(inf[3], 1), 'axis above the skin along the shaft', inf[4], 'cost', round(c_, 2), flush=True)
         return P, C, u
 
     def tuck(s, P, C, u, r=3.5, want=((2, 0, 46, 16), (0, 0, 22, 4)), n=260, seed=0):

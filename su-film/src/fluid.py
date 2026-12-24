@@ -48,9 +48,9 @@ def cloud(name, npz, at, turn=0., tilt=(0., 0.), scale=S.K, mat=None, cells=.42,
     ca, sa = np.cos(np.radians(turn)), np.sin(np.radians(turn)); tx, ty = np.radians(tilt); R = np.array([[ca, -sa, 0], [sa, ca, 0], [0, 0, 1]]) @ np.array([[np.cos(ty), 0, np.sin(ty)], [0, 1, 0], [-np.sin(ty), 0, np.cos(ty)]]) @ np.array([[1, 0, 0], [0, np.cos(tx), -np.sin(tx)], [0, np.sin(tx), np.cos(tx)]]); P = v @ R.T * scale + np.asarray(at, float); o = mesh_obj(name, P, f, mat or blood_skin()); set_attr(o, 'deep', th.astype(np.float32)); print('liquid', name, len(v), 'verts, deepest', th.max().round(2), 'mm', flush=True); return o
 
 
-def blood_film(name='bloodfilm'):
+def blood_film(name='bloodfilm', tone=1., spec=.42):
     """Blood standing on paper: half a millimetre is already almost black; what one sees is mostly the sky in it."""
-    m, t, out = nodes(name); g = G(t); d = g.attr('deep').outputs['Fac']; tc = g.new('NewGeometry'); n = g.new('TexNoise', Scale=2.3, Detail=4., Roughness=.55); g.set(n, 'Vector', tc.outputs['Position']); bp = g.new('Bump', Strength=.06, Distance=.04, Height=n.outputs[0]); c = g.mix(g.ramp(d, .02, .16), (.092, .0030, .0028, 1), (.040, .0011, .0013, 1)); c = g.mix(g.ramp(d, .14, .55), c, (.0125, .0004, .0006, 1)); p = g.new('BsdfPrincipled', Roughness=.05, IOR=1.37); g.set(p, 'Base Color', c); g.set(p, 'Specular IOR Level', .5); g.set(p, 'Normal', bp.outputs[0]); t.links.new(p.outputs[0], out.inputs[0]); return m
+    m, t, out = nodes(name); g = G(t); d = g.attr('deep').outputs['Fac']; tc = g.new('NewGeometry'); n = g.new('TexNoise', Scale=2.3, Detail=4., Roughness=.55); g.set(n, 'Vector', tc.outputs['Position']); bp = g.new('Bump', Strength=.06, Distance=.04, Height=n.outputs[0]); k_ = lambda r, g_, b: (min(r * tone, .42), g_ * tone, b * tone, 1); c = g.mix(g.ramp(d, .004, .05), k_(.140, .0024, .0022), k_(.070, .0011, .0013)); c = g.mix(g.ramp(d, .04, .22), c, k_(.021, .0004, .0006)); p = g.new('BsdfPrincipled', Roughness=.045, IOR=1.36); g.set(p, 'Base Color', c); g.set(p, 'Specular IOR Level', spec); g.set(p, 'Normal', bp.outputs[0]); t.links.new(p.outputs[0], out.inputs[0]); return m
 
 
 def blood_skin(name='blood', glow=1.):
@@ -85,6 +85,19 @@ class Stain:
     def red(s, x, y): return s.at(s.d, x, y, -40.) / S.K + s.at(s.ring, x, y, 0.)
     def roomy(s, x, y): return s.at(s.room, x, y, .1)
     mesh = Film.mesh
+
+
+class Flood(Film):
+    """The drop has run all the way round him and stopped: a red lake with one dry island in it. Same interface as Stain."""
+    def __init__(s, at, hole=1.2, out=15., height=.17, rag=.24, step=.022, seed=3, soak=.30, lc=1.84, gap=None):
+        """hole, out: radius of the island and of the lake (m). gap = (compass angle, half width): a side where the red has not closed yet."""
+        ax, ay = at; f3 = lambda X, Y, k, o, sd: F.fbm(np.stack([X, Y, np.full_like(X, .3)], -1).reshape(-1, 3).astype(np.float64), k, o, sd, .5).reshape(X.shape)
+        def field(X, Y):
+            r = np.hypot(X - ax, Y - ay); i = r - hole + rag * f3(X, Y, .85, 3, seed) + .10 * f3(X, Y, 3.2, 3, seed + 1); o = out - r + 2.6 * f3(X, Y, .11, 3, seed + 2) + .5 * f3(X, Y, .6, 3, seed + 3); v = np.minimum(i, o)
+            if gap: a = (np.degrees(np.arctan2(Y - ay, X - ax)) - gap[0] + 180) % 360 - 180; v = np.minimum(v, np.radians(np.abs(a) - gap[1]) * r + .35 * f3(X, Y, .5, 3, seed + 4))
+            return cv2.GaussianBlur(v.astype(np.float32), (0, 0), .075 / step)      # surface tension rounds every corner of the front
+        Film.__init__(s, (ax - out - 3, ax + out + 3, ay - out - 3, ay + out + 3), step, field, height, lc=lc, pad=.2, power=.42); s.ring = np.full(s.d.shape, soak, np.float32); s.room = np.full(s.d.shape, .42, np.float32); s.film = s.m; print('flood', s.d.shape, 'thickest', float(s.h.max().round(3)), flush=True)
+    at = Stain.at; red = Stain.red; roomy = Stain.roomy
 
 
 def blobs(L, seed=1, rough=.10, wave=1.6, spikes=0.):

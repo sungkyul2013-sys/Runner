@@ -1,6 +1,6 @@
 """The remade scenes. Each one is a function that builds its set, then poses it for any frame.
 python scene2.py '{"shot": "...", "out": "/path/%04d.exr", "w": 960, "spp": 48}'"""
-import bpy, os, sys, json, math, time, numpy as np
+import bpy, os, sys, json, math, time, numpy as np, cv2
 from mathutils import Matrix, Vector, Quaternion
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sheet as S, stage as T, manview, inkman, fluid, props
@@ -73,9 +73,9 @@ def inside(c):
     low = lambda x, y: -.55 * np.exp(-np.maximum(fy - y, 0) / 1.9) * 0
     def over(X, Y, z): y = 2 * fy - Y; rel = z - sh.hill(X, Y) * 0; f = sh.hill(X, y); b = np.maximum(fy - y, 0); q = 1 - np.exp(-b / 1.4); return X, y, f * (1 - .0) + gap(X, y) - (z - f0(X)) * q * .8 - 0 * rel
     fl = np.interp(np.arange(0, 148.5, .5), np.arange(0, 148.5, .5), sh.map(sh.H, *sh.w(np.arange(0, 148.5, .5), np.full(297, 98.)).T) * S.K); f0 = lambda X: np.interp(sh.mm(X, 0)[0], np.arange(0, 148.5, .5), fl); over.flip = True
-    e = np.array(c.get('eye', [-8.2, -1.6, .85])); a = np.array(c.get('at', [0., .4, 1.0])); eye, at = np.array([x0, y0, h0]) + e, np.array([x0, y0, h0]) + a; eye[2] = float(sh.hill(eye[:1], eye[1:2])[0]) + e[2]; lens = c.get('lens', 30.); hd = math.atan2(at[1] - eye[1], at[0] - eye[0]); half = s.fov(lens) * .64; da = s.fov(lens) / s.w * c.get('px', 1.5); m = S.paper(sh, 'paper', through=c.get('through', .32), sss=c.get('sss', 0.))
-    F = S.fan(eye, hd, half, .4, 75., da, .9); S.ground(sh, tuple(q for q in F), m, 'floor', lift=lambda x, y: np.where(y > fy, -60., 0.)); X, Y, st = S.fan(eye, hd, half, .5, 75., da, 1.4); S.ground(sh, (X, np.maximum(2 * fy - Y, fy), st), m, 'roof', place=over)
-    bpy.data.objects['floor'].data.materials[0] = m; s.log('paper', len(bpy.data.objects['roof'].data.vertices)); s.felt(c.get('fuzz', 1600), eye, 26., 1.6, (hd, half), lift=.22); v = s.man(c.get('man', 'kneel_0'), x0, y0, c.get('yaw', 196.), 0, lantern='left', power=c.get('power', 1.6), fuzz=c.get('nap', 22000))
+    e = np.array(c.get('eye', [-8.2, -1.6, .85])); a = np.array(c.get('at', [0., .4, 1.0])); eye, at = np.array([x0, y0, h0]) + e, np.array([x0, y0, h0]) + a; eye[2] = float(sh.hill(eye[:1], eye[1:2])[0]) + e[2]; lens = c.get('lens', 30.); hd = math.atan2(at[1] - eye[1], at[0] - eye[0]); half = s.fov(lens) * .64; da = s.fov(lens) / s.w * c.get('px', 1.5); tl = c.get('tile', 'c'); m = S.paper(sh, 'paper', tl, through=c.get('through', .32), sss=c.get('sss', 0.))
+    F = S.fan(eye, hd, half, .4, 75., da, .9); S.ground(sh, tuple(q for q in F), m, 'floor', tl, lift=lambda x, y: np.where(y > fy, -60., 0.)); X, Y, st = S.fan(eye, hd, half, .5, 75., da, 1.4); S.ground(sh, (X, np.maximum(2 * fy - Y, fy), st), m, 'roof', tl, place=over)
+    bpy.data.objects['floor'].data.materials[0] = m; s.log('paper', len(bpy.data.objects['roof'].data.vertices)); s.felt(c.get('fuzz', 1600), eye, 26., 1.6, (hd, half), lift=.22, k=tl); v = s.man(c.get('man', 'kneel_0'), x0, y0, c.get('yaw', 196.), 0, lantern='left', power=c.get('power', 1.6), fuzz=c.get('nap', 22000))
     # threads of pulp hanging from the roof, dust in the light
     rng = s.rng; n = c.get('roots', 420); r = 1.5 * np.sqrt(np.expm1(rng.random(n) * np.log1p((22 / 1.5) ** 2))); an = hd + rng.uniform(-half, half, n); x, y = eye[0] + r * np.cos(an), eye[1] + r * np.sin(an); k = y < fy - .8; x, y = x[k], y[k]; n = len(x); t = np.linspace(0, 1, 14); L = np.clip(.34 * np.exp(rng.normal(0, .6, n)), .06, 1.3); th = rng.uniform(0, 6.28, n); w = rng.normal(0, 1.5, (2, n)); top = over(x, 2 * fy - y, sh.z(x, 2 * fy - y))[2]; H = th[:, None] + w[0][:, None] * t; el = 1.35 - (rng.random(n) * 1.25)[:, None] * t ** .6 + .5 * np.sin(w[1][:, None] * 2 * t); d = np.stack([np.cos(H) * np.cos(el), np.sin(H) * np.cos(el), -np.sin(el)], -1) * (L / 13)[:, None, None]; P = np.stack([x, y, top + .01], -1)[:, None] + np.cumsum(d, 1); R = np.clip(4.8 * np.exp(rng.normal(0, .35, n)), 2.4, 11)[:, None] * S.UM * np.clip(np.minimum(t * 10 + .6, (1 - t) * 5 + .3), 0, 1)[None]; S.strands('roots', (P, R, rng.random(n), np.zeros(P.shape[:2])), s.fm)
     n = c.get('dust', 900); C = np.array([x0, y0, h0 + 1.0]) + rng.normal(0, 1, (n, 3)) * [3.4, 2.6, .9]; k = (C[:, 1] < fy - .5) & (np.hypot(C[:, 0] - eye[0], C[:, 1] - eye[1]) > 1.2); C = C[k]; n = len(C); t = np.linspace(-.5, .5, 5); th, el = rng.uniform(0, 6.28, n), rng.normal(0, .8, n); L = np.clip(.020 * np.exp(rng.normal(0, .8, n)), .004, .12); d = np.stack([np.cos(th) * np.cos(el), np.sin(th) * np.cos(el), np.sin(el)], -1); b = rng.normal(0, .25, (n, 3)) * L[:, None]; P = C[:, None] + d[:, None] * (L[:, None] * t)[..., None] + b[:, None] * (t ** 2 * 4)[None, :, None]; S.strands('dust', (P, np.clip(.0022 * np.exp(rng.normal(0, .5, n)), .0008, .006)[:, None] * np.ones(5), rng.random(n), np.zeros((n, 5))), s.fm)
@@ -93,7 +93,7 @@ def open_land(c, **sh):
         q.ink = spilt; s.pool = True
     if c.get('dent'): s.dent = lambda x, y: sum(-d * np.exp(-((np.hypot(x - a, y - b) / r) ** 2)) + .32 * d * np.exp(-((np.hypot(x - a, y - b) - 1.5 * r) / (.45 * r)) ** 2) for a, b, r, d in c['dent'])
     else: s.dent = None
-    e, a = list(c['eye']), list(c['at']); e[2] += H(e[0], e[1]); a[2] += H(a[0], a[1]); eye, at = np.array(e, float), np.array(a, float); lens = c.get('lens', 35.); fv = s.fov(lens); da = fv / s.w * c.get('px', 1.5); hd = math.atan2(at[1] - eye[1], at[0] - eye[0]); half = fv * .64; k = c.get('tile', 'a'); red = c.get('soak', False); m = s.mat = S.paper(q, 'paper', k, soak=red, through=c.get('through', .25), sss=c.get('sss', 0.), **c.get('paper', {})); ex = list(getattr(s, 'extra', []))
+    e, a = list(c['eye']), list(c['at']); e[2] += H(e[0], e[1]); a[2] += H(a[0], a[1]); eye, at = np.array(e, float), np.array(a, float); lens = c.get('lens', 35.); fv = s.fov(lens); da = fv / s.w * c.get('px', 1.5); hd = math.atan2(at[1] - eye[1], at[0] - eye[0]); half = fv * .64; k = c.get('tile', 'c'); red = c.get('soak', False); m = s.mat = S.paper(q, 'paper', k, soak=red, through=c.get('through', .25), sss=c.get('sss', 0.), **c.get('paper', {})); ex = list(getattr(s, 'extra', []))
     if red: s.pool(c); ex += [('red', s.redness), ('room', s.stain.roomy)]
     s.extra = ex; lid = c.get('lid'); hy = -(98. - q.o[1]) * S.K; cut = (lambda x, y: np.where(y > hy + .02, np.nan, 0.)) if lid is not None else None
     def lay(pts, name, kk=k):
@@ -108,7 +108,7 @@ def open_land(c, **sh):
     s.log('ground', len(bpy.data.objects['near'].data.vertices)); n = c.get('fuzz', 900)
     if n: s.felt(n, eye if not c.get('above') else at, c.get('frmax', 40.), c.get('fnear', 2.2), None if c.get('above') else (hd, half), k=k)
     if c.get('crumbs'): S.crumbs(q, s.rng, c['crumbs'], at if c.get('above') else eye, c.get('frmax', 40.), s.fm, c.get('fnear', 2.2), k=k)
-    for i, d in enumerate(men): v = s.man(d['take'], d['at'][0], d['at'][1], d.get('yaw', 90.), d.get('frame', 0), dz=d.get('dz', 0.), name=d.get('name', f'm{i}'), lantern=d.get('hand', 'left'), power=d.get('power', 1.), fuzz=d.get('nap', 0), dust=None if not d.get('dust') else s.dusting(d['dust']))
+    for i, d in enumerate(men): v = s.man(d['take'], d['at'][0], d['at'][1], d.get('yaw', 90.), d.get('frame', 0), dz=d.get('dz', 0.), name=d.get('name', f'm{i}'), lantern=d.get('hand', 'left'), power=d.get('power', 1.), fuzz=d.get('nap', 0), clean=d.get('clean', bool(c.get('above'))), dust=None if not d.get('dust') else s.dusting(d['dust']))
     if c.get('under', True): s.beyond(c)
     s.skin_of(c)
     aim = (hd, half)
@@ -116,6 +116,8 @@ def open_land(c, **sh):
         if not hasattr(s, 'fm'): s.fm = S.fibre()
         d = dict(d); n = d.pop('n'); r0, r1 = d.pop('range', [2.5, 130.]); S.strands('reeds', props.reeds(q, s.rng, n, eye, aim, r0, r1, k=k, **d), s.fm)
     if c.get('veil'): s.veil(c['veil'], eye, hd)
+    for i, d in enumerate(c.get('shade', [])): shade(s, d, c['sun'], i)
+    for i, d in enumerate(c.get('giant', [])): giant(s, d, i)
     if c.get('pencil'): d = dict(c['pencil']); x, y = d.pop('at'); s.pen = props.pencil((x, y, H(x, y) + d.pop('dz', -.02)), **d)
     if c.get('earth'): s.earth(c['earth'], eye)
     if c.get('flare'): s.flare(**c['flare'])
@@ -134,14 +136,36 @@ def veil(s, d, eye, hd):
     R, h0, h1, wide = d.get('dist', 240.), d.get('low', -12.), d.get('high', 130.), rad(d.get('wide', 120.)); a = np.linspace(hd + wide / 2, hd - wide / 2, 97); v = np.linspace(0, 1, 33); over = d.get('over', .35); V = np.array([[eye[0] + R * (1 - over * t * t) * math.cos(q), eye[1] + R * (1 - over * t * t) * math.sin(q), h0 + (h1 - h0) * t] for t in v for q in a]); i = np.arange(33 * 97).reshape(33, 97); Q = np.stack([i[:-1, :-1], i[:-1, 1:], i[1:, 1:], i[1:, :-1]], -1).reshape(-1, 4); U, W = np.meshgrid(np.linspace(0, 1, 97), v); m, t, out = nodes('veil'); g = G(t); uv = g.new('CombineXYZ'); g.set(uv, 0, g.attr('uu').outputs['Fac']); g.set(uv, 1, g.attr('vv').outputs['Fac']); n = g.img(d['image'] if d['image'].startswith('/') else R0 + '/work/' + d['image'], True, 'Cubic', 'EXTEND', uv.outputs[0]); e = g.new('Emission', Strength=d.get('e', 1.)); g.set(e, 'Color', n.outputs[0]); t.links.new(e.outputs[0], out.inputs[0]); o = mesh_obj('veil', V, Q, m); set_attr(o, 'uu', U.ravel()); set_attr(o, 'vv', W.ravel()); return o
 
 
+def shade(s, d, sun, i=0):
+    """Somebody stands between the sun and the raised half of the page: his shadow comes through the paper. Nothing is painted: a black cut-out hangs behind the sheet, out of the camera's sight.
+    mask: white = body. at = (x, height above the fold) of the middle of the picture on the sheet; h: its height there; far: metres between him and the paper (more = softer)."""
+    im = cv2.imread(d['mask'] if d['mask'].startswith('/') else R0 + '/work/' + d['mask'], 0).astype(np.float32) / 255; im = im[:, ::-1] if d.get('flip') else im; hh, ww = im.shape; h = d['h']; w = h * ww / hh; a, e = rad(sun[0]), rad(sun[1]); v = np.array([math.cos(a) * math.cos(e), math.sin(a) * math.cos(e), math.sin(e)]); fy = -(98. - s.sh.o[1]) * S.K; zf = s.H(0., fy)
+    x, z = d['at']; r = rad(d.get('turn', 0.)); up, rt = np.array([-math.sin(r), 0, math.cos(r)]), np.array([math.cos(r), 0, math.sin(r)]); c = np.array([x, fy + d.get('dy', 0.), zf + z]) + v / max(v[1], .05) * d.get('far', 12.); P = [c + rt * (u - .5) * w + up * (t - .5) * h for u, t in ((0, 0), (1, 0), (1, 1), (0, 1))]
+    m, t, out = nodes(f'shade{i}'); g = G(t); g_im = bpy.data.images.new(f'shade{i}', ww, hh, float_buffer=True, is_data=True); q = np.ones((hh, ww, 4), np.float32); q[..., :3] = im[::-1, :, None]; g_im.pixels.foreach_set(q.ravel()); g_im.pack(); n = g.new('TexImage'); n.image = g_im; n.extension = 'EXTEND' if d.get('extend') else 'CLIP'; uv = g.new('CombineXYZ'); g.set(uv, 0, g.attr('uu').outputs['Fac']); g.set(uv, 1, g.attr('vv').outputs['Fac']); g.set(n, 'Vector', uv.outputs[0]); b = g.new('BsdfDiffuse'); g.set(b, 'Color', (.004, .004, .004, 1)); tr = g.new('BsdfTransparent'); mx = g.new('MixShader'); g.set(mx, 0, g.m('MULTIPLY', n.outputs[0], d.get('k', .93))); g.set(mx, 1, tr.outputs[0]); g.set(mx, 2, b.outputs[0]); t.links.new(mx.outputs[0], out.inputs[0]); o = mesh_obj(f'shade{i}', np.array(P), np.array([[0, 1, 2, 3]]), m, smooth=False); set_attr(o, "uu", np.array([0, 1, 1, 0.])); set_attr(o, 'vv', np.array([0, 0, 1, 1.])); o.visible_camera = o.visible_glossy = False; return o
+
+
+def giant(s, d, i=0):
+    """A real hand, 800 times life size, laid against the back of the raised half of the page. Its shadow comes through the paper, sharp where a finger touches and soft where it stands off.
+    at = (x, metres above the fold along the sheet) of the middle of the finger tips; turn: 0 = fingers point up the sheet, 180 = down to the fold; gap: metres between skin and paper."""
+    import scanhand; h = scanhand.Hand(d.get('scan', 'open')); X = h.pose({**dict(index=[8, 3, 12, 8], middle=[8, 0, 12, 8], ring=[8, -3, 14, 8], little=[10, -8, 16, 10], thumb=[0, 6, 0, 6]), **d.get('pose', {})}); fr = h.frame; tip = X[h.tips[1:4]].mean(0); Q = (X - tip) @ fr.T * d.get('size', 1.) * S.K / .001; F_ = h.F; sg = np.sign(np.linalg.det(fr))
+    if d.get('mirror'): Q[:, 0] *= -1; sg = -sg; F_ = F_[:, ::-1]
+    hy = -(98. - s.sh.o[1]) * S.K; zf = float(np.median(s.sh.hill(np.linspace(-50, 60, 60), np.full(60, hy)))); f = lambda u, v: np.array([float(np.ravel(q)[0]) for q in s.lid_at(np.array([float(u)]), np.array([hy + float(v)]), np.array([zf]))]); u, v = d['at']; p0 = f(u, v); tv = f(u, v + .5) - f(u, v - .5); tv /= np.linalg.norm(tv); tu = np.array([1., 0, 0]); nb = np.cross(tv, tu); a = rad(d.get('turn', 180.)); fw = math.cos(a) * tv + math.sin(a) * tu; up = -nb; lt = rad(d.get('lean', 0.)); fw, up = math.cos(lt) * fw + math.sin(lt) * up, math.cos(lt) * up - math.sin(lt) * fw; lat = sg * np.cross(fw, up)
+    P = p0 + Q[:, :1] * lat + Q[:, 1:2] * fw + Q[:, 2:3] * up; k = np.linalg.norm(P - p0, axis=1) < d.get('reach', 26.); g = ((P - p0) @ nb)[k]; P = P + nb * (d.get('gap', .25) - np.percentile(g, .3))
+    if d.get('skin'): import handskin; m = handskin.skin(h, **d['skin']) if hasattr(handskin, 'skin') else None
+    else: m, t, out = nodes(f'giant{i}'); g_ = G(t); b = g_.new('BsdfDiffuse'); g_.set(b, 'Color', (.16, .055, .035, 1)); t.links.new(b.outputs[0], out.inputs[0])
+    o = mesh_obj(f'giant{i}', P, F_, m); o.visible_camera = bool(d.get('seen')); print('giant hand', P.min(0).round(1), P.max(0).round(1), flush=True); return o
+
+
 def earth(s, d, eye):
     """Trench earth coming down on the page: lumps, crumbs, streaking grains and the dust they drag behind them."""
     E = props.Earth(props.soil('soil', d.get('tex', 'brown_mud_03'), size=d.get('grain', 1.3), dark=d.get('dark', .62), tone=d.get('tone', (1., .92, .84))), d.get('seed', 3)); r = np.random.default_rng(d.get('seed', 3)); H = s.H
     for i, b in enumerate(d.get('big', [])): x, y, z, size = b[:4]; o = E.put((x, y, H(x, y) + z), size, None if len(b) < 5 else [rad(q) for q in b[4:7]], None if len(b) < 8 else int(b[7]))
     c0, sp = np.array(d.get('at', [0, 0, 6.]), float), np.array(d.get('spread', [9., 7., 5.]), float); n = d.get('n', 260); P = c0 + r.normal(0, 1, (n, 3)) * sp; P[:, 2] = np.abs(P[:, 2]); size = np.clip(.10 * np.exp(r.normal(0, .75, n)), .03, .55); k = np.linalg.norm(P - eye, axis=1) > 2.2 + 3 * size; [E.put(p + [0, 0, H(p[0], p[1])], q) for p, q in zip(P[k], size[k])]
-    n = d.get('grains', 9000); P = c0 + r.normal(0, 1, (n, 3)) * sp * 1.15; P[:, 2] = np.abs(P[:, 2]); P[:, 2] += [H(x, y) for x, y in P[:, :2]]; v = np.c_[r.normal(0, .7, (n, 2)), -np.sqrt(2 * 9.81 * np.clip(14. - P[:, 2] * .6, 1., 14.))] * d.get('shutter', .010); k = np.linalg.norm(P - eye, axis=1) > 1.6; E.grains(P[k], np.clip(.0055 * np.exp(r.normal(0, .75, n)), .0018, .05)[k], v[k])
+    n = d.get('grains', 9000); P = c0 + r.normal(0, 1, (n, 3)) * sp * 1.15; P[:, 2] = np.abs(P[:, 2]); P[:, 2] += [H(x, y) for x, y in P[:, :2]]; v = np.c_[r.normal(0, .7, (n, 2)), -np.sqrt(2 * 9.81 * np.clip(14. - P[:, 2] * .6, 1., 14.))] * d.get('shutter', .010); kick = r.uniform(0, 1, n) < d.get('kick', 0.) * np.exp(-np.maximum(P[:, 2] - 2., 0) / 3.); u = P - (c0 * [1, 1, 0]); u[:, 2] = np.abs(u[:, 2]) * .8 + 1.2; u /= np.linalg.norm(u, axis=1, keepdims=True); v = np.where(kick[:, None], u * r.uniform(4., 13., (n, 1)) * d.get('shutter', .010), v); k = np.linalg.norm(P - eye, axis=1) > 1.6; E.grains(P[k], np.clip(.0055 * np.exp(r.normal(0, .75, n)), .0018, .05)[k], v[k])
     n = d.get('fallen', 1500); a = r.uniform(0, 6.28, n); q = np.abs(r.normal(0, 1, n)) ** .8 * d.get('fall_r', 9.); x, y = c0[0] + q * np.cos(a), c0[1] + q * np.sin(a); size = np.clip(.035 * np.exp(r.normal(0, .8, n)), .008, .30); z = s.sh.z(x, y) + size * .35; big = size > .10; [E.put((x[i], y[i], z[i]), size[i]) for i in np.nonzero(big)[0]]; E.grains(np.c_[x, y, z][~big], size[~big] * .7, name='fallen')
     for i, b in enumerate(d.get('dust', [])): s.puff(b, i)
+    for q in d.get('clouds', []):
+        import scene3; x, y = q['at']; scene3.card(q['name'], (x, y, H(x, y) + q.get('dz', -.4)), q['h'], eye, tuple(q.get('sun', [1., .72, .45])), tuple(q.get('sky', [.2, .21, .24])), tuple(q.get('albedo', [.34, .27, .20])), q.get('k', 1.), q.get('flip', False))
 
 
 def flare(s, at, r=.5, e=3000., col=(1., .93, .80), trail=0.):
@@ -176,13 +200,13 @@ def lid(s, ang, eye, hd, half, da, m, k, c):
 
 def pool(s, c):
     """Blood on the letter, exactly where the simulated splash left it."""
-    b = dict(c['blood']); s.stain = fluid.Stain(R0 + '/work/blood/' + b.pop('npz'), b.pop('at'), **b); s.redness = s.stain.red
+    b = dict(c['blood']); s.stain = fluid.Stain(R0 + '/work/blood/' + b.pop('npz'), b.pop('at'), **b) if 'npz' in b else fluid.Flood(b.pop('at'), **b); s.redness = s.stain.red
     def grad(x, y): e = .10; d = lambda a, b: s.stain.at(s.stain.d, a, b, -40.); g = np.stack([d(x + e, y) - d(x - e, y), d(x, y + e) - d(x, y - e), np.zeros_like(x)], -1); return g / np.maximum(np.linalg.norm(g, axis=-1, keepdims=True), 1e-6)
     s.redgrad = grad
 
 
 def skin_of(s, c):
-    if c.get('soak'): s.stain.mesh(s.sh, fluid.blood_film(), dent=s.dent)
+    if c.get('soak'): s.stain.mesh(s.sh, fluid.blood_film(**c.get('film', {})), dent=s.dent)
     for i, a in enumerate(c.get('air', [])): a = dict(a); z = a.pop('at'); fluid.cloud(f'air{i}', R0 + '/work/blood/' + a.pop('npz'), (z[0], z[1], s.H(z[0], z[1]) + z[2]), **a)
     if c.get('wet'):      # fresh ink standing in the strokes inside a disc
         x, y, r = c['wet'][:3]; q = s.sh; h = c['wet'][3] if len(c['wet']) > 3 else .05; fl = fluid.Film((x - r, x + r, y - r, y + r), c.get('wet_step', .02), lambda X, Y: np.where(np.hypot(X - x, Y - y) < r, q.ink(X, Y) - .015, -1.), h, lc=.5); fl.mesh(q, S.liquid('inkfilm', 'ink'), 'inkfilm', dent=s.dent); s.inkfilm = fl
@@ -201,7 +225,7 @@ def canyon(c):
     D = [.35]
     while D[-1] < c.get('far', 116.): D.append(D[-1] * (1 + da * 1.25))
     D = np.array(D); um = np.array([np.interp(max(dd * tw + abs(e[0] - fx), .6), cx, r) for dd in D]); uv = np.array([np.interp(max(dd * tu + eye[2] - zf(eye[1]), .6) + 1., cz, r) for dd in D]); um = np.minimum(np.minimum(um, uv), 60.5); n = int(2.1 / da * c.get('dense', .62)); w = np.linspace(-1, 1, n); k = np.arcsinh(um / np.maximum(D, .8)); U = np.maximum(D, .8)[:, None] * np.sinh(w[None] * k[:, None]); Y = np.broadcast_to((eye[1] + D)[:, None], U.shape); st = np.maximum(np.gradient(U, axis=1), np.gradient(D)[:, None])
-    m = S.paper(q, 'paper', c.get('tile', 'a'), through=c.get('through', .30), **c.get('paper', {})); S.ground(q, ((fx + U).astype(np.float32), Y.astype(np.float32), st.astype(np.float32)), m, 'canyon', c.get('tile', 'a'), place=place); s.log('canyon', U.shape)
+    m = S.paper(q, 'paper', c.get('tile', 'c'), through=c.get('through', .30), **c.get('paper', {})); S.ground(q, ((fx + U).astype(np.float32), Y.astype(np.float32), st.astype(np.float32)), m, 'canyon', c.get('tile', 'c'), place=place); s.log('canyon', U.shape)
     # the ink itself: a level strip that the two pages cut off at the banks
     X2, Y2 = np.meshgrid(np.linspace(-2.2, 2.2, 90), eye[1] + np.geomspace(.3, 116., 900)); lev = zf(Y2) + np.interp(half(Y2), r, cz) + .0; X2 = X2 + fx; S.surface('stream', X2.astype(np.float32), Y2.astype(np.float32), lev.astype(np.float32), S.liquid('inkstream', 'ink'), [('deep', np.full(X2.shape, .3))]); s.level = lambda y: float(zf(y) + np.interp(half(y), r, cz))
     if c.get('fuzz', 2600): s.felt(c.get('fuzz', 2600), eye, c.get('frmax', 34.), 2., (math.atan2(at[1] - eye[1], at[0] - eye[0]), fv * .62))

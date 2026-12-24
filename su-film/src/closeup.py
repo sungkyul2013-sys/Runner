@@ -52,6 +52,16 @@ class Held:
     def write(s, tip, u, n, grip=.031, roll=0.):
         """Tripod grip: the pencil (from its tip along u) runs between the three pads and rests in the fork of thumb and index."""
         h = s.h; m = np.array([-1., 1, 1]) if s.flip else np.ones(3); J = h.joints * s.size * m; lat, fw, up = (h.frame[k] * m for k in range(3)); c = np.mean([s.pads[f][0] for f in ('thumb', 'index', 'middle')], 0); w = J[1, 3] + lat * .012 + up * .004; uh = nrm(w - c); ul = J[4, 3] - J[1, 3]; vh = nrm(ul - uh * (ul @ uh)); A = np.stack([uh, vh, np.cross(uh, vh)], 1); u = nrm(np.asarray(u, float)); v = nrm(-n + u * (n @ u)); a = rad(roll); v = v * math.cos(a) + np.cross(u, v) * math.sin(a); B = np.stack([u, v, np.cross(u, v)], 1); s.R = B @ A.T; s.t = np.asarray(tip, float) + u * grip - s.R @ c; s.W = s.X @ s.R.T + s.t; return s
+    def grasp(s, tip, u, n, roll=0., grip=.030):
+        """The same with the solved school grip (scanhand.tripod): s.trip = point on the shaft 30 mm behind the tip, and the shaft's direction, in the scan's own frame."""
+        h = s.h; m = np.array([-1., 1, 1]) if s.flip else np.ones(3); J = h.joints * s.size * m; C, uh = s.trip[0] * m * s.size, nrm(s.trip[1] * m); ul = J[4, 3] - J[1, 3]; vh = nrm(ul - uh * (ul @ uh)); A = np.stack([uh, vh, np.cross(uh, vh)], 1); u = nrm(np.asarray(u, float)); v = nrm(-n + u * (n @ u)); a = rad(roll); v = v * math.cos(a) + np.cross(u, v) * math.sin(a); B = np.stack([u, v, np.cross(u, v)], 1); s.R = B @ A.T; s.t = np.asarray(tip, float) + u * grip - s.R @ C; s.W = s.X @ s.R.T + s.t; return s
+    def settle(s, tip, u, B, want=-52., rolls=np.arange(-90, 91, 3.), grips=(.027, .030, .033, .036)):
+        """Turn the hand about the pencil until its heel rests on the paper and the wrist lies where a writer's wrist lies. B: right, up, normal of the page."""
+        N = B[:, 2]; best = None
+        for roll in rolls:
+            for g in grips:
+                s.grasp(tip, u, N, roll, g); z = (s.W[::7] - tip) @ N; f = np.percentile(z, .08) * 1000; w = s.R @ s.wrist[0] + s.t - tip; wr = float(w @ N) * 1000; an = math.degrees(math.atan2(w @ B[:, 1], w @ B[:, 0])); da = (an - want + 180) % 360 - 180; e = max(0, -f) * 2.5 + max(0, f - .5) * .8 + max(0, 16 - wr) + max(0, wr - 34) * .6 + max(0, abs(da) - 12) * .35 + abs(g - .030) * 260; best = min(best or (1e9,), (e, roll, g, f, wr, an))
+        s.grasp(tip, u, N, best[1], best[2]); print('writing hand: cost, roll, grip, lowest point mm, wrist height mm, wrist direction', np.round(best, 3).tolist(), flush=True); return s
     def press(s, surf, front=.0004, stiff=.0022):
         """Skin gives way at the paper: whatever lies beyond the sheet on the thumb's side or on the fingers' side is flattened against it."""
         own = s.h.own; d, up = surf(s.W); near = np.abs(d) < .012; th = own == 0; k = near & th & (d < front) & (d > -.006); s.W[k] += up[k] * (front - d[k])[:, None]; k = near & ~th & (d > -front) & (d < .006); s.W[k] -= up[k] * (d[k] + front)[:, None]; return s
@@ -60,6 +70,11 @@ class Held:
         for k, v in dict(kn=np.full(n, .05), dors=dors, nu=np.where(h.nail > 0, h.nuv[:, 0], 9.), nv=np.where(h.nail > 0, h.nuv[:, 1], 9.), ten=np.full(n, .05), tm=np.zeros(n), amp=np.zeros(n), low=.42 * ss(.012, .11, h.cav) * (r > 1.02) + .16 * ss(.25, 1.1, h.cav2)).items(): set_attr(o, k, v.astype(np.float32))
         if sub: m = o.modifiers.new('s', 'SUBSURF'); m.levels = m.render_levels = sub
         s.o = o; return o
+
+
+def writer(c):
+    """The writing hand with the solved three-finger grip; ring and little finger folded in under it."""
+    z = json.load(open(R0 + '/work/tripod.json')); h = Held('grip', pose={**z['P'], 'ring': c.get('ring', [8., 0., 52., 24.]), 'little': c.get('little', [6., 0., 44., 20.])}, right=True, name='handR', mud=c.get('mud', .30)); h.trip = (np.array(z['C']), np.array(z['u'])); return h
 
 
 def cloth(hand, name, who='north', side='left', fine=2, soil=.12, **kw):
@@ -117,11 +132,8 @@ def writing(c):
     import stage as T, props; from scene2 import hdri, sunaz; true_size(); sc = T.fresh(); A = R0 + '/assets'; sh = S.Sheet(A + '/paper/world', A + '/pulp', **{**dict(crumple=.8, pencil=True), **c.get('sheet', {})}); F = frame(c.get('center', [0, 0, 1.]), c.get('tau', 9.), 0., c.get('roll', 0.), sh); pg = Page(sh, F, **{**dict(arch=.002, sag=.0, foldx=5., foldy=6., curl=.003), **c.get('page', {})}); ld = c.get('lead', .97); m = soiled(S.paper(sh, through=.2), []); pg.mesh(m, c.get('step', .00014), extra=[('soil', lambda X, Y: (-.42 + .50 * np.exp(-np.minimum(np.minimum(X - pg.x0, pg.x1 - X), np.minimum(Y - pg.y0, pg.y1 - Y)) / .010)).astype(np.float32))])
     for nn in m.node_tree.nodes:
         if nn.name == 'lead_now': nn.outputs[0].default_value = ld
-    P = sh.path; k = sh.first_added; n_ = float(P[-1, 2]); q = P[min(len(P) - 1, int(np.searchsorted(P[:, 2], k + ld * (n_ - k))))] if 'at' not in c else None; x, y = sh.w(q[0], q[1]) if q is not None else c['at']; tip, B = pg.at(float(x), float(y)); N = B[:, 2]; ln, tl = rad(c.get('lean', -38.)), rad(c.get('tilt', 40.)); u = nrm((B[:, 0] * math.cos(ln) + B[:, 1] * math.sin(ln)) * math.sin(tl) + N * math.cos(tl)); tip = tip + N * .00004
-    base = dict(thumb=[25, 5, -16, -22], index=[42, -9, 34, 1], middle=[43, 9, 43, -3], ring=[54, 4, 62, 22], little=[56, 6, 64, 24]); h = Held('grip', right=True, name='handR', mud=c.get('mud', .30), fingers=('thumb', 'index', 'middle'), gap=.0068, base=base); best = None
-    for roll in np.arange(-50, 51, 5.):
-        for gr in (.027, .030, .033, .036): h.write(tip, u, N, gr, roll); z = (h.W - tip) @ N; f = np.percentile(z, .05) * 1000; wr = float((h.R @ h.wrist[0] + h.t - tip) @ N) * 1000; e = abs(f - .2) * 3 + max(0, 18 - wr) + abs(roll) * .06 + abs(gr - .030) * 200; best = min(best or (1e9,), (e, roll, gr, f, wr))
-    print('writing hand: cost, roll, grip, lowest point mm, wrist height mm', np.round(best, 3), flush=True); h.write(tip, u, N, best[2], best[1]); d, up = pg.dist(h.W); lo = np.abs(d) < .008; k_ = lo & (d < .0002); h.W[k_] += up[k_] * (.0002 - d[k_])[:, None]
+    P = sh.path; k = sh.first_added; n_ = float(P[-1, 2]); q = P[min(len(P) - 1, int(np.searchsorted(P[:, 2], k + ld * (n_ - k))))] if 'at' not in c else None; x, y = sh.w(q[0], q[1]) if q is not None else c['at']; tip, B = pg.at(float(x), float(y)); N = B[:, 2]; ln, tl = rad(c.get('lean', -44.)), rad(c.get('tilt', 27.)); u = nrm((B[:, 0] * math.cos(ln) + B[:, 1] * math.sin(ln)) * math.sin(tl) + N * math.cos(tl)); tip = tip + N * .00004
+    h = writer(c); h.settle(tip, u, B, c.get('wrist_at', -52.)); d, up = pg.dist(h.W); lo = np.abs(d) < .008; k_ = lo & (d < .0002); h.W[k_] += up[k_] * (.0002 - d[k_])[:, None]
     # skin yields where the pencil lies in it
     r = h.W - tip; al = r @ u; rd = r - np.outer(al, u); q_ = np.linalg.norm(rd, axis=1); k_ = (q_ < .00375) & (al > .006); h.W[k_] += (rd[k_] / np.maximum(q_[k_], 1e-6)[:, None]) * (.00375 - q_[k_])[:, None]; print('skin points under the pencil', int(k_.sum())); h.build(); cloth(h, 'sleeveR', who='north', over=c.get('over', .016), turn=c.get('turn', 0.))
     Pn = props.pencil((0, 0, 0), 0., 0., 0., k=.001, length=c.get('pencil_mm', 104.), nt=600, ns=1500); e1 = nrm(np.cross(u, N)); Mx = Matrix(np.block([[np.stack([np.cross(e1, u), e1, u], 1), tip[:, None]], [np.zeros((1, 3)), np.ones((1, 1))]]).tolist()) @ Matrix.Rotation(rad(c.get('pencil_roll', 25.)), 4, 'Z'); Pn.matrix_world = Mx; board('board', c.get('board', 'rough_wood'), Matrix(F.tolist()) @ Matrix.Translation((.0, .06, -.0045)) @ Matrix.Rotation(rad(4), 4, 'Z'))
