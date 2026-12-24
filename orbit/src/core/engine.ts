@@ -11,6 +11,7 @@ import { Occ } from './occ';
 import { City } from '../world/city';
 import { Textures } from '../world/textures';
 import { Props } from '../world/props';
+import { Spans } from '../world/spans';
 import { Trees } from '../world/trees';
 
 export const TIERS = {
@@ -21,6 +22,8 @@ export const TIERS = {
 };
 const V0 = new THREE.Vector3();
 export function setTier(n: keyof typeof TIERS) { Object.assign(tier, TIERS[n], { name: n }); }
+/** takes some weight off after the page has been cut off for want of memory */
+export function slim(n: number) { if (n < 1) return; const t = tier as any, k = n > 1 ? .72 : .86; t.scale *= n > 1 ? .8 : .9; t.cloudScale *= k; t.treeR *= k; t.buildingR *= k; if (n > 1) t.msaa = 0; }
 
 export class Engine {
   r: THREE.WebGLRenderer; scene = new THREE.Scene(); fx = new THREE.Scene(); /** the machine around the player's head: drawn last with its own depth range */ cockpit = new THREE.Scene(); private ccam = new THREE.PerspectiveCamera(60, 1, .02, 90); camera = new THREE.PerspectiveCamera(60, 1, .3, 400000); hdr!: THREE.WebGLRenderTarget; atmo: Atmosphere; clouds: Clouds; sky: SkyDome; mask: SunMask; probe: Probe; shadows: Shadows; post: Post; terrain: Terrain; lamps = new Lamps(); city: City; occ: Occ; props: Props; trees: Trees; tex: Textures; onLamps: ((l: Lamps) => void)[] = []; onUpdate: ((dt: number) => void)[] = []; /** extra pictures needed by the main one, drawn just before it */ onPre: ((r: THREE.WebGLRenderer) => void)[] = [];
@@ -29,7 +32,7 @@ export class Engine {
     const r = (this.r = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, depth: false, stencil: false, powerPreference: 'high-performance', preserveDrawingBuffer: !!(window as any).__SHOT }));
     r.autoClear = false; r.toneMapping = THREE.NoToneMapping; r.outputColorSpace = THREE.LinearSRGBColorSpace; r.info.autoReset = false; r.shadowMap.enabled = false; THREE.ColorManagement.enabled = false; r.getContext().getExtension('EXT_color_buffer_float'); r.getContext().getExtension('OES_texture_float_linear');
     this.scene.matrixWorldAutoUpdate = true; this.camera.matrixAutoUpdate = true;
-    this.atmo = new Atmosphere(); this.clouds = new Clouds(r); this.shadows = new Shadows(); this.terrain = new Terrain(r, idx); this.terrain.u.uDeep = this.deep; this.terrain.mat.uniforms.uDeep = this.deep; this.sky = new SkyDome(this.deep); this.mask = new SunMask(this.terrain.hTex.tex); this.probe = new Probe(r); this.post = new Post(); this.scene.add(this.terrain.mesh, this.sky.mesh); this.city = new City(this, idx); this.occ = new Occ((x, z) => this.terrain.height(x, z), (q, c, b, x, z, h) => this.city.heights(q, c, b, x, z, h)); this.city.onChunk.push((c, add) => { this.occ.dirty = true; if (add && c.full) this.terrain.touch(c.x0 + Math.min(0, c.bb[0]) - 24, c.z0 + Math.min(0, c.bb[1]) - 24, c.x0 + Math.max(1024, c.bb[2]) + 24, c.z0 + Math.max(1024, c.bb[3]) + 24); }); this.props = new Props(this); this.trees = new Trees(this); this.tex = new Textures(r); this.resize();
+    this.atmo = new Atmosphere(); this.clouds = new Clouds(r); this.shadows = new Shadows(); this.terrain = new Terrain(r, idx); this.terrain.u.uDeep = this.deep; this.terrain.mat.uniforms.uDeep = this.deep; this.sky = new SkyDome(this.deep); this.mask = new SunMask(this.terrain.hTex.tex); this.probe = new Probe(r); this.post = new Post(); this.scene.add(this.terrain.mesh, this.sky.mesh); this.city = new City(this, idx); this.occ = new Occ((x, z) => this.terrain.height(x, z), (q, c, b, x, z, h) => this.city.heights(q, c, b, x, z, h)); this.city.onChunk.push((c, add) => { this.occ.dirty = true; if (add && c.full) this.terrain.touch(c.x0 + Math.min(0, c.bb[0]) - 24, c.z0 + Math.min(0, c.bb[1]) - 24, c.x0 + Math.max(1024, c.bb[2]) + 24, c.z0 + Math.max(1024, c.bb[3]) + 24); }); this.props = new Props(this); this.trees = new Trees(this); new Spans(this); this.tex = new Textures(r); this.resize();
   }
   async load() { const t = this.tex; const tm = (window as any).__t || {}, t0 = performance.now(); await Promise.all([t.load().then(() => { tm.tex = Math.round(performance.now() - t0); }), this.trees.load().then(() => { tm.trees = Math.round(performance.now() - t0); })]); U.uFa.value = t.fa.tex; U.uFn.value = t.fn.tex; U.uDet.value = t.det.tex; this.props.pa.value = t.pics.tex; this.props.det.value = t.det.tex; t.fac.m.slice(0, 28).forEach((m: any, i: number) => (this.city.mats.u.uFw.value as Float32Array).set(m.w || [.4, .4, .4], i * 3)); this.terrain.mat.uniforms.uWave.value = t.wave.tex; this.terrain.mat.uniforms.uDetOn.value = 1; }
   resize() {

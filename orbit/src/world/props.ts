@@ -92,7 +92,7 @@ export class Props {
   private wantKits(agl: number) {
     const R = 460 * this.q; for (const [k] of this.kits) { const c = this.e.city.chunks.get(k); if (!c || c.dist > R + 400) { this.kits.delete(k); this.dirty = true; } } if (agl > 700) return;
     for (const c of this.e.city.chunks.values()) { if (c.st !== 2 || !c.full || c.dist > R || this.kits.has(c.key) || this.kitN >= (this.e.city.instant ? 9 : 2)) continue; this.kits.set(c.key, null); this.kitN++; const ci = c.gx >> 3, cj = c.gz >> 3, { h } = this.e.terrain.block(c.x0, c.z0), kr = Math.hypot(c.x0 - 37000, c.z0 - 5000) < 26000;
-      job<Float32Array>('dress', { key: ci + '_' + cj, k: (c.gz & 7) * 8 + (c.gx & 7), h, kr }, opDress, [h.buffer]).then((r) => { if (this.kits.has(c.key)) { this.kits.set(c.key, r); this.dirty = true; } }).catch((x) => { console.warn('dress', String(x)); this.kits.delete(c.key); }).finally(() => { this.kitN--; }); }
+      job<Float32Array>('dress', { key: ci + '_' + cj, k: (c.gz & 7) * 8 + (c.gx & 7), h, kr }, opDress).then((r) => { if (this.kits.has(c.key)) { this.kits.set(c.key, r); this.dirty = true; } }).catch((x) => { console.warn('dress', String(x)); this.kits.delete(c.key); }).finally(() => { this.kitN--; }); }
   }
   get busy() { return this.kitN > 0; }
   private rebuild() {

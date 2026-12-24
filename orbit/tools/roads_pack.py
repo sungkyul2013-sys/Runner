@@ -1,5 +1,5 @@
 """net.npz -> r_ci_cj.json cell bundles + graph.json (main roads for GPS and the phone map). usage: roads_pack.py OUT"""
-import sys, os, json, time, struct, zlib, base64, numpy as np, numba as nb
+import sys, os, json, glob, time, struct, zlib, base64, numpy as np, numba as nb
 from world import SRC
 from roads import SPEC
 HALF = 131072; T0 = time.time(); log = lambda *a: print(f'{time.time()-T0:5.0f}s', *a, flush=True)
@@ -85,6 +85,8 @@ def main(out):
             C['y'].append(np.r_[yy[0], np.diff(yy)])
         C['a'] += [a0, b0 | hi_ | guest, e0[0], e1[0], e0[1], e1[1]]; C['n'].append(len(w)); C['x'].append(np.r_[q[0, 0]-x0, np.diff(q[:, 0])]); C['z'].append(np.r_[q[0, 1]-z0, np.diff(q[:, 1])])
     log('cells', len(cells)); tot = 0
+    for f in glob.glob(f'{out}/r_*_*.json'):
+        if tuple(map(int, f.split('r_')[-1][:-5].split('_'))) not in cells: os.remove(f)
     for (ci, cj), C in cells.items():
         n = np.array(C['n'], np.uint16); at = np.array(C['a'], np.uint8).reshape(-1, 6).T; x = zz(np.concatenate(C['x'])); z = zz(np.concatenate(C['z'])); y = zz(np.concatenate(C['y'])) if C['y'] else np.zeros(0, np.uint16)
         body = at.tobytes()+planes(n)+planes(x)+planes(z)+planes(y); raw = struct.pack('<IIII', len(n), len(x), len(y), 1)+zlib.compress(body, 9)[2:-4]; tot += len(raw)

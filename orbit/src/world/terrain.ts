@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { TexArray } from '../core/glx';
 import { U, cam, tier } from '../core/shared';
 import { CURVE, LIT, PREC } from '../core/glsl';
-import { loadTiles, TileData } from './loader';
+import { loadTile, TileData } from './loader';
 
 /**
  * Streaming clipmap. Geometry levels g=0..8 have vertex spacing 4·2^g m; g>=3 are backed by data tiles (l=g-3),
@@ -118,7 +118,7 @@ void main(){
 
 export class Terrain {
   lv: Level[] = []; hTex: TexArray; nTex: TexArray; iTex: TexArray; mTex: TexArray; mesh: THREE.Mesh; mat: THREE.ShaderMaterial; geo: THREE.InstancedBufferGeometry;
-  private blk = new Float32Array(1024 * 4); private aBlk: THREE.InstancedBufferAttribute; private store = new Map<string, TileData | null>(); private packs = new Map<string, Promise<void>>(); private packT = new Map<string, number>();
+  private blk = new Float32Array(1024 * 4); private aBlk: THREE.InstancedBufferAttribute; /** tiles that have arrived but are not in the picture yet; null marks open sea */ private store = new Map<string, TileData | null>(); private asked = new Map<string, number>();
   private idx = { near: new Set<string>(), mid: new Set<string>() }; carver: Carver | null = null; gmin = 0; frustum = new THREE.Frustum(); private box = new THREE.Box3();
   u: Record<string, THREE.IUniform>; ready = 0; private rows = new Uint8Array(N * N * 4);
   constructor(private r: THREE.WebGLRenderer, idx: { near: number[][]; mid: number[][] }) {
@@ -144,27 +144,18 @@ export class Terrain {
   private need(l: number, i: number, j: number, prio: () => number): TileData | null | undefined {
     const n = 128 >> l; if (i < 0 || j < 0 || i >= n || j >= n) return null;
     const k = l + '_' + i + '_' + j; const t = this.store.get(k); if (t !== undefined) return t;
-    let f: string, id: string;
-    if (l >= 3) { f = 'w.json'; id = 'w'; } else if (l === 2) { const a = i >> 2, b = j >> 2; id = a + '_' + b; if (!this.idx.mid.has(id)) return null; f = `m_${id}.json`; id = 'm' + id; }
-    else { const sh = 2 - l, a = i >> sh, b = j >> sh; id = a + '_' + b; if (!this.idx.near.has(id)) return null; f = `n_${id}.json`; id = 'n' + id; }
-    this.packT.set(id, performance.now());
-    if (!this.packs.has(id)) this.packs.set(id, loadTiles(f, prio).then((ts) => { for (const t of ts) this.store.set(t.l + '_' + t.i + '_' + t.j, t); this.fillHoles(id); }).catch((e) => { console.warn('tiles', f, String(e)); setTimeout(() => this.packs.delete(id), 5000); }));
+    let f = 'w.json'; if (l === 2) { const id = (i >> 2) + '_' + (j >> 2); if (!this.idx.mid.has(id)) return null; f = `m_${id}.json`; } else if (l < 2) { const sh = 2 - l, id = (i >> sh) + '_' + (j >> sh); if (!this.idx.near.has(id)) return null; f = `n_${id}.json`; }
+    if (!this.asked.has(k)) { this.asked.set(k, performance.now()); loadTile(f, k, prio).then((t) => { this.store.set(k, t); this.asked.delete(k); if (t) this.fresh.set(k, performance.now()); }).catch((e) => { console.warn('tile', f, k, String(e)); setTimeout(() => this.asked.delete(k), 4000); }); }
     return undefined;
   }
-  private fillHoles(id: string) {
-    const set = (l: number, i: number, j: number) => { const k = l + '_' + i + '_' + j; if (!this.store.has(k)) this.store.set(k, null); };
-    if (id === 'w') { for (let l = 3; l < 6; l++) for (let j = 0; j < 128 >> l; j++) for (let i = 0; i < 128 >> l; i++) set(l, i, j); return; }
-    const [a, b] = id.slice(1).split('_').map(Number);
-    if (id[0] === 'm') for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) set(2, a * 4 + i, b * 4 + j);
-    else { for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) set(0, a * 4 + i, b * 4 + j); for (let j = 0; j < 2; j++) for (let i = 0; i < 2; i++) set(1, a * 2 + i, b * 2 + j); }
-  }
-  private evict() { const now = performance.now(); for (const [id, t] of this.packT) if (id !== 'w' && now - t > 60000 && this.packs.has(id) && this.packs.size > 40) { const [a, b] = id.slice(1).split('_').map(Number); const del = (l: number, i: number, j: number) => { const k = l + '_' + i + '_' + j, d = this.store.get(k); if (d && 'close' in d.bmp) d.bmp.close(); this.store.delete(k); };
-      if (id[0] === 'm') for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) del(2, a * 4 + i, b * 4 + j); else { for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) del(0, a * 4 + i, b * 4 + j); for (let j = 0; j < 2; j++) for (let i = 0; i < 2; i++) del(1, a * 2 + i, b * 2 + j); } this.packs.delete(id); this.packT.delete(id); } }
-  patches: Patch[] = [];
+  private fresh = new Map<string, number>(); private free(k: string) { const d = this.store.get(k); if (!d) return; if ('close' in d.bmp) d.bmp.close(); this.store.delete(k); this.fresh.delete(k); }
+  /** tiles nobody came for */
+  private evict() { const now = performance.now(); for (const [k, t] of this.fresh) if (now - t > 9000) this.free(k); }
+  patches: Patch[] = []; private cv: HTMLCanvasElement | null = null;
   private patch(g: number, i: number, j: number, h: Float32Array | null, d: TileData | null): { h: Float32Array; d: TileData } | null {
     const L = this.lv[g], x0 = -HALF + i * L.T, z0 = -HALF + j * L.T, P = this.patches.filter((p) => p.x1 > x0 && p.x0 < x0 + L.T && p.z1 > z0 && p.z0 < z0 + L.T); if (!P.length) return null; const H = h ? h.slice() : new Float32Array(N * N), m = d ? d.m.slice() : seaMask.slice(), q = .75 * 2 ** (g - D0), o = { sd: 0, tree: 0, veg: 0 };
     for (const p of P) { for (let y = 0, k = 0; y < N; y++) for (let x = 0; x < N; x++, k++) H[k] = p.h(x0 + x * L.s, z0 + y * L.s, L.s, H[k]); if (p.mask) for (let y = 0, k = 0; y < 128; y++) for (let x = 0; x < 128; x++, k += 4) { o.sd = (m[k] - 128) * q; o.tree = m[k + 1] / 255; o.veg = m[k + 2] / 255; p.mask(x0 + (x + .5) * L.T / 128, z0 + (y + .5) * L.T / 128, o); m[k] = Math.max(0, Math.min(255, o.sd / q + 128)); m[k + 1] = o.tree * 255; m[k + 2] = o.veg * 255; } }
-    const cv = document.createElement('canvas'); cv.width = cv.height = 256; const c = cv.getContext('2d')!; if (d) c.drawImage(d.bmp as CanvasImageSource, 0, 0, 256, 256); else { c.fillStyle = `rgb(${seaImg[0]},${seaImg[1]},${seaImg[2]})`; c.fillRect(0, 0, 256, 256); } for (const p of P) p.paint?.(c, x0, z0, 256 / L.T); return { h: H, d: { ...(d || {}), m, bmp: cv } as unknown as TileData };
+    const cv = this.cv ??= Object.assign(document.createElement('canvas'), { width: 256, height: 256 }), c = cv.getContext('2d')!; if (d) c.drawImage(d.bmp as CanvasImageSource, 0, 0, 256, 256); else { c.fillStyle = `rgb(${seaImg[0]},${seaImg[1]},${seaImg[2]})`; c.fillRect(0, 0, 256, 256); } for (const p of P) p.paint?.(c, x0, z0, 256 / L.T); return { h: H, d: { ...(d || {}), m, bmp: cv } as unknown as TileData };
   }
   private place(g: number, i: number, j: number, h: Float32Array | null, d: TileData | null) {
     if (g >= D0 && this.patches.length) { const q = this.patch(g, i, j, h, d); if (q) { h = q.h; d = q.d; } }
@@ -250,7 +241,7 @@ export class Terrain {
       order.sort((a, b) => a[0] - b[0]);
       for (const [d, i, j] of order) {
         const inner = d < 1.95; // needed now
-        if (g >= D0) { const t = this.need(g - D0, i, j, () => (g > D0 + 2 ? -9 : (g - D0) * .6) + Math.hypot((i + .5) * L.T - HALF - cam.x, (j + .5) * L.T - HALF - cam.z) / L.T); if (t === undefined) { waiting++; if (inner) ok = false; continue; } if (budget <= 0) { if (inner) ok = false; continue; } budget -= t ? 1 : .2; this.place(g, i, j, t ? t.h : null, t); }
+        if (g >= D0) { const t = this.need(g - D0, i, j, () => (g > D0 + 2 ? -9 : (g - D0) * .6) + Math.hypot((i + .5) * L.T - HALF - cam.x, (j + .5) * L.T - HALF - cam.z) / L.T); if (t === undefined) { waiting++; if (inner) ok = false; continue; } if (budget <= 0) { if (inner) ok = false; continue; } budget -= t ? 1 : .2; this.place(g, i, j, t ? t.h : null, t); if (t) this.free((g - D0) + '_' + i + '_' + j); }
         else { if (budget <= 0) { if (inner) ok = false; continue; } budget -= .7; const h = this.synth(g, i, j); if (!h) { if (inner) ok = false; continue; } this.place(g, i, j, h, null); }
       }
       if (g < D0 && budget > 0) for (let k = 0; k < 16 && budget > 0; k++) if (L.old[k]) { const i = L.own[k * 2], j = L.own[k * 2 + 1], h = this.synth(g, i, j); if (h) { budget -= .7; this.place(g, i, j, h, null); if (!this.instant) break; } }
@@ -258,7 +249,7 @@ export class Terrain {
       if (g >= this.gmin || g >= D0) L.fade = ok ? Math.min(1, L.fade + dt * 1.6) : Math.max(0, L.fade - dt * 5);
       if (g === G - 1 && ok) L.fade = 1;
     }
-    this.ready = waiting; if (Math.random() < .01) this.evict(); this.blocks(camera); const uC = this.u.uCell.value as Int32Array, uF = this.u.uFrac.value as Float32Array, fd = this.u.uFade.value as Float32Array, io = this.u.uImgO.value as Float32Array, no = this.u.uNrmO.value as Float32Array;
+    this.ready = waiting; if (Math.random() < .03) this.evict(); this.blocks(camera); const uC = this.u.uCell.value as Int32Array, uF = this.u.uFrac.value as Float32Array, fd = this.u.uFade.value as Float32Array, io = this.u.uImgO.value as Float32Array, no = this.u.uNrmO.value as Float32Array;
     for (let g = 0; g < G; g++) { const s = this.lv[g].s, a = (cam.x + HALF) / s, b = (cam.z + HALF) / s; uC[g * 2] = Math.floor(a); uC[g * 2 + 1] = Math.floor(b); uF[g * 2] = (a - Math.floor(a)) * s; uF[g * 2 + 1] = (b - Math.floor(b)) * s; fd[g] = this.lv[g].fade; const w = s * W; no[g * 2] = (cam.x + HALF) % w; no[g * 2 + 1] = (cam.z + HALF) % w; if (g >= D0) { io[(g - D0) * 2] = no[g * 2]; io[(g - D0) * 2 + 1] = no[g * 2 + 1]; } }
   }
   private blocks(camera: THREE.PerspectiveCamera) {

@@ -50,3 +50,8 @@ export class LayerPass {
   drop(...t: WebGLTexture[]) { t.forEach((x) => this.gl.deleteTexture(x)); }
   end() { this.gl.deleteProgram(this.p); this.gl.deleteFramebuffer(this.f); this.gl.deleteVertexArray(this.vao); this.r.state.reset(); }
 }
+
+/** the copy in main memory is let go once the graphics card has its own. Only for data nobody reads or changes later */
+export const lean = <T extends THREE.BufferAttribute | THREE.InterleavedBuffer>(b: T): T => { (b as any).onUpload(function (this: any) { this.array = null; }); return b; };
+/** a drawing used as a picture: the canvas is emptied as soon as the card has it */
+export const leanCanvas = (t: THREE.CanvasTexture) => { t.onUpdate = () => { const c = t.image as HTMLCanvasElement; c.width = c.height = 0; t.onUpdate = null as any; }; return t; };

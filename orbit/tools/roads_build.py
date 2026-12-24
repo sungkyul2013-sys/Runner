@@ -27,6 +27,9 @@ for pi, p in enumerate((BAY, FUJI, SEOUL)):
         for a, b in zip(k[:-1], k[1:]):                       # the joint vertex belongs to the flagged run
             i0 = a if a == 0 or fl[a] else a-1; i1 = n-1 if b == n else (b if fl[b] else b-1)
             if i1 > i0: EDG.append([c, li, on, int(fl[a]), int(lv[a]), pi, q[i0:i1+1, :2]])
+# the lower deck at Banpo is missing from the source: it runs just above the river between the pillars of the upper bridge
+JAMSU = np.array([(38548., 12068.), (38576., 12074.), (38612., 12084.), (38652., 12100.), (38690., 12127.), (38716., 12160.), (38727.9, 12186.), (39049., 13020.), (39054., 13032.), (39055., 13042.)])
+EDG.append([4, 0, 0, 0, 0, 2, JAMSU])
 EDG = [e for e in EDG if len(e[6]) > 2 or np.hypot(*(e[6][-1]-e[6][0])) > .3]
 log('edges', len(EDG))
 def snap(R=.36):
@@ -92,7 +95,7 @@ def trim():
     M = 60; ok = np.ones(len(P), bool)
     for dx in (-M, M):
         for dz in (-M, M): c = np.floor((P+[dx, dz]+131072)/8192).astype(int); ok &= N[np.clip(c[:, 1], 0, 39), np.clip(c[:, 0], 0, 39)]
-    out = np.zeros(len(EDG), bool); out[ei[~ok]] = True; out &= ~np.array([e[0] == 0 and e[3] == 1 and 6900 < e[6][:, 0].mean() < 19500 and 2900 < e[6][:, 1].mean() < 12500 for e in EDG]);   # the bridges between the cities cross open sea
+    out = np.zeros(len(EDG), bool); out[ei[~ok]] = True; out &= ~np.array([e[0] == 0 and e[3] == 1 and e[5] == 0 and e[6][:, 0].mean() > 900 and 2900 < e[6][:, 1].mean() < 12500 for e in EDG]);   # the bridges between the cities cross open sea
     n0 = len(EDG); EDG[:] = [e for e, o in zip(EDG, out) if not o]; log('beyond the detailed land', int(out.sum()), 'of', n0)
     deg = {}
     for e in EDG:
@@ -271,6 +274,7 @@ wl = np.where(vc <= 4, np.clip(3.4+(D-40)*.04, 3.4, 11.), np.clip(3.2+(D-40)*.03
 lo = np.where(B1, np.minimum(lo, base+np.where(big, 8+6.3*np.clip(vl, 1, 3), 9)), lo)   # a deck never climbs a hill it can cut through
 bay = B1 & (X[:, 0] > 700) & (X[:, 0] < 17600) & (X[:, 1] > 3300) & (X[:, 1] < 12000) & (vc == 0)   # the bay bridge rides high
 r = np.maximum(np.exp(-((np.hypot(X[:, 0]-3600, X[:, 1]-6100))/900)**2), np.exp(-((np.hypot(X[:, 0]-13200, X[:, 1]-7900))/900)**2)); lo[bay] = np.maximum(lo[bay], np.where(D[bay] > 200, 15+34*r[bay], 3)+np.where(vl[bay] >= 2, 8., 0.))
+jm = B1 & (vc == 4) & (np.asarray(shapely.distance(shapely.points(X), shapely.LineString(JAMSU))) < 1.5); lo[jm] = np.maximum(0, G[jm])+3.1; log('low bridge points', int(jm.sum()))
 hi = np.full(NV, 1e9); U1 = (vf == 2) & ~fixed; q = U1 & (D > 38); hi[q] = np.where(wat[q] < 0, G[q]-9, G[q]-6.2)
 # crossings between a flagged segment and anything on a lower level
 @nb.njit(cache=True)

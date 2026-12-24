@@ -3,6 +3,7 @@ import type { Engine } from '../core/engine';
 import { U, cam, tier } from '../core/shared';
 import { CURVE, LIT, PREC } from '../core/glsl';
 import { S } from '../game/body';
+import { lean, leanCanvas } from '../core/glx';
 /** Built ground: runways, aprons, race tracks and test lanes. One height function per strip feeds the picture and the tyres alike, so what you see is what the wheel rolls over. */
 export const K = { asphalt: 0, old: 1, slabs: 2, runway: 3, shoulder: 4, kerb: 5, gravel: 6, dirt: 7, grass: 8, sand: 9, snow: 10, ice: 11, mud: 12, wet: 13, tile: 14, cobble: 15, rock: 16, steel: 17, colour: 18, hump: 19, joint: 20, epoxy: 21, rumble: 22 } as const;
 const PHYS: number[] = [S.asphalt, S.asphalt, S.concrete, S.asphalt, S.asphalt, S.kerb, S.gravel, S.dirt, S.grass, S.sand, S.snow, S.ice, S.mud, S.asphalt, S.tile, S.slab, S.rock, S.metal, S.paint, S.paint, S.metal, S.concrete, S.asphalt];
@@ -101,8 +102,8 @@ export class Site {
     for (const B of this.paint.bufs.values()) if (B.i.length) this.part(e, B, m.paint, -1, true);
   }
   private part(e: Engine, B: Buf, mat: THREE.Material, lod: number, paint: boolean) {
-    const g = new THREE.BufferGeometry(); let lo = 1e9, hi = -1e9; const N = paint ? PV_N : V, f = new Float32Array(B.v); for (let i = 0; i < B.n; i++) { lo = Math.min(lo, f[i * N + 1]); hi = Math.max(hi, f[i * N + 1]); } const ib = new THREE.InterleavedBuffer(f, N); g.setAttribute('position', new THREE.InterleavedBufferAttribute(ib, 3, 0)); if (paint) { g.setAttribute('aE', new THREE.InterleavedBufferAttribute(ib, 4, 3)); g.setAttribute('aF', new THREE.InterleavedBufferAttribute(ib, 4, 7)); g.setAttribute('aC', new THREE.InterleavedBufferAttribute(ib, 4, 11)); } else { g.setAttribute('aN', new THREE.InterleavedBufferAttribute(ib, 3, 3)); g.setAttribute('aS', new THREE.InterleavedBufferAttribute(ib, 3, 6)); }
-    g.setIndex(new THREE.BufferAttribute(B.n > 65535 ? new Uint32Array(B.i) : new Uint16Array(B.i), 1)); const m = new THREE.Mesh(g, mat); m.frustumCulled = false; m.matrixAutoUpdate = false; m.matrixWorldAutoUpdate = false; m.renderOrder = paint ? 1 : -.5; e.scene.add(m); this.parts.push({ x: B.x, z: B.z, g, m, r: CS * .75 + 60, lod, y: (lo + hi) / 2, paint });
+    const g = new THREE.BufferGeometry(); let lo = 1e9, hi = -1e9; const N = paint ? PV_N : V, f = new Float32Array(B.v); for (let i = 0; i < B.n; i++) { lo = Math.min(lo, f[i * N + 1]); hi = Math.max(hi, f[i * N + 1]); } const ib = lean(new THREE.InterleavedBuffer(f, N)); g.setAttribute('position', new THREE.InterleavedBufferAttribute(ib, 3, 0)); if (paint) { g.setAttribute('aE', new THREE.InterleavedBufferAttribute(ib, 4, 3)); g.setAttribute('aF', new THREE.InterleavedBufferAttribute(ib, 4, 7)); g.setAttribute('aC', new THREE.InterleavedBufferAttribute(ib, 4, 11)); } else { g.setAttribute('aN', new THREE.InterleavedBufferAttribute(ib, 3, 3)); g.setAttribute('aS', new THREE.InterleavedBufferAttribute(ib, 3, 6)); }
+    g.setIndex(lean(new THREE.BufferAttribute(B.n > 65535 ? new Uint32Array(B.i) : new Uint16Array(B.i), 1))); B.v = []; B.i = []; g.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, (lo + hi) / 2, 0), CS); const m = new THREE.Mesh(g, mat); m.frustumCulled = false; m.matrixAutoUpdate = false; m.matrixWorldAutoUpdate = false; m.renderOrder = paint ? 1 : -.5; e.scene.add(m); this.parts.push({ x: B.x, z: B.z, g, m, r: CS * .75 + 60, lod, y: (lo + hi) / 2, paint });
   }
   private mesh(s: Strip, lod: number, get: (x: number, z: number) => Buf) {
     const p = s.p, du = (s.o.du || 4) * (lod ? 3 : 1);
@@ -112,7 +113,7 @@ export class Site {
   }
   /** shows what is near enough, with the right amount of detail */
   view(fr: THREE.Frustum, sp: THREE.Sphere) {
-    const q = tier.name === 'low' ? .6 : tier.name === 'mid' ? .8 : 1; for (const p of this.parts) { const X = p.x - cam.x, Z = p.z - cam.z, Y = p.y - cam.y, d = Math.max(0, Math.hypot(X, Z) - CS * .7), D = Math.hypot(d, Y); let on = p.paint ? D < 5200 * q : p.lod < 0 ? true : (this.tris.length ? p.lod === 0 : (D < 620 * q) === (p.lod === 0)); if (on) { if (D > 26000) on = false; sp.center.set(X, Y - (X * X + Z * Z) * 7.86e-8, Z); sp.radius = p.r; on = on && fr.intersectsSphere(sp); } p.m.visible = on; if (on) { const E = p.m.matrixWorld.elements; E[12] = X; E[13] = -cam.y; E[14] = Z; } }
+    const q = tier.name === 'low' ? .6 : tier.name === 'mid' ? .8 : 1; for (const p of this.parts) { const X = p.x - cam.x, Z = p.z - cam.z, Y = p.y - cam.y, d = Math.max(0, Math.hypot(X, Z) - CS * .7), D = Math.hypot(d, Y); let on = p.paint ? D < 5200 * q : p.lod < 0 ? true : (this.tris.length ? p.lod === 0 : (D < 620 * q) === (p.lod === 0)); if (on) { if (D > 26000) on = false; sp.center.set(X, Y - (X * X + Z * Z) * 7.86e-8, Z); sp.radius = p.r; on = on && fr.intersectsSphere(sp); } p.m.visible = on; if (on) { if (p.paint) letters(); const E = p.m.matrixWorld.elements; E[12] = X; E[13] = -cam.y; E[14] = Z; } }
   }
 }
 // ------------------------------------------------------------------------------------------------ paint
@@ -134,12 +135,15 @@ export class Paint {
   text(t: string, x: number, y: number, z: number, yaw: number, h: number, c: RGB = PAINT.white, wide = 1, bold = true) { const g = glyph(t, bold), w = h * g.a * wide / 2, fx = Math.sin(yaw), fz = -Math.cos(yaw), rx = -fz, rz = fx, B = this.get(x, z), q = (a: number, b: number, u: number, v: number) => this.vert(B, x + rx * w * a + fx * h / 2 * b, y + .004, z + rz * w * a + fz * h / 2 * b, 0, 0, 0, 0, u, v, 0, 1, c, 1); const a = q(-1, -1, g.u0, g.v1); q(1, -1, g.u1, g.v1); q(1, 1, g.u1, g.v0); q(-1, 1, g.u0, g.v0); B.i.push(a, a + 1, a + 2, a, a + 2, a + 3); return w * 2; }
 }
 // one shared sheet of lettering for the ground
-const GW = 2048, GH = 1024; let gcv: HTMLCanvasElement | null = null, gtx: THREE.CanvasTexture | null = null, gx = 4, gy = 4, gr = 0; const gm = new Map<string, { u0: number; v0: number; u1: number; v1: number; a: number }>();
+const GW = 2048; let gcx: CanvasRenderingContext2D | null = null, gtx: THREE.CanvasTexture | null = null, gx = 4, gy = 4, gr = 0; const GH = 1024, gm = new Map<string, { u0: number; v0: number; u1: number; v1: number; a: number }>(), gj: [string, string, number, number][] = [];
+/** the lettering painted on roads and runways, one picture for all of it */
 export const UGL = { value: null as THREE.Texture | null };
 function glyph(t: string, bold: boolean) {
-  const k = t + (bold ? '!' : ''), o = gm.get(k); if (o) return o; if (!gcv) { gcv = document.createElement('canvas'); gcv.width = GW; gcv.height = GH; const c = gcv.getContext('2d')!; c.fillStyle = '#000'; c.fillRect(0, 0, GW, GH); gtx = new THREE.CanvasTexture(gcv); gtx.flipY = false; gtx.generateMipmaps = true; gtx.minFilter = THREE.LinearMipmapLinearFilter; gtx.anisotropy = 8; UGL.value = gtx; }
-  const c = gcv.getContext('2d')!, H = 112; c.font = `${bold ? 700 : 500} ${H}px "Barlow Condensed","Pretendard","Noto Sans KR","Apple SD Gothic Neo","Malgun Gothic",sans-serif`; c.textBaseline = 'middle'; const w = Math.ceil(c.measureText(t).width) + 12; if (gx + w > GW - 4) { gx = 4; gy += gr + 6; gr = 0; } const h = Math.round(H * 1.02); c.fillStyle = '#fff'; c.fillText(t, gx + 6, gy + h / 2 + 5); const r = { u0: gx / GW, v0: gy / GH, u1: (gx + w) / GW, v1: (gy + h) / GH, a: w / h }; gx += w + 6; gr = Math.max(gr, h); gm.set(k, r); gtx!.needsUpdate = true; return r;
+  const k = t + (bold ? '!' : ''), o = gm.get(k); if (o) return o; if (!gcx) { const c = document.createElement('canvas'); c.width = c.height = 1; gcx = c.getContext('2d')!; }
+  const H = 112, font = `${bold ? 700 : 500} ${H}px "Barlow Condensed","Pretendard","Noto Sans KR","Apple SD Gothic Neo","Malgun Gothic",sans-serif`; gcx.font = font; const w = Math.ceil(gcx.measureText(t).width) + 12; if (gx + w > GW - 4) { gx = 4; gy += gr + 6; gr = 0; } const h = Math.round(H * 1.02); gj.push([t, font, gx + 6, gy + h / 2 + 5]); const r = { u0: gx / GW, v0: gy / GH, u1: (gx + w) / GW, v1: (gy + h) / GH, a: w / h }; gx += w + 6; gr = Math.max(gr, h); gm.set(k, r); if (gtx) { gtx.dispose(); gtx = null; UGL.value = null; } return r;
 }
+/** draws the lettering the first time any of it comes into view */
+function letters() { if (gtx) return; const cv = document.createElement('canvas'), q = tier.name === 'low' ? .5 : 1; cv.width = GW * q; cv.height = GH * q; const c = cv.getContext('2d')!; c.fillStyle = '#000'; c.fillRect(0, 0, cv.width, cv.height); c.scale(q, q); c.fillStyle = '#fff'; c.textBaseline = 'middle'; for (const [t, f, x, y] of gj) { c.font = f; c.fillText(t, x, y); } gtx = leanCanvas(new THREE.CanvasTexture(cv)); gtx.format = THREE.RedFormat; gtx.flipY = false; gtx.generateMipmaps = true; gtx.minFilter = THREE.LinearMipmapLinearFilter; gtx.anisotropy = 8; UGL.value = gtx; }
 // ------------------------------------------------------------------------------------------------ looks
 const BIAS = (k: string) => `float d = length(vP); vec4 c = projectionMatrix*viewMatrix*vec4(vR,1.); float k = ${k}+.005*smoothstep(120.,1500.,d); vec4 q = projectionMatrix*viewMatrix*vec4(vR*(1.-k),1.); c.z = q.z/q.w*c.w; gl_Position = c;`;
 const SV = PREC + CURVE + /* glsl */ `
