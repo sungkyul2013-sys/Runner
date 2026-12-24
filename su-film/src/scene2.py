@@ -16,6 +16,12 @@ BIG = '--' in sys.argv and json.loads(sys.argv[sys.argv.index('--') + 1]).get('w
 SUNAZ = dict(autumn_field_puresky=-36, belfast_sunset_puresky=-38, citrus_orchard_road_puresky=-29, evening_road_01_puresky=-37, farm_sunset=-37, grasslands_sunset=-36, harvest=-36, hay_bales=-36, hilly_terrain_01_puresky=-36, industrial_sunset_puresky=-36, kloofendal_overcast_puresky=-33, kloppenheim_06_puresky=-38, table_mountain_1_puresky=-49, the_sky_is_on_fire=-60)      # compass angle of each photographed sun before turning (measured by rendering the sky as a panorama)
 
 
+def sunaz(name): return next((v for k, v in SUNAZ.items() if k.startswith(name) or name.startswith(k)), 0.)
+
+
+def turned(c): return c.get('turn', sunaz(c['sky']) - c['sun'][0] if c.get('sun') else 0.)      # the photographed sun stands where the scene's sun stands
+
+
 def hdri(sc, name, strength=1., turn=0., folder=A + '/polyhaven/hdri', low=None, sat=1., tint=(1, 1, 1), tilt=None):
     """A photographed sky. turn: degrees about the vertical. tilt: (degrees, compass angle) raises that side of the horizon."""
     L = [q for q in sorted(os.listdir(folder)) if any(q.startswith(name + e) for e in ('_1k', '_8k', '_puresky_1k', '_puresky_8k')) or q.startswith(name) and name.endswith('k')]; f = f'{folder}/{L[-1 if BIG else 0]}'; w = bpy.data.worlds.new('sky'); w.use_nodes = True; t = w.node_tree; t.nodes.clear(); g = G(t); out = t.nodes.new('ShaderNodeOutputWorld'); tc = g.new('TexCoord'); mp = g.new('Mapping'); g.set(mp, 'Vector', tc.outputs['Generated'])
@@ -29,7 +35,7 @@ class Set:
     def man(s, take, x, y, yaw, frame=0, dz=0., name='m', **kw):
         """Stand him on the sheet facing `yaw` (degrees, 0 = +x)."""
         if not hasattr(s, 'mm'): s.mm = inkman.Man(R0 + '/paths.json')
-        z = np.load(f'{R0}/work/man4/{take}.npz'); r = z['o'][0][0]; h = float(s.sh.hill(np.array([x]), np.array([y]))[0]); M = Matrix.Translation((x, y, h + dz)) @ Matrix.Rotation(rad(yaw + 90), 4, 'Z') @ Matrix.Translation((-r[0], r[2], 0)); v = manview.View(s.mm, M, **kw); v.X, v.G, v.o = z['X'], z['G'], z['o']; tp = f'{R0}/work/man4/{take}_tunic.npz'; v.wear(np.load(tp)['X']) if os.path.exists(tp) else None; sp_ = f'{R0}/work/man4/{take}_scarf.npz'; v.muffle(np.load(sp_)['X'], R0 + '/actors/son/base.npz') if os.path.exists(sp_) else None; s.men[name] = v; s.pose(name, frame); s.ground_feet(v) if take.split('_')[0] != 'fall' else None; return v
+        fo = next((f'{R0}/work/{q}/{take}' for q in ('man5', 'man4') if all(os.path.exists(f'{R0}/work/{q}/{take}{e}.npz') for e in ('', '_tunic', '_scarf'))), f'{R0}/work/man4/{take}'); z = np.load(fo + '.npz'); r = z['o'][0][0]; h = float(s.sh.hill(np.array([x]), np.array([y]))[0]); M = Matrix.Translation((x, y, h + dz)) @ Matrix.Rotation(rad(yaw + 90), 4, 'Z') @ Matrix.Translation((-r[0], r[2], 0)); v = manview.View(s.mm, M, **kw); v.X, v.G, v.o = z['X'], z['G'], z['o']; tp = fo + '_tunic.npz'; v.wear(np.load(tp)['X']) if os.path.exists(tp) else None; sp_ = fo + '_scarf.npz'; v.muffle(np.load(sp_)['X'], R0 + '/actors/son/base.npz') if os.path.exists(sp_) else None; s.men[name] = v; s.pose(name, frame); s.ground_feet(v) if take.split('_')[0] != 'fall' else None; return v
     def ground_feet(s, v, press=.012):
         """Soles exactly on the paper: neither floating nor sunk."""
         bpy.context.view_layer.update(); g = []
@@ -116,7 +122,7 @@ def open_land(c, **sh):
     if c.get('lead') is not None:
         for nn in m.node_tree.nodes:
             if nn.name == 'lead_now': nn.outputs[0].default_value = c['lead']
-    if c.get('sky'): hdri(s.sc, c['sky'], c.get('sky_e', 1.), c.get('turn', 0.), sat=c.get('sky_sat', 1.), tint=c.get('sky_tint', (1, 1, 1)))
+    if c.get('sky'): hdri(s.sc, c['sky'], c.get('sky_e', 1.), turned(c), sat=c.get('sky_sat', 1.), tint=c.get('sky_tint', (1, 1, 1)))
     else: T.sky(s.sc, **c.get('grad', {}))
     if c.get('sun'): T.sun(s.sc, *c['sun'])
     for l in c.get('lamps', []): T.key(s.sc, *l)
@@ -201,7 +207,7 @@ def canyon(c):
     if c.get('fuzz', 2600): s.felt(c.get('fuzz', 2600), eye, c.get('frmax', 34.), 2., (math.atan2(at[1] - eye[1], at[0] - eye[0]), fv * .62))
     for i, b in enumerate(c.get('men', [])): s.man(b['take'], fx + b['at'][0], b['at'][1], b.get('yaw', -90.), b.get('frame', 0), dz=b.get('dz', 0.), name=f'm{i}', lantern=b.get('hand', 'left'), power=b.get('power', 1.), fuzz=b.get('nap', 0), dust=None if not b.get('dust') else s.dusting(b['dust']))
     s.beyond(c)
-    if c.get('sky'): hdri(s.sc, c['sky'], c.get('sky_e', 1.), c.get('turn', 0.), sat=c.get('sky_sat', 1.), tint=c.get('sky_tint', (1, 1, 1)))
+    if c.get('sky'): hdri(s.sc, c['sky'], c.get('sky_e', 1.), turned(c), sat=c.get('sky_sat', 1.), tint=c.get('sky_tint', (1, 1, 1)))
     else: T.sky(s.sc, **c.get('grad', {}))
     if c.get('sun'): T.sun(s.sc, *c['sun'])
     for l in c.get('lamps', []): T.key(s.sc, *l)

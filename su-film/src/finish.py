@@ -41,10 +41,15 @@ def blur(x, s):
     return cv2.GaussianBlur(x, (0, 0), s)
 
 
+def calm(a, u):
+    """Depth is a single sample per pixel, so it flickers where something is out of focus. There the haze is averaged; sharp edges stay."""
+    m = cv2.medianBlur(cv2.medianBlur(a, 5), 5); q = cv2.GaussianBlur((np.abs(a - m) > .02).astype(np.float32), (0, 0), 2.5 * max(u, .7)); q = np.clip((q - .02) / .10, 0, 1); q = cv2.GaussianBlur(cv2.dilate(q, np.ones((3, 3), np.uint8)), (0, 0), 1.5 * max(u, .7)); return (m * (1 - q) + cv2.GaussianBlur(a, (0, 0), 4.5 * max(u, .7)) * q).astype(np.float32)
+
+
 def finish(b, exposure=0., haze=None, bloom=.10, bloom_t=1.2, contrast=1.0, sat=1., punch=1., vignette=.28, grain=.009, tint=(1, 1, 1), shadow=(0, 0, 0), halation=.02, seed=0, dn=True, noise_haze=0., curve='film', white=5.5):
     x = denoise(b) if dn else b['rgb']; x = np.maximum(x, 0); h, w = x.shape[:2]; u = w / 960.
     if haze:       # [colour, start, distance to 63 %, max, share on the open sky]
-        col, d0, d1, mx = haze[:4]; z = np.minimum(b['z'], 1e5); a = (1 - np.exp(-np.maximum(z - d0, 0) / d1)) * mx; a = np.where(z > 5e4, a * (haze[4] if len(haze) > 4 else 1.), a).astype(np.float32); a = cv2.GaussianBlur(a, (0, 0), .8 * u)[..., None]; col = np.array(col, np.float32)
+        col, d0, d1, mx = haze[:4]; z = np.minimum(b['z'], 1e5); a = (1 - np.exp(-np.maximum(z - d0, 0) / d1)) * mx; a = np.where(z > 5e4, a * (haze[4] if len(haze) > 4 else 1.), a).astype(np.float32); a = calm(a, u)[..., None]; col = np.array(col, np.float32)
         if len(haze) > 5: cool, gx, gw = haze[5:8]; f = np.exp(-((np.arange(w) / w - gx) / gw) ** 2)[None, :, None].astype(np.float32); col = col * f + np.array(cool, np.float32) * (1 - f)          # warm where the sun stands, cool away from it
         x = x * (1 - a) + col * a
     x = x * 2. ** exposure * np.array(tint, np.float32); hot = np.minimum(np.maximum(x - bloom_t, 0), 60.); g = sum(blur(hot, s * u) * k for s, k in ((3, .30), (9, .28), (28, .22), (80, .20))); x = x + g * bloom * 4; x[..., 0] += blur(hot, 5 * u)[..., 0] * halation * 4
