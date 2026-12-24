@@ -1,6 +1,7 @@
 """Joins the road extracts of all pieces into one network: seams, bay bridge, heights, cell bundles and the global graph.
 usage: roads_build.py OUT"""
 import sys, json, time, struct, zlib, base64, numpy as np, numba as nb, shapely, scipy.sparse as sp, scipy.sparse.linalg as spl
+from scipy.spatial import cKDTree; from scipy.sparse.csgraph import connected_components
 from world import SRC, BAY, FUJI, SEOUL
 from roads import SPEC, dom_at
 import hgrid as HG
@@ -28,6 +29,15 @@ for pi, p in enumerate((BAY, FUJI, SEOUL)):
             if i1 > i0: EDG.append([c, li, on, int(fl[a]), int(lv[a]), pi, q[i0:i1+1, :2]])
 EDG = [e for e in EDG if len(e[6]) > 2 or np.hypot(*(e[6][-1]-e[6][0])) > .3]
 log('edges', len(EDG))
+def snap(R=.36):
+    """ends that lie within a hand's breadth of each other are one and the same crossing. Rounding alone tore every hundredth of them apart, and each half then got a height of its own"""
+    P = np.array([q for e in EDG for q in (e[6][0], e[6][-1])]); u, inv = np.unique(P, axis=0, return_inverse=True); inv = inv.ravel(); pr = cKDTree(u).query_pairs(R, output_type='ndarray')
+    _, lab = connected_components(sp.coo_matrix((np.ones(len(pr)), (pr[:, 0], pr[:, 1])), shape=(len(u),)*2), directed=False); n = np.bincount(lab); c = np.stack([np.bincount(lab, u[:, k])/n for k in (0, 1)], 1); c = np.round(c*20)/20; T = c[lab[inv]]; mv = 0
+    for i, e in enumerate(EDG):
+        a, b = T[2*i], T[2*i+1]
+        if (e[6][0] != a).any() or (e[6][-1] != b).any(): e[6] = e[6].copy(); e[6][0] = a; e[6][-1] = b; mv += 1
+    EDG[:] = [e for e in EDG if len(e[6]) > 2 or (e[6][0] != e[6][-1]).any()]; log('snapped', len(u), 'ends to', len(c), 'crossings; edges touched', mv)
+snap()
 # ---------------------------------------------------------------- bay bridge: the bay tunnel becomes a bridge and carries on to the other city
 br = [e for e in EDG if e[0] == 0 and e[5] == 0 and e[6][:, 0].mean() > 900 and e[6][:, 1].mean() > 3300]
 for e in br:
@@ -74,7 +84,102 @@ for c, i, j in C:
     us[i] = us.get(i, 0)+use; us[j] = us.get(j, 0)+use; L.append(ls); e = EDG[S[i][1]]; f = EDG[S[j][1]]
     if (OS[i] and not WS[i]) or (not OS[i] and OS[j] and WS[j]): P = P[::-1]
     EDG.append([int(max(e[0], f[0])), 0, int(one), 1 if cr else 0, cr, 0 if PS[j] == 1 else int(PS[j]), P]); n += 1
-log('seam connectors', n, 'of', len(S), 'ends')
+log('seam connectors', n, 'of', len(S), 'ends'); snap()
+# ---------------------------------------------------------------- no roads where the detailed land ends, none that run out into the sea
+def trim():
+    near = {tuple(c) for c in json.load(open(f'{sys.argv[1]}/near.idx'))}; ln = np.array([len(e[6]) for e in EDG]); P = np.concatenate([e[6] for e in EDG]); ei = np.repeat(np.arange(len(EDG)), ln); C = np.floor((P+131072)/8192).astype(int); N = np.zeros((40, 40), bool)
+    for c in near: N[c[1], c[0]] = True
+    M = 60; ok = np.ones(len(P), bool)
+    for dx in (-M, M):
+        for dz in (-M, M): c = np.floor((P+[dx, dz]+131072)/8192).astype(int); ok &= N[np.clip(c[:, 1], 0, 39), np.clip(c[:, 0], 0, 39)]
+    out = np.zeros(len(EDG), bool); out[ei[~ok]] = True; out &= ~np.array([e[0] == 0 and e[3] == 1 and 6900 < e[6][:, 0].mean() < 19500 and 2900 < e[6][:, 1].mean() < 12500 for e in EDG]);   # the bridges between the cities cross open sea
+    n0 = len(EDG); EDG[:] = [e for e, o in zip(EDG, out) if not o]; log('beyond the detailed land', int(out.sum()), 'of', n0)
+    deg = {}
+    for e in EDG:
+        for q in (e[6][0], e[6][-1]): k = key(q); deg[k] = deg.get(k, 0)+1
+    inc_ = {}
+    for i, e in enumerate(EDG):
+        for q in (0, 1): inc_.setdefault(key(e[6][-q]), []).append(i)
+    stub = set()                                                   # a scrap of road between the edge of the map and a tunnel would hold the tunnel up in the air
+    for i, e in enumerate(EDG):
+        if e[3] != 0 or e[0] > 4: continue
+        for q in (0, 1):
+            if deg[key(e[6][-q])] == 1 and deg[key(e[6][q-1])] == 2 and all(EDG[j][3] == 2 for j in inc_[key(e[6][q-1])] if j != i): stub.add(i)
+    for i in stub:
+        for q in (0, 1): deg[key(EDG[i][6][-q])] -= 1
+    EDG[:] = [e for i, e in enumerate(EDG) if i not in stub]; log('scraps in front of tunnels', len(stub))
+    ends_ = np.array([q for e in EDG for q in (e[6][0], e[6][-1])]); w = water(ends_[:, 0], ends_[:, 1]).reshape(-1, 2); at = {}; work = []
+    for i, e in enumerate(EDG):
+        for q in (0, 1):
+            if w[i, q] < 0:
+                k = key(e[6][-q]); at.setdefault(k, []).append((i, q))
+                if deg[k] == 1: work.append((i, q))
+    dead = set(); km = 0.; cutn = 0
+    while work:
+        i, q = work.pop()
+        if i in dead: continue
+        e = EDG[i]; p = e[6] if q == 0 else e[6][::-1]; k0 = key(p[0])
+        if deg.get(k0, 0) != 1: continue
+        s_ = np.append(0, np.cumsum(np.hypot(*np.diff(p, axis=0).T))); L = s_[-1]; t = np.linspace(0, L, max(3, int(L/4)+1)); x = np.interp(t, s_, p[:, 0]); z = np.interp(t, s_, p[:, 1]); dry = np.nonzero(water(x, z) >= 5)[0]
+        if len(dry) and e[3] == 0 and L-t[dry[0]] > 14:            # back to the shore
+            c = t[dry[0]]; km += c; cutn += 1; n = np.vstack([[np.interp(c, s_, p[:, 0]), np.interp(c, s_, p[:, 1])], p[s_ > c+.5]]); n[0] = np.round(n[0]*20)/20; deg[k0] = 0; k = key(n[0]); deg[k] = deg.get(k, 0)+1; e[6] = n if q == 0 else n[::-1]; continue
+        if len(dry) and e[3] != 0 and L > 1500: continue           # the bridges between the cities
+        dead.add(i); km += L; k1 = key(p[-1]); deg[k0] = 0; deg[k1] -= 1
+        if deg[k1] == 1:
+            for j, r_ in at.get(k1, []):
+                if j != i and j not in dead: work.append((j, r_))
+    EDG[:] = [e for i, e in enumerate(EDG) if i not in dead]; log('running out into the water: dropped', len(dead), 'cut back', cutn, 'km', round(km/1000, 1))
+trim()
+# ---------------------------------------------------------------- roads over open water that the source does not call bridges
+def afloat():
+    n0 = len(EDG); new = []; tot = 0.; big = []
+    ln = np.array([len(e[6]) for e in EDG]); P = np.concatenate([e[6] for e in EDG]); o = np.append(0, np.cumsum(ln)); wv = water(P[:, 0], P[:, 1]); sg = np.append(np.hypot(*np.diff(P, axis=0).T), 0); hit = np.zeros(len(EDG), bool); m = np.minimum(wv[:-1], wv[1:]) < 8; ei = np.repeat(np.arange(len(EDG)), ln); hit[ei[:-1][m & (ei[:-1] == ei[1:])]] = True
+    lon = np.nonzero(sg > 24)[0]; lon = lon[ei[lon] == ei[np.minimum(lon+1, len(P)-1)]]
+    for q in (.25, .5, .75): mid = P[lon]+(P[lon+1]-P[lon])*q; hit[ei[lon[water(mid[:, 0], mid[:, 1]) < 0]]] = True
+    for i in np.nonzero(hit)[0]:
+        e = EDG[i]
+        if e[3] != 0: continue
+        p = e[6]; s = np.append(0, np.cumsum(np.hypot(*np.diff(p, axis=0).T))); L = s[-1]
+        if L < 10: continue
+        t = np.linspace(0, L, max(3, int(L/4)+1)); x = np.interp(t, s, p[:, 0]); z = np.interp(t, s, p[:, 1]); w = water(x, z); a = w < -5
+        if not a.any(): continue
+        runs = []; k = 0
+        while k < len(t):
+            if a[k]:
+                j = k
+                while j+1 < len(t) and a[j+1]: j += 1
+                runs.append([k, j]); k = j+1
+            else: k += 1
+        for q in runs:                                            # out to dry land, a little way up the bank
+            while q[0] > 0 and w[q[0]] < 3: q[0] -= 1
+            while q[1] < len(t)-1 and w[q[1]] < 3: q[1] += 1
+        mer = [runs[0]]
+        for q in runs[1:]:
+            if t[q[0]]-t[mer[-1][1]] < 26: mer[-1][1] = max(q[1], mer[-1][1])
+            else: mer.append(q)
+        cuts = []
+        for u, v in mer:
+            a0, b0 = t[u], t[v]
+            if b0-a0 < 22 and not (a0 == 0 or b0 == L): continue
+            if b0-a0 < 8: continue
+            cuts.append((0. if a0 < 9 else a0, L if L-b0 < 9 else b0))
+        if not cuts: continue
+        at = lambda c, d: np.vstack([[np.interp(c, s, p[:, 0]), np.interp(c, s, p[:, 1])], p[(s > c+.5) & (s < d-.5)], [np.interp(d, s, p[:, 0]), np.interp(d, s, p[:, 1])]]) if c > 0 or d < L else p
+        x0 = 0.; out = []
+        for c, d in cuts:
+            if c > x0: out.append((0, x0, c))
+            out.append((1, c, d)); x0 = d; tot += d-c; big.append((d-c, np.round([np.interp((c+d)/2, s, p[:, 0]), np.interp((c+d)/2, s, p[:, 1])]).astype(int).tolist(), e[0]))
+        if x0 < L: out.append((0, x0, L))
+        for k, (f, c, d) in enumerate(out):
+            q = at(c, d).copy()
+            if c > 0: q[0] = np.round(q[0]*20)/20
+            if d < L: q[-1] = np.round(q[-1]*20)/20
+            n = e[:6]+[q]
+            if f: n[3] = 1; n[4] = 1
+            if k: new.append(n)
+            else: EDG[i] = n
+    EDG.extend(new); big.sort(reverse=True); log('over water without a bridge: pieces', len(big), 'km', round(tot/1000, 1), 'longest', [(round(a), b, c) for a, b, c in big[:14]])
+afloat()
 # ---------------------------------------------------------------- merge chains through plain degree-2 nodes
 inc = {}
 for i, e in enumerate(EDG):
@@ -114,7 +219,7 @@ X = np.zeros((NV, 2)); X[vid] = co; seg = np.nonzero(ix[1:] == ix[:-1])[0]; su, 
 cls, link, oneway, flag, levl, piece = A_.T; SL = np.array([.045, .06, .075, .09, .11, .14, .16]); ss = SL[cls[se]]; ss = np.where(link[se] > 0, np.maximum(ss, .075), ss)
 G = ground(X[:, 0], X[:, 1]); wat = water(X[:, 0], X[:, 1])
 deg = np.zeros(nn, int); np.add.at(deg, vid[off[:-1]], 1); np.add.at(deg, vid[off[1:]-1], 1)
-fixed = np.zeros(NV, bool); f0 = flag[se] == 0; fixed[su[f0]] = True; fixed[sv[f0]] = True; ends1 = np.zeros(NV, bool); ends1[:nn] = deg == 1; fixed |= ends1
+fixed = np.zeros(NV, bool); f0 = flag[se] == 0; fixed[su[f0]] = True; fixed[sv[f0]] = True; tun = np.zeros(NV, bool); tun[su[flag[se] == 2]] = True; tun[sv[flag[se] == 2]] = True; ends1 = np.zeros(NV, bool); ends1[:nn] = deg == 1; fixed |= ends1 & ~tun
 vf = np.zeros(NV, np.int32); vl = np.zeros(NV, np.int32); vc = np.full(NV, 9)
 for F in (1, 2): m = flag[se] == F; vf[su[m]] = F; vf[sv[m]] = F
 np.maximum.at(vl, su, np.abs(levl[se])*(flag[se] > 0)); np.maximum.at(vl, sv, np.abs(levl[se])*(flag[se] > 0)); np.minimum.at(vc, su, cls[se]); np.minimum.at(vc, sv, cls[se])
@@ -162,7 +267,7 @@ M = sp.csc_matrix((np.concatenate(val+[dia+1e-9]), (np.concatenate(rows+[np.aran
 D = np.where(fixed, 0., 1e9); D[(vf == 0)] = 0; dist(D, su, sv, sd, m, 4000)
 # lower bounds for bridges
 lo = np.full(NV, -1e9); B1 = (vf == 1) & ~fixed; big = vc <= 1
-lo[B1] = np.where(wat[B1] < 0, np.maximum(3.2, G[B1]+3.2), G[B1]+1.0); q = B1 & (big | (vl >= 2)) & (D > 45); lo[q] = np.maximum(lo[q], G[q]+6.3*np.clip(vl[q], 1, 3))
+wl = np.where(vc <= 4, np.clip(3.4+(D-40)*.04, 3.4, 11.), np.clip(3.2+(D-40)*.03, 3.2, 6.)); lo[B1] = np.where(wat[B1] < 0, np.maximum(0, G[B1])+wl[B1], G[B1]+1.0); q = B1 & (big | (vl >= 2)) & (D > 45); lo[q] = np.maximum(lo[q], G[q]+6.3*np.clip(vl[q], 1, 3))
 lo = np.where(B1, np.minimum(lo, base+np.where(big, 8+6.3*np.clip(vl, 1, 3), 9)), lo)   # a deck never climbs a hill it can cut through
 bay = B1 & (X[:, 0] > 700) & (X[:, 0] < 17600) & (X[:, 1] > 3300) & (X[:, 1] < 12000) & (vc == 0)   # the bay bridge rides high
 r = np.maximum(np.exp(-((np.hypot(X[:, 0]-3600, X[:, 1]-6100))/900)**2), np.exp(-((np.hypot(X[:, 0]-13200, X[:, 1]-7900))/900)**2)); lo[bay] = np.maximum(lo[bay], np.where(D[bay] > 200, 15+34*r[bay], 3)+np.where(vl[bay] >= 2, 8., 0.))
@@ -202,20 +307,60 @@ def cross(P, u, v, lev, sel, cell, x0, z0, nx, nz):
 sl = levl[se].astype(np.int64); sl = np.where((flag[se] == 1) & (sl < 1), 1, np.where((flag[se] == 2) & (sl > -1), -1, np.where(flag[se] == 0, 0, sl)))
 x0, z0 = X.min(0)-10; nx, nz = ((X.max(0)-X.min(0)+20)/48).astype(int)+1
 C1 = np.array(cross(X, su, sv, sl, sl > 0, 48., x0, z0, nx, nz)); C2 = np.array(cross(X, su, sv, sl, sl == 0, 48., x0, z0, nx, nz)); log('crossings over', len(C1), 'under', len(C2))
+@nb.njit(cache=True)
+def stacked(P, u, v, lev, wid, sel, vlev, vwid, cell, x0, z0, nx, nz):
+    cnt = np.zeros(nx*nz+1, np.int64); ns = len(u)
+    def rng(k):
+        a = P[u[k]]; b = P[v[k]]; w = wid[k]+12.
+        return max(int((min(a[0], b[0])-w-x0)/cell), 0), min(int((max(a[0], b[0])+w-x0)/cell), nx-1), max(int((min(a[1], b[1])-w-z0)/cell), 0), min(int((max(a[1], b[1])+w-z0)/cell), nz-1)
+    for k in range(ns):
+        a, b, c, d = rng(k)
+        for j in range(c, d+1):
+            for i in range(a, b+1): cnt[j*nx+i+1] += 1
+    cnt = np.cumsum(cnt); fill = cnt[:-1].copy(); items = np.empty(cnt[-1], np.int32)
+    for k in range(ns):
+        a, b, c, d = rng(k)
+        for j in range(c, d+1):
+            for i in range(a, b+1): items[fill[j*nx+i]] = k; fill[j*nx+i] += 1
+    out = []
+    for q in range(len(sel)):
+        i = sel[q]; p = P[i]; gx = int((p[0]-x0)/cell); gz = int((p[1]-z0)/cell); best = -1
+        for z in range(cnt[gz*nx+gx], cnt[gz*nx+gx+1]):
+            k = items[z]
+            if lev[k] >= vlev[i] or u[k] == i or v[k] == i: continue
+            a = P[u[k]]; r = P[v[k]]-a; l2 = r[0]*r[0]+r[1]*r[1]+1e-9; t = ((p[0]-a[0])*r[0]+(p[1]-a[1])*r[1])/l2
+            if t < 0 or t > 1: continue
+            dx = p[0]-a[0]-r[0]*t; dz = p[1]-a[1]-r[1]*t
+            if np.sqrt(dx*dx+dz*dz) < wid[k]+vwid[i]-1.6: out.append((float(i), float(k), t))
+    return out
+from roads_pack import half
+hwv = np.array([half(c, o) for c, o in zip(cls, oneway)]); vw = np.zeros(NV); np.maximum.at(vw, su, hwv[se]); np.maximum.at(vw, sv, hwv[se]); vlv = np.zeros(NV, np.int64); fd = flag[se] == 1; np.maximum.at(vlv, su[fd], np.maximum(levl[se][fd], 1)); np.maximum.at(vlv, sv[fd], np.maximum(levl[se][fd], 1))
+C3 = np.array(stacked(X, su, sv, np.where(flag[se] == 2, -1, np.where(flag[se] == 1, np.maximum(levl[se], 1), 0)).astype(np.int64), hwv[se], np.nonzero(B1 & (D > 55))[0], vlv, vw, 48., x0, z0, nx, nz)); C3 = C3[flag[se[C3[:, 1].astype(int)]] != 2]; log('decks above other roads: points', len(C3))
 ss = np.maximum(ss, np.abs(np.where(f0, gs[su]-gs[sv], base[su]-base[sv]))/sd+.012)          # steep natural roads stay as they are
+UPC = np.array([9., 8., 7., 6., 5., 4., 4., 0, 0, 0]); DNC = np.array([8., 8., 7., 6., 5., 3., 3., 0, 0, 0]); SX = np.array([.07, .08, .095, .11, .125, .15, .17]); sx = np.where(f0, np.maximum(ss, .17), np.maximum(SX[cls[se]], ss)); gv = vf == 0; jn = np.zeros(NV, bool); jn[su[f0]] = True; jn[sv[f0]] = True   # jn: touched by a road on the ground
+cap = np.where(jn | gv, gs+UPC[vc], 1e9); t = -cap; upprop(t, su, sv, sd, sx, 900); cap = -t; cut = np.where(jn | gv, gs-DNC[vc], -1e9); upprop(cut, su, sv, sd, sx, 900); cap = np.maximum(cap, np.where(jn | gv, gs, -1e9)); cut = np.minimum(cut, np.where(jn | gv, gs, 1e9))
 h = np.where(vf == 0, gs, np.where(fixed, gs, base)); h = np.maximum(h, np.where(vf == 1, lo, -1e9)); CLR = 6.4
 k1, t1, o1, e1 = C1[:, 0].astype(int), C1[:, 1], C1[:, 2].astype(int), C1[:, 3]
 for it in range(5):
-    hu = np.where(vf == 0, np.minimum(h, gs+1.5), h); under = hu[su[o1]]*(1-e1)+hu[sv[o1]]*e1; need = under+CLR-.0; cur = h[su[k1]]*(1-t1)+h[sv[k1]]*t1; add = np.clip(need-cur, 0, 26)
+    hu = np.where(vf == 0, np.minimum(h, gs+1.5), np.where(vf == 2, np.minimum(h, G-1.), h)); under = hu[su[o1]]*(1-e1)+hu[sv[o1]]*e1; need = under+CLR-.0; cur = h[su[k1]]*(1-t1)+h[sv[k1]]*t1; add = np.clip(need-cur, 0, 26)
     for a in (su[k1], sv[k1]): np.maximum.at(h, a, h[a]+add); np.maximum.at(lo, a, h[a]-.05)
-    n_ = upprop(h, su, sv, sd, ss, 600); log('over pass', it, 'raised', int((add > .1).sum()), 'sweeps', n_)
+    k3, o3, t3 = C3[:, 0].astype(int), C3[:, 1].astype(int), C3[:, 2]; hu = np.where(vf == 0, np.minimum(h, gs+1.5), h); np.maximum.at(h, k3, hu[su[o3]]*(1-t3)+hu[sv[o3]]*t3+CLR); np.maximum.at(lo, k3, h[k3]-.05)
+    h = np.minimum(h, cap); n_ = upprop(h, su, sv, sd, ss, 600); h = np.minimum(h, cap); log('over pass', it, 'raised', int((add > .1).sum()), 'sweeps', n_)
+for it in range(3):
+    top_ = h[su[k1]]*(1-t1)+h[sv[k1]]*t1; lw = h[su[o1]]*(1-e1)+h[sv[o1]]*e1; dn = np.clip(lw+5.2-top_, 0, 8)*((top_-lw) > -4.5); hh = h.copy()
+    for a in (su[o1], sv[o1]): mm = vf[a] != 2; np.minimum.at(hh, a[mm], (h[a]-dn)[mm])
+    hh = np.maximum(hh, cut); t = -hh; upprop(t, su, sv, sd, np.maximum(ss, .1), 200); hh = np.maximum(-t, cut); log('under pass', it, 'too low', int((dn > .3).sum()), 'lowered', int((hh < h-.05).sum())); h = np.where(hh < h, hh, h)
 # tunnels pull down
 w_ = np.nonzero(U1)[0]; w_ = w_[np.argsort((np.minimum(np.minimum(base, h), hi)-G)[w_]+np.where(G[w_] > 60, 1e4, 0))[:3]]; log('deep tunnels', np.round(X[w_]).tolist(), 'base', np.round(base[w_], 1).tolist(), 'h', np.round(h[w_], 1).tolist(), 'hi', np.round(hi[w_], 1).tolist(), 'G', np.round(G[w_], 1).tolist())
 hi2 = hi.copy(); hh = np.where(U1, np.minimum(np.minimum(base, h), hi), h)
 if len(C2):
     k2, t2, o2, e2 = C2[:, 0].astype(int), C2[:, 1], C2[:, 2].astype(int), C2[:, 3]; ov = hh[su[k2]]*(1-t2)+hh[sv[k2]]*t2; lim = ov-CLR
     for a in (su[o2], sv[o2]): mm = vf[a] == 2; np.minimum.at(hh, a[mm], lim[mm])
-t = -hh; upprop(t, su, sv, sd, ss, 600); hh = -t; h = np.where(np.abs(hh-h) > 1e-6, hh, h)
-lo = np.where(vf == 1, lo, -1e9); relax(h, h.copy(), np.zeros(NV, bool), su, sv, sd, np.where(vf == 0, .25, .02), 30, np.where(vf == 1, np.minimum(lo, h), -1e9), np.where(vf == 2, h+.3, 1e9)); q = (vf == 0); w_ = np.argsort(-(h-gs)*q)[:4]; log('worst lift at', np.round(X[w_]).tolist(), np.round((h-gs)[w_], 1).tolist()); w_ = np.argsort((h-gs)*q)[:4]; log('worst cut at', np.round(X[w_]).tolist(), np.round((h-gs)[w_], 1).tolist()); log('lift pct', np.round(np.percentile((h-gs)[q], [.01, .1, 1, 50, 99, 99.9, 99.99]), 1))
+hh = np.maximum(hh, cut); t = -hh; upprop(t, su, sv, sd, ss, 600); hh = np.maximum(-t, cut); h = np.where(np.abs(hh-h) > 1e-6, hh, h)
+lo = np.where(vf == 1, lo, -1e9); relax(h, h.copy(), np.zeros(NV, bool), su, sv, sd, np.where(vf == 0, .25, .02), 30, np.where(vf == 1, np.minimum(lo, h), cut), np.where(vf == 2, h+.3, cap)); q = (vf == 0); w_ = np.argsort(-(h-gs)*q)[:4]; log('worst lift at', np.round(X[w_]).tolist(), np.round((h-gs)[w_], 1).tolist()); w_ = np.argsort((h-gs)*q)[:4]; log('worst cut at', np.round(X[w_]).tolist(), np.round((h-gs)[w_], 1).tolist()); log('lift pct', np.round(np.percentile((h-gs)[q], [.01, .1, 1, 50, 99, 99.9, 99.99]), 1))
 log('heights done; lift max', float((h-gs)[vf == 0].max()), 'cut', float((h-gs)[vf == 0].min()))
+for nm, K_, up in (('over', C1, 1), ('under', C2, 0)):
+    a_, ta, b_, tb = K_[:, 0].astype(int), K_[:, 1], K_[:, 2].astype(int), K_[:, 3]; top_ = h[su[a_]]*(1-ta)+h[sv[a_]]*ta; low = h[su[b_]]*(1-tb)+h[sv[b_]]*tb; cl = top_-low; xy = X[su[a_]]*(1-ta[:, None])+X[sv[a_]]*ta[:, None]; o = np.argsort(cl); log(nm, 'crossings', len(cl), 'clearance pct', np.round(np.percentile(cl, [.5, 1, 2, 5, 10, 50, 99]), 1).tolist(), 'below 4.2 m', int((cl < 4.2).sum()), 'really in the way', int((np.abs(cl) < 4.2).sum()), [(np.round(xy[i]).tolist(), round(float(cl[i]), 1), int(cls[se[a_[i]]]), int(cls[se[b_[i]]])) for i in np.nonzero(np.abs(cl) < 4.2)[0][::25]], [(np.round(xy[i]).tolist(), round(float(cl[i]), 1), int(cls[se[a_[i]]]), int(cls[se[b_[i]]])) for i in o[:12]])
+q = (vf == 1) & ~fixed; w_ = np.argsort(-(h-G)*q)[:12]; log('highest decks', [(np.round(X[i]).tolist(), round(float(h[i]-G[i]), 1)) for i in w_])
+wd = q & (wat < 0); w_ = np.argsort(np.where(wd, h-G, 1e9))[:200]; log('decks over water', int(wd.sum()), 'under 2.5 m above it', int((wd & (h-G < 2.5)).sum()), 'under 0', int((wd & (h-G < 0)).sum()), [(np.round(X[i]).tolist(), round(float(h[i]-G[i]), 1), round(float(G[i]), 1)) for i in w_[::20]])
 np.savez(f'{SRC}/net.npz', co=co, off=off, vid=vid, h=h[vid], g=G[vid], A=A_, deg=deg, nn=nn); log('saved', ne, 'edges')

@@ -4,7 +4,7 @@ export const DR = { BLADE: 14, AWNING: 15, ACU: 16, TANK: 17, ROOFAC: 18, STAIR:
 interface Face { x: number; z: number; nx: number; nz: number; half: number; d: number; k: number } // k: kerb sample index
 /** records of eight: type, x, y, z, angle (local +z looks along the angle), a, b, c */
 export function dress(C: Cell, k: number, h: Float32Array, kr: boolean): Float32Array {
-  const g = new HG(h), lots = new Lots(C, k, g), mk = new Mask(C, k), B = buildings(C, k, g, kr), ox = (k & 7) * CH, oz = (k >> 3) * CH, out: number[] = [], N = 270, G = new Int32Array(N * N).fill(-1), D = new Float32Array(N * N).fill(99), S: number[] = [];
+  const g = new HG(h), lots = new Lots(C, k, g), mk = new Mask(C, k, g), B = buildings(C, k, g, kr), ox = (k & 7) * CH, oz = (k >> 3) * CH, out: number[] = [], N = 270, G = new Int32Array(N * N).fill(-1), D = new Float32Array(N * N).fill(99), S: number[] = [];
   const add = (t: number, x: number, y: number, z: number, a: number, p = 0, q = 0, r = 0) => { if (t >= DR.WALL && t !== DR.PIPE && t !== DR.CANOPY && mk.on(x, z)) return; out.push(t, x, y, z, a, p, q, r); };
   const cx = k & 7, cz = k >> 3;
   for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) { if (cx + a < 0 || cx + a > 7 || cz + b < 0 || cz + b > 7) continue; for (const id of C.byCh[(cz + b) * 8 + cx + a]) {

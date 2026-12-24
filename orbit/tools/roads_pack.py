@@ -38,7 +38,7 @@ def main(out):
             if hw[i] > top[q, 0]: top[q, 1] = top[q, 0]; top[q, 0] = hw[i]
             elif hw[i] > top[q, 1]: top[q, 1] = hw[i]
     log('nodes', nn, 'signals', sig.sum(), 'crossings', zeb.sum()); cells = {}
-    P = np.round(co*4).astype(np.int64); Y = np.round(h*16).astype(np.int64)
+    P = np.round(co*4).astype(np.int64); Y = np.round(h*16).astype(np.int64); PC = []
     for i in range(ne):
         idx = np.nonzero(keep[off[i]:off[i+1]])[0]+off[i]
         if len(idx) < 2: continue
@@ -50,11 +50,40 @@ def main(out):
             return min(int(round(r*4)), 255), (1 if zeb[q] and main_ else 0) | (2 if legs[q] >= 3 and main_ else 0) | (4 if sig[q] and main_ else 0) | (8 if legs[q] == 1 else 0) | (32 if legs[q] >= 3 else 0)
         E0, E1 = endinfo(a[i]), endinfo(b[i])
         for k, (u, v) in enumerate(zip(cut[:-1], cut[1:])):
-            w = idx[u:v+1]; q = P[w]; m = q[len(q)//2]; ce = (int((m[0]/4+HALF)//8192), int((m[1]/4+HALF)//8192)); x0 = (ce[0]*8192-HALF+4096)*4; z0 = (ce[1]*8192-HALF+4096)*4
-            e0 = E0 if k == 0 else (0, 16); e1 = E1 if k == len(cut)-2 else (0, 16); C = cells.setdefault(ce, dict(a=[], n=[], x=[], z=[], y=[]))
-            C['a'] += [c | li << 3 | on << 4 | f << 5 | (128 if hasy[i] else 0), (lv+8) | (pc << 4) | ((nc > 1) << 7), e0[0], e1[0], e0[1], e1[1]]; C['n'].append(len(w))
-            C['x'].append(np.r_[q[0, 0]-x0, np.diff(q[:, 0])]); C['z'].append(np.r_[q[0, 1]-z0, np.diff(q[:, 1])])
-            if hasy[i]: yy = Y[w]; C['y'].append(np.r_[yy[0], np.diff(yy)])
+            w = idx[u:v+1]; q = P[w]; m = q[len(q)//2]; ce = (int((m[0]/4+HALF)//8192), int((m[1]/4+HALF)//8192)); e0 = E0 if k == 0 else (0, 16); e1 = E1 if k == len(cut)-2 else (0, 16)
+            PC.append((ce, w, c | li << 3 | on << 4 | f << 5 | (128 if hasy[i] else 0), (lv+8) | (pc << 4), e0, e1, float(s[v]-s[u])))
+    # a cell also gets the roads of its neighbours that touch it, marked as guests: they shape the crossings on the border but are drawn by their own cell
+    NODE = {}; guests = {}
+    for j, pc_ in enumerate(PC):
+        w = pc_[1]
+        for q in (w[0], w[-1]): NODE.setdefault((int(P[q, 0]), int(P[q, 1])), []).append(j)
+    for l in NODE.values():
+        ho = {PC[j][0] for j in l}
+        if len(ho) < 2: continue
+        for ce in ho:
+            G_ = guests.setdefault(ce, set()); todo = [j for j in l if PC[j][0] != ce]
+            for _ in range(3):
+                nx = []
+                for j in todo:
+                    if j in G_: continue
+                    G_.add(j)
+                    if PC[j][6] < 110:
+                        for q in (PC[j][1][0], PC[j][1][-1]): nx += [k for k in NODE[(int(P[q, 0]), int(P[q, 1]))] if PC[k][0] != ce and k not in G_]
+                todo = nx
+    B0 = np.array([P[w].min(0) for _, w, *_ in PC])/4+HALF-60; B1 = np.array([P[w].max(0) for _, w, *_ in PC])/4+HALF+60; I0 = np.floor(B0/8192).astype(int); I1 = np.floor(B1/8192).astype(int); have = {p_[0] for p_ in PC}
+    for j in np.nonzero((I0 != I1).any(1))[0]:
+        for a_ in range(I0[j, 0], I1[j, 0]+1):
+            for b_ in range(I0[j, 1], I1[j, 1]+1):
+                if (a_, b_) != PC[j][0] and (a_, b_) in have: guests.setdefault((a_, b_), set()).add(int(j))
+    log('guests', sum(map(len, guests.values())))
+    order = [(p_[0], j, 0) for j, p_ in enumerate(PC)]+[(ce, j, 128) for ce, l in guests.items() for j in sorted(l)]
+    for ce, j, guest in order:
+        _, w, a0, b0, e0, e1, _ = PC[j]; q = P[w]; x0 = (ce[0]*8192-HALF+4096)*4; z0 = (ce[1]*8192-HALF+4096)*4; C = cells.setdefault(ce, dict(a=[], n=[], x=[], z=[], y=[])); hi_ = 0
+        if a0 & 128:                                               # heights are stored in 16 bits: above 2 km they start again
+            yy = Y[w]
+            if yy.max() > 32000: hi_ = 64; yy = yy-32768
+            C['y'].append(np.r_[yy[0], np.diff(yy)])
+        C['a'] += [a0, b0 | hi_ | guest, e0[0], e1[0], e0[1], e1[1]]; C['n'].append(len(w)); C['x'].append(np.r_[q[0, 0]-x0, np.diff(q[:, 0])]); C['z'].append(np.r_[q[0, 1]-z0, np.diff(q[:, 1])])
     log('cells', len(cells)); tot = 0
     for (ci, cj), C in cells.items():
         n = np.array(C['n'], np.uint16); at = np.array(C['a'], np.uint8).reshape(-1, 6).T; x = zz(np.concatenate(C['x'])); z = zz(np.concatenate(C['z'])); y = zz(np.concatenate(C['y'])) if C['y'] else np.zeros(0, np.uint16)
