@@ -73,13 +73,15 @@ class Sheet:
 
 # ---- ground meshes -----------------------------------------------------------------------------------------------
 
-def surface(name, X, Y, Z, mat, attrs=(), hide=None, flip=False):
+def surface(name, X, Y, Z, mat, attrs=(), hide=None, flip=False, cells=None, keep=None):
     """Quads over a (rows, columns) field of points; attrs: (name, values)."""
-    if min(Z.shape) > 8:      # detail at the Nyquist limit of the mesh would show as a dotted grid under raking light
+    if min(Z.shape) > 8 and cells is None:      # detail at the Nyquist limit of the mesh would show as a dotted grid under raking light
         Z = np.array(Z, np.float32); Q = Z.copy(); Q[1:-1] = .25 * Z[:-2] + .5 * Z[1:-1] + .25 * Z[2:]; Z = Q.copy(); Z[:, 1:-1] = .25 * Q[:, :-2] + .5 * Q[:, 1:-1] + .25 * Q[:, 2:]
     ny, nx = X.shape; i = np.arange(nx * ny, dtype=np.int32).reshape(ny, nx); q = np.stack([i[:-1, :-1], i[:-1, 1:], i[1:, 1:], i[1:, :-1]], -1).reshape(-1, 4)
     if hide is not None: k = hide.reshape(-1); q = q[~k[q].any(1)]
-    V = np.stack([X, Y, Z], -1).reshape(-1, 3).astype(np.float32); a, b, c = V[q[0, 0]], V[q[0, 1]], V[q[0, 2]]; q = q[:, ::-1] if (np.cross(b - a, c - a)[2] < 0) != flip else q
+    if keep is not None: q = q[keep.reshape(-1)] if hide is None else q[keep.reshape(-1)[~hide.reshape(-1)[np.stack([i[:-1, :-1], i[:-1, 1:], i[1:, 1:], i[1:, :-1]], -1).reshape(-1, 4)].any(1)]]
+    if cells is not None: k = cells.reshape(-1); q = q[(k[q] == k[q[:, :1]]).all(1)]      # separate tiles: nothing bridges two of them
+    V = np.stack([X, Y, Z], -1).reshape(-1, 3).astype(np.float32); a, b, c = V[q[0, 0]], V[q[0, 1]], V[q[0, 2]]; q = q[:, ::-1] if (flip if cells is not None else (np.cross(b - a, c - a)[2] < 0) != flip) else q
     me = bpy.data.meshes.new(name); me.vertices.add(len(V)); me.vertices.foreach_set('co', V.ravel()); me.loops.add(q.size); me.loops.foreach_set('vertex_index', q.ravel().astype(np.int32)); me.polygons.add(len(q)); me.polygons.foreach_set('loop_start', np.arange(0, q.size, 4, dtype=np.int32)); me.polygons.foreach_set('use_smooth', np.ones(len(q), bool)); me.update(calc_edges=True)
     for k, v in attrs: t = me.attributes.new(k, 'FLOAT', 'POINT'); t.data.foreach_set('value', np.ascontiguousarray(v, np.float32).ravel())
     me.materials.append(mat); o = bpy.data.objects.new(name, me); o.shadow_terminator_geometry_offset = .4; o.shadow_terminator_shading_offset = .10; bpy.context.scene.collection.objects.link(o); return o
@@ -98,13 +100,13 @@ def square(cx, cy, w, h, step): X, Y = np.meshgrid(np.arange(cx - w / 2, cx + w 
 def vec(o, n, v): a = o.data.attributes.new(n, 'FLOAT_VECTOR', 'POINT'); a.data.foreach_set('vector', v.reshape(-1, 3).astype(np.float32).ravel())
 
 
-def ground(s, pts, mat, name='sheet', k='a', extra=(), fine=1., lift=None, trim=True, place=None, vecs=()):
+def ground(s, pts, mat, name='sheet', k='a', extra=(), fine=1., lift=None, trim=True, place=None, vecs=(), cells=None, keep=None):
     """pts: points on the sheet. lift(x, y): added height; place(x, y, z): moves the finished points anywhere in space."""
     X, Y, st = pts; z = s.z(X, Y, k, fine, st); z = z if lift is None else z + lift(X, Y); px = K / s.tile(k)[2]; mx, my = s.mm(X, Y); ei = .15 * K; gi = np.stack([s.ink(X + ei, Y) - s.ink(X - ei, Y), s.ink(X, Y + ei) - s.ink(X, Y - ei), np.zeros_like(X)], -1); gi = gi / np.maximum(np.linalg.norm(gi, axis=-1, keepdims=True), 1e-6); at = [('ink', s.ink(X, Y)), ('crease', s.map(s.C, X, Y)), ('stain', s.map(s.stain, X, Y)), ('tide', s.map(s.tide, X, Y)), ('lod', ss(1.0, 3.2, st / px))]
     if s.P is not None: at += [('lead', s.map(s.P, X, Y)), ('leadt', s.map(s.lt, X, Y))]
     hide = None
     if trim: e = np.minimum(np.minimum(mx, W_ - mx), np.minimum(my, H_ - my)) + .22 * np.sin(mx * 1.7) * np.sin(my * 1.3); hide = e < 0
-    at = at + [(a, f(X, Y)) for a, f in extra]; PX, PY, PZ = (X, Y, z) if place is None else place(X, Y, z); o = surface(name, PX, PY, PZ, mat, at, hide if hide is not None and hide.any() else None, flip=place is not None and getattr(place, 'flip', False)); vec(o, 'inkg', gi); [vec(o, n, f(X, Y)) for n, f in vecs]; a = o.data.attributes.new('at', 'FLOAT_VECTOR', 'POINT'); a.data.foreach_set('vector', np.stack([X, Y, np.zeros_like(X)], -1).astype(np.float32).ravel()); return o
+    at = at + [(a, f(X, Y)) for a, f in extra]; PX, PY, PZ = (X, Y, z) if place is None else place(X, Y, z); o = surface(name, PX, PY, PZ, mat, at, hide if hide is not None and hide.any() else None, flip=place is not None and getattr(place, 'flip', False), cells=cells, keep=keep); vec(o, 'inkg', gi); [vec(o, n, f(X, Y)) for n, f in vecs]; a = o.data.attributes.new('at', 'FLOAT_VECTOR', 'POINT'); a.data.foreach_set('vector', np.stack([X, Y, np.zeros_like(X)], -1).astype(np.float32).ravel()); return o
 
 
 # ---- what the paper is made of -------------------------------------------------------------------------------------

@@ -16,6 +16,36 @@ def photo(g, tex, k, size, turn=0., data=True, src=None, warp=None):
 def grey(g, c): b = g.new('RGBToBW'); g.set(b, 0, c); return b.outputs[0]
 
 
+def wave(c):
+    """From straight above. Starting at the shell hole the hill turns over, tile by tile, and its other side is the letter.
+    t: how far the wave has run (metres from the shell hole)."""
+    s = War(c); W = c.get('above', 124.); hh = W / c.get('aspect', 2.388); at = c.get('at', [6., 22.]); a = c.get('tile_m', 1.6); st = W / s.w * c.get('px', 1.35); n = max(int(round(a / st)) + 1, 6); st = a / (n - 1); t, L = c.get('t', 30.), c.get('front', 17.); ox, oy = c.get('from', [0., 0.]); h, sh, k, tk = s.hill, s.sh, war.M / S.K, c.get('tile', 'a'); low = c.get('low', -.9)
+    nx, ny = int(math.ceil(W * 1.10 / a)), int(math.ceil(hh * 1.14 / a)); x0, y0 = at[0] - nx * a / 2, at[1] - ny * a / 2; cx, cy = np.meshgrid(x0 + (np.arange(nx) + .5) * a, y0 + (np.arange(ny) + .5) * a); r = np.random.default_rng(c.get('wave_seed', 4)); shp = cx.shape
+    R = np.hypot(cx - ox, cy - oy); q = np.clip((t - R + r.normal(0, 1.5, shp) * ss(0, 8., t) + 3. * war.fbm(cx, cy, 23., 3, 61)) / L, 0, 1); q = np.where(t <= 0, 0., q); air = (q > 0) & (q < 1); s.log('wave', nx, ny, 'in the air', int(air.sum()), 'turned', int((q >= 1).sum()))
+    # ground that has not moved yet, and the letter that is already there
+    gx, gy = (x0 + np.arange(nx * (n - 1) + 1) * st).astype(np.float32), (y0 + np.arange(ny * (n - 1) + 1) * st).astype(np.float32); X, Y = np.meshgrid(gx, gy); big = lambda m: np.repeat(np.repeat(m, n - 1, 0), n - 1, 1); put = lambda o, X, Y: o.data.attributes.new('at', 'FLOAT_VECTOR', 'POINT').data.foreach_set('vector', np.stack([X, Y, np.zeros_like(X)], -1).astype(np.float32).ravel())
+    soil_ = hillside(c.get('bump', 1.)); paper_ = S.paper(sh, 'paper', tk, through=.15, **c.get('paper', {})); thin = c.get('relief', .55)
+    if (q <= 0).any(): put(S.surface('hill', X, Y, h.z(X, Y), soil_, h.attrs(X, Y), keep=big(q <= 0)), X, Y)
+    if (q > 0).any(): S.ground(sh, (X / k, Y / k, np.full(X.shape, st / k, np.float32)), paper_, 'letter', tk, place=lambda x, y, z: (X, Y, (z * k * thin + low).astype(np.float32)), keep=big(q > 0), trim=False)
+    if air.any():
+        jj, ii = np.nonzero(air); m = len(jj); u = (np.linspace(-.5, .5, n) * a).astype(np.float32); C = np.stack([cx[jj, ii], cy[jj, ii]], 1); q1 = q[jj, ii][:, None, None]; e3 = lambda v: v[:, None, None]; TX = (e3(C[:, 0]) + u[None, None, :] + 0 * u[None, :, None]).astype(np.float32); TY = (e3(C[:, 1]) + 0 * u[None, None, :] + u[None, :, None]).astype(np.float32); flat = lambda v: np.asarray(v, np.float32).reshape(m * n, n); cells = np.repeat(np.arange(m), n)[:, None] * np.ones((1, n), int)
+        an = np.round(np.arctan2(C[:, 1] - oy, C[:, 0] - ox) / (np.pi / 4)) * (np.pi / 4); p1, p2 = e3(np.cos(an)), e3(np.sin(an)); lx, ly = TX - e3(C[:, 0]), TY - e3(C[:, 1]); U, V = lx * p1 + ly * p2, -lx * p2 + ly * p1; th = np.pi * q1 * q1 * (3 - 2 * q1); mid = np.sin(np.pi * q1); hop = e3(r.uniform(.5, 1.5, m)); be = rad(50.) * e3(r.uniform(.5, 1.35, m)) * mid; yaw = np.radians(e3(r.normal(0, 22., m))) * mid; lean = np.radians(e3(r.normal(0, 16., m))) * mid; up = a * .55 * np.abs(np.sin(th)) + c.get('hop', 2.6) * hop * mid; fl = 1 - ss(.02, .34, q1)
+        def turn(u, v, z):
+            """u across the hinge, v along it, z off the tile's own skin."""
+            b = np.maximum(be, 1e-3) / (a * .5); al = th + b * u; x_, z_ = (np.sin(al) - np.sin(th)) / b - np.sin(al) * z, -(np.cos(al) - np.cos(th)) / b + np.cos(al) * z; x2, v2 = x_ * np.cos(yaw) - v * np.sin(yaw), v * np.cos(yaw) + x_ * np.sin(yaw); return flat(e3(C[:, 0]) + x2 * p1 - v2 * p2), flat(e3(C[:, 1]) + x2 * p2 + v2 * p1), flat(z_ + v * np.sin(lean) + up + low * ss(.55, 1., q1))
+        Z = h.z(flat(TX), flat(TY)).reshape(m, n, n); P = turn(U, V, Z * fl + .03); put(S.surface('flying', *P, soil_, h.attrs(flat(TX), flat(TY)), cells=cells), flat(TX), flat(TY))
+        S.ground(sh, (flat(TX) / k, flat(TY) / k, np.full((m * n, n), st / k, np.float32)), paper_, 'underside', tk, place=lambda x, y, z: turn(-U, V, -(np.asarray(z).reshape(m, n, n) * k * thin + .02)), cells=cells, trim=False)
+    if c.get('stumps_n', 150) and t < 200: s.trees(c.get('stumps_n', 150), (at[0] - W * .5, at[0] + W * .5, at[1] - hh * .55, at[1] + hh * .55)); s.settle(lambda x, y: t - math.hypot(x - ox, y - oy) > -2.5)
+    s.pools(c.get('wet', .45)); s.settle(lambda x, y: t - math.hypot(x - ox, y - oy) > -2.5, 'puddle')
+    s.beyond(dict(mud_z=-14., mud=[.004, .003, .003])); s.daylight(c); [T.key(s.sc, *l) for l in c.get('keys', [])]; z = W / 2 / math.tan(s.fov(c.get('lens', 50.)) / 2); s.cam(np.array([at[0], at[1], z]), np.array([at[0], at[1] + .01, 0.]), c.get('lens', 50.), 0., None, c.get('roll', 0.)); return s, lambda f: None
+
+
+def settle(s, out, kind='stump'):
+    """Tree stumps and puddles go with the ground they stand on."""
+    for o in list(bpy.context.scene.collection.objects):
+        if o.name.startswith(kind) and out(o.matrix_world.translation.x, o.matrix_world.translation.y): bpy.data.objects.remove(o)
+
+
 def hillside(near=1.):
     """Weathered granite soil: burnt grass, yellow spoil thrown up from the trenches, soot, wet clay at the bottom of every hole."""
     m, t, out = nodes('hillside'); g = G(t); at = g.attr('at').outputs['Vector']; bowl, burnt, dug, deep, green = (g.attr(k).outputs['Fac'] for k in ('bowl', 'burnt', 'dug', 'deep', 'green'))
@@ -252,7 +282,8 @@ def pit(c):
     c.get('embers') and floating(s, c['embers'], eye, at); s.daylight(c); s.cam(eye, at, lens, c.get('fstop', 0.), focus=float(np.linalg.norm(np.array(c['focus'], float) - eye)) if c.get('focus') else None); return s, lambda f: None
 
 
-SHOTS = dict(aerial=aerial, pit=pit)
+War.settle = settle
+SHOTS = dict(aerial=aerial, pit=pit, wave=wave)
 
 if __name__ == '__main__':
     c = json.loads(sys.argv[sys.argv.index('--') + 1]); t0 = time.time(); s, pose = SHOTS[c['shot']](c); print('built', round(time.time() - t0, 1), 's', flush=True); vol = bool(c.get('smoke') or c.get('volume')); T.settings(s.sc, c.get('w', 960), c.get('spp', 48), c.get('thr', .02), c.get('aspect', 2.388), c.get('bounces', 5), volume=vol, threads=c.get('threads', 0))

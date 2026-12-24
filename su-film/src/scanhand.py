@@ -1,6 +1,6 @@
 """Hands for extreme close-ups: photoscanned hands made posable. The skin keeps every crease of the scan; fingers bend about joints found inside the mesh.
 Units: metres. A pose is {finger: (flex at knuckle, spread, flex middle, flex end)} in degrees, thumb: (oppose, spread, middle, end)."""
-import os, sys, json, numpy as np
+import os, sys, json, math, numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from scipy.sparse import coo_matrix, csr_matrix
 from scipy.sparse.csgraph import dijkstra
@@ -125,3 +125,47 @@ class Hand:
         for st in ([np.clip(x0, lo + 1, hi - 1)] if start is None else [np.asarray(start, float)]) + [np.clip(x0 + np.tile([12., 0., 14., 8.], len(nm)), lo + 1, hi - 1)]:
             q = least_squares(res, st, bounds=(lo, hi), diff_step=.02, x_scale=10., max_nfev=40); best = q if best is None or q.cost < best.cost else best
         x = best.x; P = facts(x); a = P[nm[0]]; print('pinch', {f: x[4 * i:4 * i + 4].round(0).astype(int).tolist() for i, f in enumerate(nm)}, 'pads apart mm', [round(float(np.linalg.norm(P[f][0] - a[0])) * 1000, 1) for f in nm[1:]], 'facing', [round(float(np.degrees(np.arccos(np.clip(-P[f][1] @ a[1], -1, 1))))) for f in nm[1:]], 'cost', round(best.cost, 2)); return {**base, **{f: x[4 * i:4 * i + 4].tolist() for i, f in enumerate(nm)}}
+
+    def tripod(s, base=None, r=3.45, along=(31., 28., 21.), seeds=None, verbose=True):
+        """Hold a pencil the way it is taught at school: thumb and index on the flats, middle finger underneath, shaft resting at the root of the index.
+        Finger joints and the pencil's axis are solved together against the real skin. Returns pose, point on the axis 30 mm behind the tip, direction from tip to end (scan frame, metres)."""
+        import copy; from scipy.optimize import least_squares
+        lat, fw, n = s.frame; nm = ('thumb', 'index', 'middle'); lim = np.concatenate([np.array(s.LIMIT['thumb' if f == 'thumb' else 'finger'], float) for f in nm]); lo, hi = np.r_[lim[:, 0], [-90] * 3, [-70] * 2], np.r_[lim[:, 1], [90] * 3, [70] * 2]
+        k = np.nonzero(((s.own < 3) & (s.D.min(0) < s.reach[:, 2].max() * .98)))[0]; k = k[:: max(1, len(k) // 6000)]; t = {f: s.pad(f, at=12. if f == 'thumb' else 10.)[2] for f in nm}
+        # the middle finger touches with its side: half way between the pad and the flank that looks to the thumb
+        j = 2; m = np.nonzero((s.own == j) & (np.abs(s.D[j] - 10.) < 2.4))[0]; Jt, Je = s.joints[j][:2]; f_ = nrm(Jt - Je); face = nrm(np.cross(s.axes[j][2], f_)); side = nrm(np.cross(f_, face)); side = side if side @ lat > 0 else -side; t['middle'] = m[np.argsort(-((s.V[m] - s.V[m].mean(0)) @ nrm(face * .75 + side)))[:14]]
+        ids = np.unique(np.r_[k, np.concatenate(list(t.values()))]); q = copy.copy(s); q.V, q.D, q.own = s.V[ids], s.D[:, ids], s.own[ids]; q.smooth = lambda x, n_: x; look = np.full(len(s.V), -1); look[ids] = np.arange(len(ids)); T = [look[t[f]] for f in nm]; N0 = s.normals(s.smooth(s.V, 4)); eps = .001; q2 = copy.copy(q); q2.V = q.V + N0[ids] * eps
+        root = look[[i for i in ids if s.own[i] == 1 and s.D[1, i] > s.reach[1][1] + 12]]; dist = lambda i: q.D[q.own[i], i]
+        def split(x): P = {**(base or {}), **{f: x[4 * i:4 * i + 4] for i, f in enumerate(nm)}}; return P, x[12:15], x[15:17]
+        def facts(x):
+            P, c, a = split(x); X, Y = q.pose(P), q2.pose(P); a1, a2 = np.radians(a); u = nrm(-n * math.cos(a1) * math.cos(a2) - fw * math.sin(a1) + lat * math.sin(a2) * math.cos(a1)); C = s.joints[1, 3] + (lat * c[0] + fw * c[1] + n * c[2]) / 1000; return X, Y, C, u
+        def res(x, full=False):
+            X, Y, C, u = facts(x); d = X - C; al = d @ u; rd = d - np.outer(al, u); R = np.linalg.norm(rd, axis=1) * 1000; out = []; ang = []; info = []
+            for i, (f, w) in enumerate(zip(nm, (1., 1., .8))):
+                b = T[i]; a = X[b].mean(0) - C; h = a @ u; v = a - u * h; L = np.linalg.norm(v); nn = nrm((Y[b] - X[b]).mean(0)); g = -(nn @ v) / L; out += [(L * 1000 - r) * 3., (1 - g) * 7. * w, (h * 1000 - (along[i] - 30.)) * .30]; ang.append(v / L); info.append((round(L * 1000, 1), round(math.degrees(math.acos(np.clip(g, -1, 1)))), round(h * 1000 + 30)))
+            c3 = [ang[0] @ ang[1], ang[1] @ ang[2], ang[0] @ ang[2]]; out += [(c3[0] + .55) * 2.5, (c3[1] + .35) * 2.5, (c3[2] + .35) * 2.5]
+            pen = np.maximum(r - .55 - R, 0) * ((al > -.024) & (al < .110)); out += [math.sqrt((pen ** 2).sum()) * 1.1]; e = root[(al[root] > .030)]; out += [(R[e].min() - r - .6) * .8 if len(e) else 6.]; K_ = s.joints[1, 3]; w_ = C + u * ((K_ - C) @ u) - K_; Lw = np.linalg.norm(w_); out += [max(0., 15.5 - Lw * 1000) * 1.2, (1 - (w_ / max(Lw, 1e-6)) @ nrm(lat - n * .45)) * 9.]
+            out += list((x[:12] - x0[:12]) * W); return (np.array(out), info, float(pen.max()), [round(math.degrees(math.acos(np.clip(v, -1, 1)))) for v in c3], float(R[e].min()) if len(e) else 99.) if full else np.array(out)
+        W = np.array([.03, .03, .05, .05] + [.03, .10, .03, .06] * 2); best = None
+        for sd in seeds or ([26, 5, -6, 4, 34, -2, 30, 6, 40, 2, 38, 6, 6, 2, 16, 20, 5], [34, 12, 0, 12, 24, -2, 38, 4, 32, 2, 44, 6, 8, 6, 20, 35, 5], [20, 0, 6, 14, 42, 0, 22, 4, 48, 2, 30, 6, 8, 4, 12, 10, 10]):
+            x0 = np.clip(np.array(sd, float), lo + .5, hi - .5); z = least_squares(res, x0, bounds=(lo, hi), diff_step=.01, x_scale=np.r_[[10.] * 12, [5.] * 3, [10.] * 2], max_nfev=70)
+            if best is None or z.cost < best[0]: best = (z.cost, z.x, res(z.x, True)[1:])
+        c_, x, inf = best; P, c, a = split(x); X, Y, C, u = facts(x); P = {f: [float(v) for v in P[f]] for f in P}
+        if verbose: print('tripod', {f: np.round(P[f]).astype(int).tolist() for f in P}, 'thumb/index/middle (radius, off-normal, mm from the point)', inf[0], 'deepest', round(inf[1], 2), 'round the shaft', inf[2], 'shaft over the index root', round(inf[3], 1), 'cost', round(c_, 2), flush=True)
+        return P, C, u
+
+    def tuck(s, P, C, u, r=3.5, want=((2, 0, 46, 16), (0, 0, 22, 4)), n=260, seed=0):
+        """Fold ring and little finger in under the middle one so that no skin passes through other skin or through the pencil."""
+        rng = np.random.default_rng(seed); X0 = s.pose(P); N0 = s.normals(X0); low = (s.D.min(0) < s.reach[:, 1][s.own] + 14); rest = np.nonzero(~((s.own >= 3) & low))[0]; T = cKDTree(X0[rest]); P = dict(P); lim = np.array(s.LIMIT['finger'], float)
+        def cost(j, a, others):
+            f = FINGERS[j]; Q = {**P, f: list(a)}; k = np.nonzero((s.own == j) & (s.D[j] < s.reach[j][1] + 4))[0][::3]; import copy; q = copy.copy(s); q.V, q.D, q.own = s.V[k], s.D[:, k], s.own[k]; q.smooth = lambda x, m: x; Y = q.pose({f: a}); d, i = T.query(Y); g = rest[i]; h = ((Y - X0[g]) * N0[g]).sum(1) * 1000; bad = np.maximum(.3 - h, 0) * (d < .012); e = Y - C; al = e @ u; R = np.linalg.norm(e - np.outer(al, u), axis=1) * 1000; bad2 = np.maximum(r + .4 - R, 0)
+            c = (bad ** 2).mean() * 30 + (bad2 ** 2).mean() * 60 + (((np.asarray(a) - want[j - 3]) / [14, 7, 16, 14]) ** 2).sum() * .5
+            for t in others: d3, i3 = t[0].query(Y); h3 = ((Y - t[1][i3]) * t[2][i3]).sum(1) * 1000; c += (np.maximum(.3 - h3, 0) ** 2 * (d3 < .010)).mean() * 30
+            return c, float(bad.max()), float(bad2.max())
+        others = []
+        for j in (3, 4):
+            w = np.array(want[j - 3], float); best = (cost(j, w, others), w); sg = np.array([14., 5., 18., 10.])
+            for i in range(n): a = np.clip(best[1] + rng.normal(0, 1, 4) * sg * (1 - .8 * i / n), lim[:, 0], lim[:, 1]); c = cost(j, a, others); best = (c, a) if c[0] < best[0][0] else best
+            P[FINGERS[j]] = [float(v) for v in best[1]]; print('tuck', FINGERS[j], np.round(best[1]).astype(int).tolist(), 'cost', round(best[0][0], 2), 'deepest into skin', round(best[0][1], 1), 'into pencil', round(best[0][2], 1), flush=True)
+            if j == 3: Y = s.pose(P); M = s.normals(Y); k = np.nonzero((s.own == 3) & low)[0]; others = [(cKDTree(Y[k]), Y[k], M[k])]
+        return P
