@@ -26,5 +26,19 @@ t = json.load(open('/tmp/claude-0/s/673020358756/scratchpad/work/tests_b.json'))
 for k, n in (('B08', 'r1'), ('B14', 'p1')): F[k] = (F[k][0], {q: v for q, v in t[n].items() if q not in ('w', 'spp', 'threads')}, F[k][2])
 F['B08'][1]['earth'] = dict(at=[2., 9., 9.], spread=[11., 7., 6.], n=170, grains=5200, kick=.2, shutter=.006, tone=[.92, .70, .50], fallen=500, fall_r=11., big=[[-9., 9., 5.2, .8, 20, 35, 10, 0], [12., 13., 8.0, 1.0, 60, 80, 0, 2]])
 
+# 5 the lie that grows out of the page
+F['B05'] = ('scene2', json.load(open('/tmp/claude-0/s/673020358756/scratchpad/work/pop1.json')), dict(exposure=.2, white=8, grain=.007))
+# 10 under the flare: from straight above the shell hole and the trench that ran into it are a comma, two men in the middle of it
+F['B10'] = ('scene3', dict(shot='pit', above=1, pair='uni3/A3_3.npz', yaw=205, eye=[0., -2.03, 36.], at=[0., -2.0, 0.], lens=50, R=16., gap=0,
+    tail=[[.85, -.90, 1.10, 1.30], [1.45, -2.5, .98, 1.22], [.95, -4.1, .74, 1.0], [-.55, -5.35, .45, .62], [-2.35, -6.0, .13, .18]],
+    litter=[0, 5000, 5200, 420, 1300, 0], sun=[38, 15, 11., [1., .97, .84], .35], sky=DUSK, sky_e=.05, sky_tint=[.55, .72, 1.15], water=.012,
+    wire=[[-11.5, 1.6, .3], [-8.8, 2.4, 1.2], [-6.2, 2.0, 2.0], [-3.9, 2.9, .9]], trunks=[[5.4, 1.6, 2.6, .17, 1, 9], [8.6, -3.2, 3.6, .20, 2, -7], [-6.6, -3.6, 2.2, .15, 3, 14], [10.6, 2.0, 1.7, .14, 4, -12], [-10.4, -5.4, 3.1, .19, 5, 6]],
+    helmet=[1.35, .70, .02, 40, 152, 12]), dict(exposure=.4, white=8, grain=.009, vignette=.35))
+# 11 one drop: seen at its true size
+F['B11'] = ('closeup', dict(shot='reading', man=dict(take='lift_70', at=[0., 0.], yaw=205, power=.35), drops=[dict(npz='D1/005.npz', at=[.0006, .0016], above=.0066)], macro=[.0042, -.0465, .0105], aim=[.0004, .0030, .0036], sharp=[0., 0., .0012], lens=92., fstop=9., sun=[118, 15, 6., LOW, .9], sky_e=.42, step=.00010), dict(exposure=.8, white=7))
+
+# 12 the red stops at his feet, and it is the evening sky over the hill
+a, f = shots.F['11']; F['B12'] = ('scene2', {**a, 'war': dict(trunks=[[-9.5, 17., 4.4, .20, 1, 8], [7.5, 21., 5.2, .24, 2, -7], [18., 34., 6., .28, 3, 9], [-22., 41., 5.4, .26, 4, -5], [3.2, 46., 4.6, .22, 5, 12], [31., 58., 6.4, .30, 6, 4]], wire=[[[-16., 13.5, .3], [-11.5, 14.2, 1.2], [-7., 13.2, 2.], [-2.8, 14.6, .9]], [[6., 15.5, 1.5], [10.5, 14.4, .4], [15., 15.6, 2.2], [20., 14.8, .7]]], clouds=[soot('column1', [-48, 128], 92), soot('column3', [66, 190], 130)])}, dict(f))
+
 if __name__ == '__main__':
     n, w, q, th, o = sys.argv[1:6]; g, d, f = F[n]; o = json.loads(o); f = {**f, **o.pop('finish', {})}; print(g); print(json.dumps({**d, 'w': int(w), 'spp': int(q), 'threads': int(th), **o})); print(json.dumps(f))

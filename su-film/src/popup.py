@@ -80,6 +80,16 @@ def rice(q, rng, mats, area, clear, gap=(.40, .52), open_=1., wind=(.28, 200.), 
     print('hills of rice', n, 'faces each', len(lib[0].polygons), flush=True); return np.stack([X, Y], 1)
 
 
+def flaps(q, rng, mat, area, edge, n=900, open_=1., wind=200.):
+    """Where the lie has only just begun: strips cut on three sides, bending up out of the sheet, with the slit they came from."""
+    x0, x1, y0, y1 = area; X, Y = rng.uniform(x0, x1, n * 6), rng.uniform(y0, y1, n * 6); g = edge(X, Y); k = np.nonzero((g > -.9) & (g < 3.6) & (rng.random(len(X)) < np.exp(-((g - 1.0) / 1.25) ** 2)))[0][:n]; b = Builder(rng); D, F, m = [], [], 0; w0 = math.radians(wind)
+    for i in k:
+        L, w = rng.uniform(.55, 1.30), rng.uniform(.07, .19); a = w0 + math.pi + rng.normal(0, .28); d = np.array([math.cos(a), math.sin(a)]); sd = np.array([-d[1], d[0]]); up = np.clip(.25 + .30 * g[i] + rng.normal(0, .16), .06, 1.) * open_; el = up * 1.45; t = np.linspace(0, 1, 9); bend = rng.uniform(-.5, .9) * up; th = el * ss(0, .12, t) + bend * t ** 1.5; r = np.concatenate([[0], np.cumsum(np.cos((th[1:] + th[:-1]) / 2))]) * L / 8; z = np.concatenate([[0], np.cumsum(np.sin((th[1:] + th[:-1]) / 2))]) * L / 8; o = np.array([X[i], Y[i]]); twist = rng.normal(0, .25) * t; h0 = float(q.hill(np.array([o[0]]), np.array([o[1]]))[0]); tip = rng.uniform(.25, 1.); P = np.stack([np.stack([o[0] + d[0] * r + sd[0] * u * w * np.interp(t, [0, .6, 1], [1, 1, tip]) * np.cos(twist), o[1] + d[1] * r + sd[1] * u * w * np.interp(t, [0, .6, 1], [1, 1, tip]) * np.cos(twist), h0 + .012 + z + u * w * np.sin(twist)], -1) for u in (-1., 0., 1.)], 0) * 1.
+        b.grid(P, np.stack(np.broadcast_arrays(np.array([-w, 0, w])[:, None], (t * L)[None]), -1), np.exp(-(t[None] * L / .06) ** 2) * np.ones((3, 1)), .022)
+        c = np.array([o + sd * w, o - sd * w, o - sd * w * tip + d * L, o + sd * w * tip + d * L]); s1 = np.array([[(c[j] * (1 - v) + c[(j + 1) % 4] * v) for v in (0, 1 / 3, 2 / 3)] for j in range(4)]).reshape(-1, 2); hz = q.hill(s1[:, 0], s1[:, 1]) + .006; D.append(np.c_[s1, hz]); F.append(np.array([[0, 1, 10, 11], [1, 2, 9, 10], [2, 3, 8, 9], [3, 4, 7, 8], [4, 5, 6, 7]]) + m); m += 12
+    b.out('flaps', mat, stain=.05); h, t_, out = nodes('slit'); g_ = G(t_); e = g_.new('BsdfDiffuse', Color=(.030, .024, .018, 1)); t_.links.new(e.outputs[0], out.inputs[0]); mesh_obj('slits', np.concatenate(D), np.concatenate(F), h, smooth=False); print('flaps', len(k), flush=True)
+
+
 # ---- houses ------------------------------------------------------------------------------------------------------------
 
 def thatch(b, rng, L, D, z0, h, over=.55, rows=9):
@@ -158,7 +168,7 @@ def persimmon(rng, at, mats, k=1., R=.135):
 
 
 def materials(q, k='c'):
-    P = lambda n, w, **kw: S.paper(q, n, k, white=w, **kw); M = dict(raw=P('raw', (.725, .660, .545), through=.40), gold=[P('gold1', (.86, .655, .285), through=.52, spec=.35), P('gold2', (.88, .720, .40), through=.52, spec=.35), P('gold3', (.80, .530, .185), through=.50, spec=.35)], wall=P('wallpaper', (.735, .655, .520), through=.10), straw=P('straw', (.80, .610, .315), through=.28), thin=P('hanji', (.93, .87, .74), through=.80), inkwood=P('inkwood', (.70, .62, .50), through=0.), far=P('hill1', (.60, .52, .36), through=.42), far2=P('hill2', (.66, .60, .48), through=.48), far3=P('hill3', (.74, .70, .60), through=.55))
+    P = lambda n, w, **kw: S.paper(q, n, k, white=w, **kw); M = dict(raw=P('raw', (.80, .735, .615), through=.45), gold=[P('gold1', (.86, .655, .285), through=.52, spec=.35), P('gold2', (.88, .720, .40), through=.52, spec=.35), P('gold3', (.80, .530, .185), through=.50, spec=.35)], wall=P('wallpaper', (.735, .655, .520), through=.10), straw=P('straw', (.80, .610, .315), through=.28), thin=P('hanji', (.93, .87, .74), through=.80), inkwood=P('inkwood', (.70, .62, .50), through=0.), far=P('hill1', (.60, .52, .36), through=.42), far2=P('hill2', (.66, .60, .48), through=.48), far3=P('hill3', (.74, .70, .60), through=.55), far4=P('hill4', (.80, .79, .74), through=.60))
     m, t, out = nodes('persimmon'); g = G(t); ob = g.new('TexCoord').outputs['Object']; n = g.new('TexNoise', Scale=9., Detail=4.); g.set(n, 'Vector', ob); n2 = g.new('TexNoise', Scale=90., Detail=3.); g.set(n2, 'Vector', ob); c = g.mix(g.ramp(n.outputs[0], .3, .7), (.80, .150, .012, 1), (.88, .255, .022, 1)); c = g.mix(g.m('MULTIPLY', g.ramp(n2.outputs[0], .62, .72), .35), c, (.35, .07, .015, 1)); p = g.new('BsdfPrincipled', Roughness=.26, IOR=1.45); g.set(p, 'Base Color', c); g.set(p, 'Subsurface Weight', .55); g.set(p, 'Subsurface Radius', (.10, .030, .006)); g.set(p, 'Subsurface Scale', 1.); g.set(p, 'Coat Weight', .25); g.set(p, 'Coat Roughness', .18); t.links.new(p.outputs[0], out.inputs[0]); M['fruit'] = m; return M
 
 
@@ -173,6 +183,7 @@ def field(s, c, eye):
         return k
     e_ = c.get('edge'); edge = (lambda x, y: np.min([np.maximum(np.maximum(x0 - x, x - x1), np.maximum(y0 - y, y - y1)) for x0, x1, y0, y1 in boxes], 0)) if e_ and boxes else None      # how far a spot lies from the words
     for a in c.get('area', [[-20, 62, 104.5, 135.]]): rice(q, rng, M['gold'], a, bare, tuple(c.get('gap', (.40, .52))), op, tuple(c.get('wind', (.28, 200.))), eye, hill, edge=edge, raw=M['raw'] if e_ else None)
+    if edge and c.get('flaps', 900): x0, x1, y0, y1 = boxes[0]; flaps(q, rng, M['raw'], (x0 - 4.5, x1 + 4.5, y0, y1 + 4.5), edge, c.get('flaps', 900), op, c.get('wind', (.28, 200.))[1])
     for h in hs: house(q, rng, h['at'], h.get('yaw', 0.), M, **{k: v for k, v in h.items() if k not in ('at', 'yaw')}, open_=op)
     for t in c.get('trees', []): tree(q, rng, t['at'], M, **{k: v for k, v in t.items() if k != 'at'}, open_=op)
     for i, r in enumerate(c.get('ridges', [])): ridge(q, rng, mat=M[r.get('mat', 'far')], name=f'ridge{i}', open_=op, seed=30 + i, **{k: v for k, v in r.items() if k != 'mat'})

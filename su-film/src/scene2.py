@@ -142,6 +142,11 @@ def open_land(c, **sh):
         for i, d in enumerate(c.get('scribe', [])): colossus.scribe(s, d, i)
         for i, d in enumerate(c.get('faces', [])): colossus.face(s, d, i)
     if c.get('popup'): import popup; popup.field(s, c['popup'], eye)      # the lie, folded up out of the page
+    if c.get('war'):      # the hill comes through the page: burnt trunks, wire and smoke of the same evening
+        import scene3; d = c['war']
+        for x, y, h, r, i, ln in d.get('trunks', []): o = mesh_obj('trunk', *scene3.stump_mesh(i, h, r), scene3.charred()); o.matrix_world = Matrix.Translation((x, y, H(x, y) - .15)) @ Matrix.Rotation(rad(ln), 4, 'Y') @ Matrix.Rotation(i * 1.7, 4, 'Z')
+        for i, w_ in enumerate(d.get('wire', [])): scene3.wire(s, w_, seed=3 + 5 * i)
+        for k_ in d.get('clouds', []): x, y = k_['at']; scene3.card(k_['name'], (x, y, H(x, y) + k_.get('dz', -.5)), k_['h'], eye, tuple(k_.get('sun', [1., .72, .45])), tuple(k_.get('sky', [.2, .21, .24])), tuple(k_.get('albedo', [.5, .47, .44])), k_.get('k', 1.), k_.get('flip', False))
     if c.get('pencil'): d = dict(c['pencil']); x, y = d.pop('at'); s.pen = props.pencil((x, y, H(x, y) + d.pop('dz', -.02)), **d)
     if c.get('earth'): s.earth(c['earth'], eye)
     if c.get('flare'): s.flare(**c['flare'])
@@ -240,7 +245,7 @@ Set.dusting, Set.beyond, Set.lid, Set.pool, Set.skin_of, Set.veil, Set.earth, Se
 def canyon(c):
     """The letter half folded like a book. He walks along the crease between two rising pages; ink has run down and stands at the bottom."""
     s = Set(c, crumple=c.get('crumple', .8)); q = s.sh; fx = (74. - q.o[0]) * S.K; ang, rho, lean = c.get('vee', [54., 2.1, 16.]); r = np.concatenate([np.linspace(0, 8, 400), np.linspace(8.02, 64, 700)]); th = rad(ang) * (1 - np.exp(-(r / rho) ** 1.35)) + rad(lean) * (r / 60.) ** 1.2; d = np.gradient(r); cx, cz = np.cumsum(np.cos(th) * d), np.cumsum(np.sin(th) * d); cx -= cx[0]; cz -= cz[0]
-    yy = np.arange(-42., 122., .25); from scipy.ndimage import gaussian_filter1d; floor = gaussian_filter1d(q.hill(np.full(yy.shape, fx), yy), 9.); zf = lambda y: np.interp(y, yy, floor); q.calm = ()
+    yy = np.arange(-42., 122., .25); from scipy.ndimage import gaussian_filter1d; floor = gaussian_filter1d(q.hill(np.full(yy.shape, fx), yy), 9.); floor = floor * 0 + float(floor.mean()) if c.get('still', 1) else floor; zf = lambda y: np.interp(y, yy, floor); q.calm = ()
     old = q.hill; q.hill = lambda x, y: zf(y) + (old(x, y) - zf(y)) * (.12 + .88 * ss(.5, 4.5, np.abs(np.asarray(x) - fx)))
     rn = np.random.default_rng(7); wide = gaussian_filter1d(rn.normal(0, 1, yy.size), 5.) * 4.; half = lambda y: np.clip(c.get('stream', .70) + .20 * np.interp(y, yy, wide), .18, 1.7); ink0 = q.ink; q.ink = lambda x, y: np.maximum(ink0(x, y), (half(y) + .10 - np.abs(np.asarray(x) - fx)) / S.K)
     def place(X, Y, z): u = X - fx; a = np.abs(u); t = np.interp(a, r, th); h = z - zf(Y); return fx + np.sign(u) * (np.interp(a, r, cx) - np.sin(t) * h), Y, zf(Y) + np.interp(a, r, cz) + np.cos(t) * h
@@ -250,6 +255,8 @@ def canyon(c):
     while D[-1] < c.get('far', 116.): D.append(D[-1] * (1 + da * 1.25))
     D = np.array(D); um = np.array([np.interp(max(dd * tw + abs(e[0] - fx), .6), cx, r) for dd in D]); uv = np.array([np.interp(max(dd * tu + eye[2] - zf(eye[1]), .6) + 1., cz, r) for dd in D]); um = np.minimum(np.minimum(um, uv), 60.5); n = int(2.1 / da * c.get('dense', .62)); w = np.linspace(-1, 1, n); k = np.arcsinh(um / np.maximum(D, .8)); U = np.maximum(D, .8)[:, None] * np.sinh(w[None] * k[:, None]); Y = np.broadcast_to((eye[1] + D)[:, None], U.shape); st = np.maximum(np.gradient(U, axis=1), np.gradient(D)[:, None])
     m = S.paper(q, 'paper', c.get('tile', 'c'), through=c.get('through', .30), **c.get('paper', {})); S.ground(q, ((fx + U).astype(np.float32), Y.astype(np.float32), st.astype(np.float32)), m, 'canyon', c.get('tile', 'c'), place=place); s.log('canyon', U.shape)
+    if c.get('walls', 1):
+        ru = np.r_[np.linspace(0, 6, 13), np.linspace(7.5, 60.5, 32)]; ry = np.r_[np.linspace(-40, eye[1] - 1, 16), np.arange(eye[1], 121., 2.4)]; UU, YY = np.meshgrid(np.r_[-ru[:0:-1], ru], ry); lim = np.interp(YY - eye[1], D, um, left=0., right=um[-1]); X_, Y_, Z_ = place(fx + UU, YY, zf(YY) - .12); o = S.surface('walls', X_.astype(np.float32), Y_.astype(np.float32), Z_.astype(np.float32), S.liquid('pagewall', 'paper') if False else m, [(n_, np.full(UU.shape, v_, np.float32)) for n_, v_ in (('ink', -9.), ('crease', 0.), ('stain', 0.), ('tide', 0.), ('lod', 9.), ('lead', -9.), ('leadt', 9.))], np.abs(UU) < lim * .97 - .3); S.vec(o, 'inkg', np.stack([np.ones_like(UU), 0 * UU, 0 * UU], -1)); S.vec(o, 'at', np.stack([fx + UU, YY, 0 * UU], -1)); o.visible_camera = False; s.log('walls', UU.shape)
     # the ink itself: a level strip that the two pages cut off at the banks
     X2, Y2 = np.meshgrid(np.linspace(-2.2, 2.2, 90), eye[1] + np.geomspace(.3, 116., 900)); lev = zf(Y2) + np.interp(half(Y2), r, cz) + .0; X2 = X2 + fx; S.surface('stream', X2.astype(np.float32), Y2.astype(np.float32), lev.astype(np.float32), S.liquid('inkstream', 'ink'), [('deep', np.full(X2.shape, .3))]); s.level = lambda y: float(zf(y) + np.interp(half(y), r, cz))
     if c.get('fuzz', 2600): s.felt(c.get('fuzz', 2600), eye, c.get('frmax', 34.), 2., (math.atan2(at[1] - eye[1], at[0] - eye[0]), fv * .62))

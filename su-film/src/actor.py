@@ -60,6 +60,9 @@ def set_attr(o, name, x):
     a = o.data.attributes.get(name) or o.data.attributes.new(name, 'FLOAT', 'POINT'); a.data.foreach_set('value', np.asarray(x, np.float32).ravel())
 
 
+OIL = 1.      # 1 = clean oily skin under a lamp, .3 = a face that has been dusty for days
+
+
 def skin_material(maps, sss=.0023, uv='UVMap'):
     m, t, out = nodes('skin'); g = G(t); al = g.img(maps + '/albedo.png'); rb = g.img(maps + '/rough_blood_lip.png', True); sp = g.new('SeparateColor'); g.set(sp, 0, rb.outputs[0]); rough, blood, lip = sp.outputs
     flush, cmpr, wet, scalp = (g.attr(n).outputs['Fac'] for n in ('flush', 'compress', 'wet', 'scalp'))
@@ -70,8 +73,8 @@ def skin_material(maps, sss=.0023, uv='UVMap'):
     mm = lambda n: g.m('MULTIPLY', g.m('SUBTRACT', n.outputs[0], .5), .002)          # map value -> metres
     H = g.m('ADD', mm(h), g.m('MULTIPLY', mm(w), cmpr)); bump = g.new('Bump', Strength=1., Distance=1., Height=H)
     b = g.new('BsdfPrincipled', {'subsurface_method': 'RANDOM_WALK_SKIN'}); g.set(b, 'Base Color', col); g.set(b, 'Subsurface Weight', g.m('SUBTRACT', 1., scalp, clamp=True)); g.set(b, 'Subsurface Radius', (1., .36, .20)); g.set(b, 'Subsurface Scale', sss)
-    g.set(b, 'Subsurface IOR', 1.4); g.set(b, 'Subsurface Anisotropy', .8); g.set(b, 'IOR', 1.42); g.set(b, 'Roughness', g.m('MULTIPLY', rough, g.m('SUBTRACT', 1., g.m('MULTIPLY', wet, .55)))); g.set(b, 'Normal', bump.outputs[0])
-    oil = g.ramp(rough, .50, .33); g.set(b, 'Coat Weight', g.m('ADD', g.m('ADD', .05, g.m('ADD', g.m('MULTIPLY', oil, .22), g.m('MULTIPLY', lip, .30))), g.m('MULTIPLY', wet, .9), clamp=True)); g.set(b, 'Coat Roughness', g.m('MULTIPLY', g.ramp(wet, 0, 1, 1., .15), g.ramp(lip, 0, 1, .20, .13))); g.set(b, 'Coat IOR', 1.38); bare = g.m('SUBTRACT', 1., g.m('MULTIPLY', scalp, .96), clamp=True); g.set(b, 'Coat Weight', g.m('MULTIPLY', b.inputs['Coat Weight'].links[0].from_socket, bare)); g.set(b, 'Specular IOR Level', g.m('MULTIPLY', .5, bare));          # between the roots no light is thrown back
+    g.set(b, 'Subsurface IOR', 1.4); g.set(b, 'Subsurface Anisotropy', .8); g.set(b, 'IOR', 1.42); g.set(b, 'Roughness', g.m('MULTIPLY', g.m('ADD', g.m('MULTIPLY', rough, .55 + .45 * OIL), .30 * (1 - OIL)), g.m('SUBTRACT', 1., g.m('MULTIPLY', wet, .55)))); g.set(b, 'Normal', bump.outputs[0])
+    oil = g.ramp(rough, .50, .33); g.set(b, 'Coat Weight', g.m('ADD', g.m('ADD', .05 * OIL, g.m('ADD', g.m('MULTIPLY', oil, .22 * OIL), g.m('MULTIPLY', lip, .30))), g.m('MULTIPLY', wet, .9), clamp=True)); g.set(b, 'Coat Roughness', g.m('MULTIPLY', g.ramp(wet, 0, 1, 1., .15), g.ramp(lip, 0, 1, .20, .13))); g.set(b, 'Coat IOR', 1.38); bare = g.m('SUBTRACT', 1., g.m('MULTIPLY', scalp, .96), clamp=True); g.set(b, 'Coat Weight', g.m('MULTIPLY', b.inputs['Coat Weight'].links[0].from_socket, bare)); g.set(b, 'Specular IOR Level', g.m('MULTIPLY', .5, bare));          # between the roots no light is thrown back
     g.set(b, 'Coat Normal', g.new('Bump', Strength=.55, Distance=1., Height=H).outputs[0])
     t.links.new(b.outputs[0], out.inputs[0]); return m
 

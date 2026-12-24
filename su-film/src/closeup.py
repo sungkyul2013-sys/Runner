@@ -121,6 +121,7 @@ def reading(c):
     if c.get('man'): import colossus; colossus.tiny(sh, pg, c['man'])
     for i, a_ in enumerate(c.get('drops', [])): import fluid; a_ = dict(a_); q_, b_ = pg.at(*a_.pop('at')); fluid.cloud(f'drop{i}', R0 + '/work/blood/' + a_.pop('npz'), tuple(q_ + np.array([0, 0, 1.]) * a_.pop('above', .012)), scale=.001, **a_)
     N, U = n[1][:, 2], n[1][:, 1]; R = n[1][:, 0]; foc, _ = pg.at(*c.get('focus', [0., 0.])); eye = C0 + N * c.get('dist', .37) + U * c.get('rise', .02) + R * c.get('side', 0.) if 'eye' not in c else np.array(c['eye'], float); at = pg.at(*c.get('look', [-.002, .024]))[0]
+    if c.get('macro'): p_, B_ = pg.at(*c.get('spot', [0., 0.])); eye = p_ + B_ @ np.array(c['macro'], float); at = p_ + B_ @ np.array(c.get('aim', [0., .002, .001]), float); foc = p_ + B_ @ np.array(c.get('sharp', [0., 0., .0012]), float)      # nose to the paper
     cam = T.camera(sc, eye, at, c.get('lens', 55.), c.get('fstop', 3.2), focus=float(np.linalg.norm(foc - eye)), roll=c.get('cam_roll', 0.), clip=200.); cam.data.clip_start = .004; return sc, lambda f: None
 
 
