@@ -8,6 +8,7 @@ import { Judge, Pilot, type Score, warning } from './pilot';
 import type { WorldGround } from './ground';
 import type { Input } from './input';
 import type { Ride } from './drive';
+import { strike } from './clash';
 /** An aeroplane the player can sit in: stick and lever in, moving surfaces, legs, wheels and lights out. */
 const D = Math.PI / 180;
 /** degrees of travel per unit of [flap, roll, pitch, yaw] for every moving surface; + is trailing edge down, or to the left on a fin */
@@ -32,7 +33,7 @@ export function tuned(s: PlaneSpec, t?: PlaneTune): PlaneSpec {
 }
 const V = (a: number[]) => new THREE.Vector3(a[0], a[1], a[2]);
 export class PlaneRide implements Ride {
-  kind = 'plane' as const; p: Plane; b: Body; com: [number, number, number]; dim: [number, number, number]; eye: [number, number, number]; id: string; name: string; sub: string; speed = 0; idle = false; pilot: Pilot; judge: Judge; set: FlySet = { law: 'easy', auto: true, sens: 1 }; /** power lever 0..1 */ lev = 0; lights = 1; say: (t: string, warn?: boolean) => void = () => {}; onScore: ((s: Score) => void) | null = null; onWreck: (() => void) | null = null; warn = ''; private st = [0, 0, 0]; private lim = 1; private p0 = new Float64Array(7); private hin: Hinge[] = []; private legs: Leg[] = []; private doors: Hinge[] = []; prop: { m: THREE.Matrix4; P: THREE.Vector3; O: THREE.Vector3; r: number; a: number } | null = null; private hand = 0; private t = 0; private dead = 0; private wt = 0; /** nozzles in body axes */ noz: number[][]; tips: number[][]; tail: number[]; /** loose gravel, runway… under each wheel */ near: End | null = null; brk = 0;
+  kind = 'plane' as const; p: Plane; b: Body; com: [number, number, number]; dim: [number, number, number]; eye: [number, number, number]; id: string; name: string; sub: string; speed = 0; idle = false; wake = 0; pilot: Pilot; judge: Judge; set: FlySet = { law: 'easy', auto: true, sens: 1 }; /** power lever 0..1 */ lev = 0; lights = 1; say: (t: string, warn?: boolean) => void = () => {}; onScore: ((s: Score) => void) | null = null; onWreck: (() => void) | null = null; warn = ''; private st = [0, 0, 0]; private lim = 1; private p0 = new Float64Array(7); private hin: Hinge[] = []; private legs: Leg[] = []; private doors: Hinge[] = []; prop: { m: THREE.Matrix4; P: THREE.Vector3; O: THREE.Vector3; r: number; a: number } | null = null; private hand = 0; private t = 0; private dead = 0; private wt = 0; /** nozzles in body axes */ noz: number[][]; tips: number[][]; tail: number[]; /** loose gravel, runway… under each wheel */ near: End | null = null; brk = 0;
   constructor(public s: PlaneSpec, public v: VehInst, private ends: () => End[], ht: (x: number, z: number) => number) {
     const p = (this.p = new Plane(s).calibrate()), x: any = v.m.p.x || {}, lo = v.m.p.lo, hi = v.m.p.hi; this.b = p.b; this.com = s.cg; this.id = s.id; this.name = s.n; this.sub = s.sub; this.dim = [hi[0] - lo[0], hi[1] - Math.max(0, lo[1]), hi[2] - lo[2]]; this.eye = (x.eye || s.eye) as any; this.noz = x.noz || []; this.tips = x.tip || [[-this.dim[0] / 2, s.cg[1], 0], [this.dim[0] / 2, s.cg[1], 0]]; this.tail = x.tail || [0, s.cg[1], hi[2]]; this.pilot = new Pilot(p, ht); this.judge = new Judge(p, ends);
     const has = (n: string) => v.m.names.has(n), hinge = (n: string, q: any, t: number[]): Hinge => { const o = v.origin(n); return { n, m: v.part(n), P: V(q.p), A: V(q.a).normalize(), O: V(o), t }; }; const T = MOVE[s.id] || {}; for (const n in T) if (has(n) && x.ctl?.[n]) this.hin.push(hinge(n, x.ctl[n], T[n])); for (const n in x.door || {}) if (has(n)) this.doors.push(hinge(n, x.door[n], []));
@@ -41,7 +42,7 @@ export class PlaneRide implements Ride {
     if (x.prop && has('prop')) this.prop = { m: v.part('prop'), P: V(x.prop), O: V(v.origin('prop')), r: x.prop[3], a: 0 };
   }
   private tk = false;
-  get still() { return this.idle && this.p.wow && this.b.speed < .06; }
+  get still() { return this.idle && (this.p.wow || this.p.wreck) && this.b.speed < .06 && !(this.wake > 0); }
   put(x: number, y: number, z: number, yaw: number) { this.p.place(x, y, z, yaw); this.lev = 0; this.clean(); }
   /** in flight, trimmed; v true airspeed */
   air(x: number, y: number, z: number, yaw: number, v?: number) { const s = this.s; this.p.place(x, y, z, yaw, v ?? (s.cls === 'prop' ? 52 : s.cls === 'jet' ? 215 : s.cls === 'fast' ? 210 : 150)); this.lev = this.p.thr; this.clean(); }
@@ -79,10 +80,10 @@ export class PlaneRide implements Ride {
   }
   flapName() { const p = this.p, n = this.s.flaps.length; return p.flapI === 0 ? '올림' : p.flapI === n - 1 && n > 2 ? '완전' : n === 2 ? '내림' : String(p.flapI); }
   // ---------------------------------------------------------------- physics
-  step(h: number, W: WorldGround) { this.save(); const p = this.p; if (this.idle) { p.thr = 0; p.park = true; p.stick.p = p.stick.r = p.stick.y = 0; p.want = null; } p.step(h, W); if (!this.idle) { if (!p.wreck) W.collide(p.b, Math.min(1.6, this.s.fus[1] / 2), this.s.fus[3] - this.com[2], this.s.fus[3] + this.s.fus[0] - this.com[2], this.s.hull[1][1] - this.com[1] + .3, this.s.fus[2] * .5, h, (v, x, y, z, soft) => { p.bangs.push({ v, x: p.b.px + x, y: p.b.py + y, z: p.b.pz + z, k: 0 }); if (!soft && v > 6) p.smash(v * 1.4); }); } }
+  step(h: number, W: WorldGround) { this.save(); const p = this.p; if (this.idle) { p.thr = 0; p.park = true; p.stick.p = p.stick.r = p.stick.y = 0; p.want = null; } p.step(h, W); if (p.agl < 640 && !this.still) strike(this, W); }
   /** once per picture: referee, warnings, wreck, fuel at the stand */
   private slow(dt: number) {
-    const p = this.p; if (this.idle || !dt) return; const s = this.judge.step(dt); if (s) this.onScore?.(s); this.warn = warning(p, p.b.py - this.com[1] - p.agl); if (p.wow && p.gs < 1 && p.fuel < this.s.fuel) p.fuel = Math.min(this.s.fuel, p.fuel + this.s.fuel * dt * .05); const gone = p.wreck || (p.onWater && p.float > .02 && p.gs < 6 && p.agl < 1); this.dead = gone ? this.dead + dt : 0; if (this.dead > 2.6 && this.dead - dt <= 2.6) this.onWreck?.();
+    const p = this.p; if (this.idle || !dt) return; const s = this.judge.step(dt); if (s) this.onScore?.(s); this.warn = warning(p, p.b.py - this.com[1] - p.agl); if (p.wow && p.gs < 1 && p.fuel < this.s.fuel) p.fuel = Math.min(this.s.fuel, p.fuel + this.s.fuel * dt * .05); const gone = p.wreck || p.float > .3; this.dead = gone ? this.dead + dt : 0; if (this.dead > 2.6 && this.dead - dt <= 2.6) this.onWreck?.();
   }
   // ---------------------------------------------------------------- picture
   sync(a: number, dt: number) {
