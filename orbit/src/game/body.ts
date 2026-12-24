@@ -54,7 +54,7 @@ export const sstep = (a: number, b: number, x: number) => { const t = clamp((x -
 export const G0 = 9.80665;
 /** contact of a hull point with the ground: impulse with restitution and friction, plus a gentle push out. Returns the closing speed. */
 export function hullPoint(b: Body, w: World, x: number, y: number, z: number, g: Ground, mu = .45, e = .08): number {
-  const R = b.R, rx = R[0] * x + R[1] * y + R[2] * z, ry = R[3] * x + R[4] * y + R[5] * z, rz = R[6] * x + R[7] * y + R[8] * z, X = b.px + rx, Y = b.py + ry, Z = b.pz + rz; w.ground(X, Z, Y + .6, g); const pen = (g.y - Y) * g.ny; if (pen <= 0) return 0;
-  const vx = b.vx + b.wy * rz - b.wz * ry, vy = b.vy + b.wz * rx - b.wx * rz, vz = b.vz + b.wx * ry - b.wy * rx, vn_ = vx * g.nx + vy * g.ny + vz * g.nz; const kn = b.k(g.nx, g.ny, g.nz, rx, ry, rz), push = Math.min(pen * 6, 1.6), j = Math.max(0, (-vn_ * (1 + (vn_ < -1.5 ? e : 0)) + push * (vn_ > push ? 0 : 1)) / kn); if (j <= 0) return 0; b.hit(j * g.nx, j * g.ny, j * g.nz, rx, ry, rz);
+  const R = b.R, rx = R[0] * x + R[1] * y + R[2] * z, ry = R[3] * x + R[4] * y + R[5] * z, rz = R[6] * x + R[7] * y + R[8] * z, X = b.px + rx, Y = b.py + ry, Z = b.pz + rz; w.ground(X, Z, Y - .45, g); const pen = (g.y - Y) * g.ny; if (pen <= 0) return 0;
+  const vx = b.vx + b.wy * rz - b.wz * ry, vy = b.vy + b.wz * rx - b.wx * rz, vz = b.vz + b.wx * ry - b.wy * rx, vn_ = vx * g.nx + vy * g.ny + vz * g.nz; const kn = b.k(g.nx, g.ny, g.nz, rx, ry, rz), push = Math.min(pen * 6, 1.3), j = Math.max(0, (-vn_ * (1 + (vn_ < -1.5 ? e : 0)) + push * (vn_ > push ? 0 : 1)) / kn); if (j <= 0) return 0; b.hit(j * g.nx, j * g.ny, j * g.nz, rx, ry, rz);
   const tx = vx - vn_ * g.nx, ty = vy - vn_ * g.ny, tz = vz - vn_ * g.nz, vt = Math.hypot(tx, ty, tz); if (vt > 1e-3) { const kt = b.k(tx / vt, ty / vt, tz / vt, rx, ry, rz), jt = Math.min(vt / kt, j * mu); b.hit(-jt * tx / vt, -jt * ty / vt, -jt * tz / vt, rx, ry, rz); } return Math.max(0, -vn_);
 }

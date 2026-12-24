@@ -1,6 +1,6 @@
 """Joins the road extracts of all pieces into one network: seams, bay bridge, heights, cell bundles and the global graph.
 usage: roads_build.py OUT"""
-import sys, json, time, struct, zlib, base64, numpy as np, numba as nb, shapely, scipy.sparse as sp, scipy.sparse.linalg as spl
+import os, sys, json, time, struct, zlib, base64, numpy as np, numba as nb, shapely, scipy.sparse as sp, scipy.sparse.linalg as spl
 from scipy.spatial import cKDTree; from scipy.sparse.csgraph import connected_components
 from world import SRC, BAY, FUJI, SEOUL
 from roads import SPEC, dom_at
@@ -218,7 +218,12 @@ for i in range(ne):
     for q in (off[i], off[i+1]-1):
         k = key(co[q]); vid[q] = nid.setdefault(k, len(nid))
 nn = len(nid); intr = np.ones(len(co), bool); intr[off[:-1]] = False; intr[off[1:]-1] = False; vid[intr] = nn+np.arange(intr.sum()); NV = nn+int(intr.sum())
-X = np.zeros((NV, 2)); X[vid] = co; seg = np.nonzero(ix[1:] == ix[:-1])[0]; su, sv = vid[seg], vid[seg+1]; se = ix[seg]; sd = np.maximum(np.hypot(*(co[seg+1]-co[seg]).T), .05)
+X = np.zeros((NV, 2)); X[vid] = co
+if os.path.exists(f'{SRC}/aside.npz'):                              # parallel roads on different heights give way sideways (roads_aside.py looks at the last result)
+    M_ = np.load(f'{SRC}/aside.npz')['M']
+    if len(M_) == NV: X += M_; co = X[vid]; log('parallel roads moved apart:', int((np.hypot(*M_.T) > .1).sum()), 'points')
+    else: log('aside.npz belongs to another network, ignored')
+seg = np.nonzero(ix[1:] == ix[:-1])[0]; su, sv = vid[seg], vid[seg+1]; se = ix[seg]; sd = np.maximum(np.hypot(*(co[seg+1]-co[seg]).T), .05)
 cls, link, oneway, flag, levl, piece = A_.T; SL = np.array([.045, .06, .075, .09, .11, .14, .16]); ss = SL[cls[se]]; ss = np.where(link[se] > 0, np.maximum(ss, .075), ss)
 G = ground(X[:, 0], X[:, 1]); wat = water(X[:, 0], X[:, 1])
 deg = np.zeros(nn, int); np.add.at(deg, vid[off[:-1]], 1); np.add.at(deg, vid[off[1:]-1], 1)
@@ -338,8 +343,82 @@ def stacked(P, u, v, lev, wid, sel, vlev, vwid, cell, x0, z0, nx, nz):
             if np.sqrt(dx*dx+dz*dz) < wid[k]+vwid[i]-1.6: out.append((float(i), float(k), t))
     return out
 from roads_pack import half
-hwv = np.array([half(c, o) for c, o in zip(cls, oneway)]); vw = np.zeros(NV); np.maximum.at(vw, su, hwv[se]); np.maximum.at(vw, sv, hwv[se]); vlv = np.zeros(NV, np.int64); fd = flag[se] == 1; np.maximum.at(vlv, su[fd], np.maximum(levl[se][fd], 1)); np.maximum.at(vlv, sv[fd], np.maximum(levl[se][fd], 1))
+hwv = np.array([half(c, o, l) for c, l, o in zip(cls, link, oneway)]); vw = np.zeros(NV); np.maximum.at(vw, su, hwv[se]); np.maximum.at(vw, sv, hwv[se]); vlv = np.zeros(NV, np.int64); fd = flag[se] == 1; np.maximum.at(vlv, su[fd], np.maximum(levl[se][fd], 1)); np.maximum.at(vlv, sv[fd], np.maximum(levl[se][fd], 1))
 C3 = np.array(stacked(X, su, sv, np.where(flag[se] == 2, -1, np.where(flag[se] == 1, np.maximum(levl[se], 1), 0)).astype(np.int64), hwv[se], np.nonzero(B1 & (D > 55))[0], vlv, vw, 48., x0, z0, nx, nz)); C3 = C3[flag[se[C3[:, 1].astype(int)]] != 2]; log('decks above other roads: points', len(C3))
+# ---------------------------------------------------------------- roads side by side: where a ramp still lies on the deck it leaves, or two carriageways touch, both are one surface. Roads that have nothing to do with each other stay apart
+@nb.njit(cache=True)
+def beside(P, u, v, wid, ok, cell, x0, z0, nx, nz):
+    cnt = np.zeros(nx*nz+1, np.int64); ns = len(u)
+    def rng(k):
+        a = P[u[k]]; b = P[v[k]]; w = wid[k]+11.
+        return max(int((min(a[0], b[0])-w-x0)/cell), 0), min(int((max(a[0], b[0])+w-x0)/cell), nx-1), max(int((min(a[1], b[1])-w-z0)/cell), 0), min(int((max(a[1], b[1])+w-z0)/cell), nz-1)
+    for k in range(ns):
+        if not ok[k]: continue
+        a, b, c, d = rng(k)
+        for j in range(c, d+1):
+            for i in range(a, b+1): cnt[j*nx+i+1] += 1
+    cnt = np.cumsum(cnt); fill = cnt[:-1].copy(); items = np.empty(cnt[-1], np.int32)
+    for k in range(ns):
+        if not ok[k]: continue
+        a, b, c, d = rng(k)
+        for j in range(c, d+1):
+            for i in range(a, b+1): items[fill[j*nx+i]] = k; fill[j*nx+i] += 1
+    out = []
+    for s in range(ns):
+        if not ok[s]: continue
+        A = P[u[s]]; B = P[v[s]]; L = np.sqrt((B[0]-A[0])**2+(B[1]-A[1])**2)+1e-9
+        for w_ in range(2):
+            i = v[s] if w_ else u[s]; p = P[i]; g = int((p[1]-z0)/cell)*nx+int((p[0]-x0)/cell)
+            for z in range(cnt[g], cnt[g+1]):
+                k = items[z]
+                if k == s or u[k] == i or v[k] == i: continue
+                a = P[u[k]]; r = P[v[k]]-a; l2 = r[0]*r[0]+r[1]*r[1]+1e-9; t = ((p[0]-a[0])*r[0]+(p[1]-a[1])*r[1])/l2
+                if t < 0 or t > 1: continue
+                dx = p[0]-a[0]-r[0]*t; dz = p[1]-a[1]-r[1]*t; ov = wid[k]+wid[s]-np.sqrt(dx*dx+dz*dz)
+                if ov < .4 or abs((B[0]-A[0])*r[0]+(B[1]-A[1])*r[1])/L/np.sqrt(l2) < .8: continue
+                out.append((float(i), float(k), t, min(ov/1.6, 1.), float(s)))
+    return out
+@nb.njit(cache=True)
+def joined(n, u, v, d, ok, I, K, far):
+    """can one get from point I to piece K on the road within `far` metres?"""
+    cnt = np.zeros(n+1, np.int64)
+    for k in range(len(u)):
+        if ok[k]: cnt[u[k]+1] += 1; cnt[v[k]+1] += 1
+    cnt = np.cumsum(cnt); fill = cnt[:-1].copy(); to = np.empty(cnt[-1], np.int64); ln = np.empty(cnt[-1])
+    for k in range(len(u)):
+        if ok[k]: to[fill[u[k]]] = v[k]; ln[fill[u[k]]] = d[k]; fill[u[k]] += 1; to[fill[v[k]]] = u[k]; ln[fill[v[k]]] = d[k]; fill[v[k]] += 1
+    seen = np.full(n, -1, np.int64); D = np.empty(n); q = np.empty(200000, np.int64); out = np.zeros(len(I), nb.boolean); last = -1
+    for m in range(len(I)):
+        i = I[m]
+        if i != last:
+            last = i; h = 0; t = 1; q[0] = i; seen[i] = m; D[i] = 0; mark = m
+            while h < t and t < 199990:
+                a = q[h]; h += 1
+                for z in range(cnt[a], cnt[a+1]):
+                    b = to[z]; e = D[a]+ln[z]
+                    if e > far: continue
+                    if seen[b] != mark or D[b] > e+1.: seen[b] = mark; D[b] = e; q[t] = b; t += 1
+        out[m] = seen[u[K[m]]] == mark or seen[v[K[m]]] == mark
+    return out
+ok_ = (flag[se] != 2) & ((cls[se] <= 4) | (flag[se] == 1)); SB = np.array(beside(X, su, sv, hwv[se], ok_, 48., x0, z0, nx, nz)); SB = SB[np.argsort(SB[:, 0], kind='stable')]; bi, bk, bs = SB[:, 0].astype(np.int64), SB[:, 1].astype(np.int64), SB[:, 4].astype(int)
+linked = joined(NV, su, sv, sd, flag[se] != 2, bi, bk, 330.); lvS = np.where(flag[se] == 1, np.maximum(levl[se], 1), 0); alike = (lvS[bs] == lvS[bk]); JOIN = linked | alike; log('side by side: pairs', len(SB), 'linked', int(linked.sum()), 'same storey', int((alike & ~linked).sum()), 'to be kept apart', int((~JOIN).sum()))
+q_ = np.sort(bi[JOIN]*len(su)+bk[JOIN]); kk = C3[:, 0].astype(np.int64)*len(su)+C3[:, 1].astype(np.int64); at_ = np.clip(np.searchsorted(q_, kk), 0, len(q_)-1); C3 = C3[q_[at_] != kk]
+P3 = SB[~JOIN]; up_ = lvS[bs[~JOIN]] > lvS[bk[~JOIN]]; P3 = P3[up_ & (vf[bi[~JOIN]] == 1) & (D[bi[~JOIN]] > 55)]; C3 = np.concatenate([C3, P3[:, :3]]); SB = SB[JOIN]
+def level(h, most, lab):
+    """moves both roads of every such pair to one height and lets the change fade out along them"""
+    R = SB; R = R[np.abs(h[su[R[:, 1].astype(int)]]*(1-R[:, 2])+h[sv[R[:, 1].astype(int)]]*R[:, 2]-h[R[:, 0].astype(int)]) < most]; i, k, t, w = R[:, 0].astype(int), R[:, 1].astype(int), R[:, 2], R[:, 3]; gap = h[su[k]]*(1-t)+h[sv[k]]*t-h[i]
+    m = ok_; seglen = np.zeros(NV); np.add.at(seglen, su, sd/2); np.add.at(seglen, sv, sd/2); ell = np.where(vf == 1, 170., np.where(vc <= 2, 90., 45.)); act = np.zeros(NV, bool); act[i] = True; act[su[k]] = True; act[sv[k]] = True
+    for _ in range(26):                                             # everything within reach of a change
+        q = act[su] | act[sv]; q &= m; act[su[q]] = True; act[sv[q]] = True
+    n = np.nonzero(act)[0]; at = np.full(NV, -1); at[n] = np.arange(len(n)); q = m & act[su] & act[sv]; a, b, c = at[su[q]], at[sv[q]], 1/sd[q]; N = len(n); mu = .9*w; I = at[i]; U = at[su[k]]; V = at[sv[k]]
+    rows = np.concatenate([a, b, a, b, np.arange(N)]); cols = np.concatenate([a, b, b, a, np.arange(N)]); val = np.concatenate([c, c, -c, -c, np.maximum(seglen[n], 2.)/ell[n]**2+1e-9])
+    J = [(I, np.ones(len(I))), (U, -(1-t)), (V, -t)]; rr, cc, vv = [rows], [cols], [val]
+    for p1, c1 in J:
+        for p2, c2 in J: rr.append(p1); cc.append(p2); vv.append(mu*c1*c2)
+    M = sp.csr_matrix((np.concatenate(vv), (np.concatenate(rr), np.concatenate(cc))), shape=(N, N)); rhs = np.zeros(N)
+    for p1, c1 in J: np.add.at(rhs, p1, mu*c1*gap)
+    d_ = 1/M.diagonal(); x_, info = spl.cg(M, rhs, rtol=1e-6, maxiter=1500, M=sp.diags(d_)); out = h.copy(); out[n] += x_; left = out[su[k]]*(1-t)+out[sv[k]]*t-out[i]
+    log(lab, 'pairs', len(R), 'cg', info, 'step before pct', np.round(np.percentile(np.abs(gap), [50, 90, 99, 100]), 2).tolist(), 'after', np.round(np.percentile(np.abs(left), [50, 90, 99, 100]), 2).tolist(), 'moved pct', np.round(np.percentile(np.abs(x_), [50, 90, 99, 100]), 2).tolist()); return out
 ss = np.maximum(ss, np.abs(np.where(f0, gs[su]-gs[sv], base[su]-base[sv]))/sd+.012)          # steep natural roads stay as they are
 UPC = np.array([9., 8., 7., 6., 5., 4., 4., 0, 0, 0]); DNC = np.array([8., 8., 7., 6., 5., 3., 3., 0, 0, 0]); SX = np.array([.07, .08, .095, .11, .125, .15, .17]); sx = np.where(f0, np.maximum(ss, .17), np.maximum(SX[cls[se]], ss)); gv = vf == 0; jn = np.zeros(NV, bool); jn[su[f0]] = True; jn[sv[f0]] = True   # jn: touched by a road on the ground
 cap = np.where(jn | gv, gs+UPC[vc], 1e9); t = -cap; upprop(t, su, sv, sd, sx, 900); cap = -t; cut = np.where(jn | gv, gs-DNC[vc], -1e9); upprop(cut, su, sv, sd, sx, 900); cap = np.maximum(cap, np.where(jn | gv, gs, -1e9)); cut = np.minimum(cut, np.where(jn | gv, gs, 1e9))
@@ -362,6 +441,14 @@ if len(C2):
     for a in (su[o2], sv[o2]): mm = vf[a] == 2; np.minimum.at(hh, a[mm], lim[mm])
 hh = np.maximum(hh, cut); t = -hh; upprop(t, su, sv, sd, ss, 600); hh = np.maximum(-t, cut); h = np.where(np.abs(hh-h) > 1e-6, hh, h)
 lo = np.where(vf == 1, lo, -1e9); relax(h, h.copy(), np.zeros(NV, bool), su, sv, sd, np.where(vf == 0, .25, .02), 30, np.where(vf == 1, np.minimum(lo, h), cut), np.where(vf == 2, h+.3, cap)); q = (vf == 0); w_ = np.argsort(-(h-gs)*q)[:4]; log('worst lift at', np.round(X[w_]).tolist(), np.round((h-gs)[w_], 1).tolist()); w_ = np.argsort((h-gs)*q)[:4]; log('worst cut at', np.round(X[w_]).tolist(), np.round((h-gs)[w_], 1).tolist()); log('lift pct', np.round(np.percentile((h-gs)[q], [.01, .1, 1, 50, 99, 99.9, 99.99]), 1))
+def apart():
+    """how far each road that passes over another still has to rise"""
+    k3, o3, t3 = C3[:, 0].astype(int), C3[:, 1].astype(int), C3[:, 2]; cu = h[su[k1]]*(1-t1)+h[sv[k1]]*t1; un = h[su[o1]]*(1-e1)+h[sv[o1]]*e1; return k3, h[su[o3]]*(1-t3)+h[sv[o3]]*t3+5.5, np.clip(un+5.5-cu, 0, 26)
+for it in range(5):
+    h = level(h, 4.6, 'side by side %d' % it); k3, y3, add = apart(); n3 = int((h[k3] < y3-.3).sum())
+    for a in (su[k1], sv[k1]): mm = vf[a] == 1; np.maximum.at(h, a[mm], (h[a]+add)[mm])
+    np.maximum.at(h, k3, y3); h = np.minimum(h, np.maximum(cap, gs)); h2 = h.copy(); upprop(h2, su, sv, sd, np.maximum(ss, .09), 400); h = np.where(vf == 2, h, np.minimum(h2, np.maximum(cap, gs))); log('   apart again: crossings raised', int((add > .3).sum()), 'stacked raised', n3)
+h = level(h, 4.6, 'side by side, last'); k3, y3, add = apart(); log('   left: crossings too low', int((add > 1).sum()), 'stacked too low', int((h[k3] < y3-1).sum()), 'of', len(k3))
 log('heights done; lift max', float((h-gs)[vf == 0].max()), 'cut', float((h-gs)[vf == 0].min()))
 for nm, K_, up in (('over', C1, 1), ('under', C2, 0)):
     a_, ta, b_, tb = K_[:, 0].astype(int), K_[:, 1], K_[:, 2].astype(int), K_[:, 3]; top_ = h[su[a_]]*(1-ta)+h[sv[a_]]*ta; low = h[su[b_]]*(1-tb)+h[sv[b_]]*tb; cl = top_-low; xy = X[su[a_]]*(1-ta[:, None])+X[sv[a_]]*ta[:, None]; o = np.argsort(cl); log(nm, 'crossings', len(cl), 'clearance pct', np.round(np.percentile(cl, [.5, 1, 2, 5, 10, 50, 99]), 1).tolist(), 'below 4.2 m', int((cl < 4.2).sum()), 'really in the way', int((np.abs(cl) < 4.2).sum()), [(np.round(xy[i]).tolist(), round(float(cl[i]), 1), int(cls[se[a_[i]]]), int(cls[se[b_[i]]])) for i in np.nonzero(np.abs(cl) < 4.2)[0][::25]], [(np.round(xy[i]).tolist(), round(float(cl[i]), 1), int(cls[se[a_[i]]]), int(cls[se[b_[i]]])) for i in o[:12]])

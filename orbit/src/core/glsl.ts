@@ -133,7 +133,10 @@ vec3 envBRDF(vec3 f0, float rough, float nv){
 vec3 lamps(vec3 p, vec3 n){ // light pools below the street lamps, plus what the lit street throws back on the walls above
   if (uNight < .02) return vec3(0.);
   vec2 uv = (p.xz+uLampP.xy)*uLampP.z+.5, e = abs(uv-.5); float h = p.y+uCamAlt-uLampP.w, in_ = smoothstep(.5,.42,max(e.x,e.y)); vec3 all = textureLod(uLampT, vec2(.5), 9.).rgb;
-  vec3 d = textureLod(uLampT, uv, 0.).rgb*smoothstep(17.,5.,h)*smoothstep(-30.,-6.,h)*in_*(.42+.58*n.y), g = mix(all, textureLod(uLampT, uv, 4.6).rgb, in_);
+  vec4 t0 = textureLod(uLampT, uv, 0.); vec3 d = t0.rgb*smoothstep(17.,5.,h)*smoothstep(-30.,-6.,h)*in_*(.42+.58*n.y), g = mix(all, textureLod(uLampT, uv, 4.6).rgb, in_);
+#ifndef MACHINE
+  d += vec3(1.,.028,.014)*t0.a*in_*smoothstep(7.,2.,h)*smoothstep(-9.,-4.,h)*max(n.y,0.);
+#endif
   return (d + g*(.3*exp(-max(h,0.)/34.)+.034)*(.8-.35*n.y) + all*.026*(.6+.4*n.y))*uNight;
 }
 vec4 occTap(sampler2D t, vec4 P, vec3 p, float w){

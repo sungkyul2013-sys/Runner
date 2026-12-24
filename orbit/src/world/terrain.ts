@@ -12,8 +12,8 @@ export const HALF = 131072, G = 9, D0 = 3, NL = G - D0;
 const N = 64, W = 256, SEA: [number, number, number, number] = [.02, .045, .058, 1];
 /** ground made by hand on top of the data: islands, embankments. h gets the natural height, mask and paint change what the ground is made of */
 export interface Patch { x0: number; z0: number; x1: number; z1: number; h(x: number, z: number, s: number, h: number): number; mask?(x: number, z: number, o: { sd: number; tree: number; veg: number }): void; paint?(c: CanvasRenderingContext2D, x0: number, z0: number, k: number): void }
-export interface Carver { carve(x0: number, z0: number, s: number, n: number, h: Float32Array): void; ready(x0: number, z0: number, x1: number, z1: number): boolean }
-interface Level { s: number; T: number; h: Float32Array; m: Uint8Array | null; own: Int32Array; /** pieces cut before their roads had arrived */ old: Uint8Array; ti: number; tj: number; fade: number; on: boolean; dirty: boolean }
+export interface Carver { carve(x0: number, z0: number, s: number, n: number, h: Float32Array): void }
+interface Level { s: number; T: number; h: Float32Array; m: Uint8Array | null; own: Int32Array; /** 1: has to be cut again, new roads or better data are here */ old: Uint8Array; /** 1: a stand-in made from the coarser level, 2: that one has changed since */ prov: Uint8Array; ti: number; tj: number; fade: number; on: boolean; /** one bit per tile whose slopes are out of date */ dirty: number; /** tiles that are not in their final state */ rough: number }
 type Tile = { h: Float32Array | null; d: TileData | null; key: string };
 const tmpN = new Uint8Array((N + 2) * (N + 2) * 4);
 
@@ -127,7 +127,7 @@ export class Terrain {
     this.hTex = new TexArray(r, W, W, G, gl.R32F, gl.RED, gl.FLOAT, 1, false); this.nTex = new TexArray(r, W, W, G, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE);
     this.iTex = new TexArray(r, 1024, 1024, NL, gl.SRGB8_ALPHA8, gl.RGBA, gl.UNSIGNED_BYTE, 6, true, 8); this.mTex = new TexArray(r, 512, 512, NL, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE);
     for (let l = 0; l < NL; l++) { this.iTex.fill(l, SEA); this.mTex.fill(l, [0, 0, .3, 1]); }
-    for (let g = 0; g < G; g++) { this.lv.push({ s: 4 * 2 ** g, T: 256 * 2 ** g, h: new Float32Array(W * W), m: g >= D0 ? new Uint8Array(512 * 512 * 4) : null, own: new Int32Array(32).fill(-1e9), old: new Uint8Array(16), ti: 1e9, tj: 1e9, fade: 0, on: g >= D0, dirty: false }); this.hTex.put(0, 0, g, W, W, this.lv[g].h); this.nTex.fill(g, [.5, .5, 1, 1]); }
+    for (let g = 0; g < G; g++) { this.lv.push({ s: 4 * 2 ** g, T: 256 * 2 ** g, h: new Float32Array(W * W), m: g >= D0 ? new Uint8Array(512 * 512 * 4) : null, own: new Int32Array(32).fill(-1e9), old: new Uint8Array(16), prov: new Uint8Array(16), ti: 1e9, tj: 1e9, fade: 0, on: g >= D0, dirty: 0, rough: 16 }); this.hTex.put(0, 0, g, W, W, this.lv[g].h); this.nTex.fill(g, [.5, .5, 1, 1]); }
     this.geo = new THREE.InstancedBufferGeometry(); this.aBlk = new THREE.InstancedBufferAttribute(this.blk, 4); this.aBlk.setUsage(THREE.DynamicDrawUsage); this.geo.setAttribute('aBlk', this.aBlk); this.grid();
     this.u = { ...U, uH: { value: this.hTex.tex }, uNrm: { value: this.nTex.tex }, uImg: { value: this.iTex.tex }, uMask: { value: this.mTex.tex }, uWave: { value: null }, uWaveT: { value: 0 }, uDetOn: { value: 0 }, uFields: { value: 1 }, uCamF: { value: new THREE.Vector2() }, uRun: { value: [0, 1, 2].map(() => new THREE.Vector4(1e6, 1e6, 1e6, 1e6)) }, uDeep: { value: new THREE.Vector3(.004, .017, .026) },
       uCell: { value: new Int32Array(18) }, uFrac: { value: new Float32Array(18) }, uFade: { value: new Float32Array(9) }, uStep: { value: tier.terrainHalf ? 2 : 1 }, uImgO: { value: new Float32Array(12) }, uNrmO: { value: new Float32Array(18) }, uCrater: { value: Array.from({ length: 8 }, () => new THREE.Vector4(0, 0, 0, 0)) } };
@@ -143,14 +143,14 @@ export class Terrain {
   // ---------------- streaming
   private need(l: number, i: number, j: number, prio: () => number): TileData | null | undefined {
     const n = 128 >> l; if (i < 0 || j < 0 || i >= n || j >= n) return null;
-    const k = l + '_' + i + '_' + j; const t = this.store.get(k); if (t !== undefined) return t;
+    const k = l + '_' + i + '_' + j; const t = this.store.get(k); if (t !== undefined) { if (t) this.fresh.set(k, performance.now()); return t; }
     let f = 'w.json'; if (l === 2) { const id = (i >> 2) + '_' + (j >> 2); if (!this.idx.mid.has(id)) return null; f = `m_${id}.json`; } else if (l < 2) { const sh = 2 - l, id = (i >> sh) + '_' + (j >> sh); if (!this.idx.near.has(id)) return null; f = `n_${id}.json`; }
     if (!this.asked.has(k)) { this.asked.set(k, performance.now()); loadTile(f, k, prio).then((t) => { this.store.set(k, t); this.asked.delete(k); if (t) this.fresh.set(k, performance.now()); }).catch((e) => { console.warn('tile', f, k, String(e)); setTimeout(() => this.asked.delete(k), 4000); }); }
     return undefined;
   }
   private fresh = new Map<string, number>(); private free(k: string) { const d = this.store.get(k); if (!d) return; if ('close' in d.bmp) d.bmp.close(); this.store.delete(k); this.fresh.delete(k); }
-  /** tiles nobody came for */
-  private evict() { const now = performance.now(); for (const [k, t] of this.fresh) if (now - t > 9000) this.free(k); }
+  /** tiles nobody has asked for lately */
+  private evict() { const now = performance.now(); for (const [k, t] of this.fresh) if (now - t > 6000) this.free(k); }
   patches: Patch[] = []; private cv: HTMLCanvasElement | null = null;
   private patch(g: number, i: number, j: number, h: Float32Array | null, d: TileData | null): { h: Float32Array; d: TileData } | null {
     const L = this.lv[g], x0 = -HALF + i * L.T, z0 = -HALF + j * L.T, P = this.patches.filter((p) => p.x1 > x0 && p.x0 < x0 + L.T && p.z1 > z0 && p.z0 < z0 + L.T); if (!P.length) return null; const H = h ? h.slice() : new Float32Array(N * N), m = d ? d.m.slice() : seaMask.slice(), q = .75 * 2 ** (g - D0), o = { sd: 0, tree: 0, veg: 0 };
@@ -161,25 +161,44 @@ export class Terrain {
     if (g >= D0 && this.patches.length) { const q = this.patch(g, i, j, h, d); if (q) { h = q.h; d = q.d; } }
     const L = this.lv[g], sx = (i & 3) * N, sz = (j & 3) * N;
     for (let y = 0; y < N; y++) { const o = (sz + y) * W + sx; if (h) L.h.set(h.subarray(y * N, y * N + N), o); else L.h.fill(0, o, o + N); }
-    this.hTex.put(sx, sz, g, N, N, h ?? new Float32Array(N * N)); L.dirty = true;
+    this.hTex.put(sx, sz, g, N, N, h ?? new Float32Array(N * N)); L.dirty |= 1 << ((j & 3) * 4 + (i & 3));
     if (g >= D0) {
       const l = g - D0, mx = (i & 3) * 128, mz = (j & 3) * 128, M = L.m!;
       const m = d?.m ?? null; for (let y = 0; y < 128; y++) { const o = ((mz + y) * 512 + mx) * 4; if (m) M.set(m.subarray(y * 512, y * 512 + 512), o); else for (let x = 0; x < 128; x++) { M[o + x * 4] = 0; M[o + x * 4 + 1] = 0; M[o + x * 4 + 2] = 76; M[o + x * 4 + 3] = 255; } }
       this.mTex.put(mx, mz, l, 128, 128, m ?? seaMask); const ix = (i & 3) * 256, iz = (j & 3) * 256;
       if (d) this.iTex.putImage(ix, iz, l, d.bmp as TexImageSource, 256, 256); else this.iTex.put(ix, iz, l, 256, 256, seaImg); this.iTex.mips(ix, iz, l, 256, 6);
     }
-    L.own[((j & 3) * 4 + (i & 3)) * 2] = i; L.own[((j & 3) * 4 + (i & 3)) * 2 + 1] = j; L.old[(j & 3) * 4 + (i & 3)] = 0;
+    L.own[((j & 3) * 4 + (i & 3)) * 2] = i; L.own[((j & 3) * 4 + (i & 3)) * 2 + 1] = j; L.old[(j & 3) * 4 + (i & 3)] = 0; L.prov[(j & 3) * 4 + (i & 3)] = 0;
+    if (g >= D0) { // whatever finer level had to make do with less looks again
+      const x0 = i * L.T - HALF, z0 = j * L.T - HALF; if (g === D0) this.touch(x0 - 70, z0 - 70, x0 + L.T + 70, z0 + L.T + 70);
+      for (let q = D0; q < g; q++) { const F = this.lv[q]; for (let k = 0; k < 16; k++) { if (!F.prov[k] || F.own[k * 2] < -1e8) continue; const a = F.own[k * 2] * F.T - HALF, b = F.own[k * 2 + 1] * F.T - HALF; if (a < x0 + L.T && a + F.T > x0 && b < z0 + L.T && b + F.T > z0) F.prov[k] = 2; } }
+    }
   }
-  private normals(g: number) {
-    const L = this.lv[g], h = L.h, s = L.s, out = new Uint8Array(W * W * 4);
-    for (let z = 0, k = 0; z < W; z++) { const zm = ((z - 1) & 255) * W, zp = ((z + 1) & 255) * W, z0 = z * W; for (let x = 0; x < W; x++, k += 4) {
-      const dx = (h[z0 + ((x + 1) & 255)] - h[z0 + ((x - 1) & 255)]) / (2 * s), dz = (h[zp + x] - h[zm + x]) / (2 * s), q = 1 / Math.sqrt(1 + dx * dx + dz * dz);
-      out[k] = (-dx * q * .5 + .5) * 255 + .5; out[k + 1] = (-dz * q * .5 + .5) * 255 + .5; out[k + 2] = (q * .5 + .5) * 255 + .5; out[k + 3] = 255; } }
-    this.nTex.put(0, 0, g, W, W, out);
+  private th = new Float32Array(N * N); private tm = new Uint8Array(128 * 128 * 4);
+  /** stands in for a tile that is still on its way: the next coarser level, drawn finer. Nothing under the wheels is ever missing, it only becomes sharper */
+  private fill(g: number, i: number, j: number) {
+    const L = this.lv[g], P = this.lv[g + 1], q = P.h, h = this.th, sx = (i & 3) * N, sz = (j & 3) * N, k = (j & 3) * 4 + (i & 3);
+    for (let y = 0, n = 0; y < N; y++) { const v = j * N + y, v0 = v >> 1, oy = v & 1, a = (v0 & 255) * W, b = ((v0 + oy) & 255) * W; for (let x = 0; x < N; x++, n++) { const u = i * N + x, u0 = u >> 1, ox = u & 1, A = q[a + (u0 & 255)]; h[n] = ox | oy ? (A + q[b + ((u0 + ox) & 255)]) / 2 : A; } L.h.set(h.subarray(y * N, y * N + N), (sz + y) * W + sx); }
+    this.hTex.put(sx, sz, g, N, N, h); L.dirty |= 1 << k;
+    if (g >= D0) {
+      const l = g - D0, S = P.m!, M = L.m!, m = this.tm, mx = (i & 3) * 128, mz = (j & 3) * 128;
+      for (let y = 0, n = 0; y < 128; y++) { const v = (j * 128 + y + .5) / 2 - .5, v0 = Math.floor(v), t = v - v0, a = (v0 & 511) * 512, b = ((v0 + 1) & 511) * 512; for (let x = 0; x < 128; x++, n += 4) { const u = (i * 128 + x + .5) / 2 - .5, u0 = Math.floor(u), f = u - u0, c = u0 & 511, d = (u0 + 1) & 511, w0 = (1 - f) * (1 - t), w1 = f * (1 - t), w2 = (1 - f) * t, w3 = f * t, p0 = (a + c) * 4, p1 = (a + d) * 4, p2 = (b + c) * 4, p3 = (b + d) * 4; const sd = S[p0] * w0 + S[p1] * w1 + S[p2] * w2 + S[p3] * w3; m[n] = Math.max(0, Math.min(255, (sd - 128) * 2 + 128)); m[n + 1] = S[p0 + 1] * w0 + S[p1 + 1] * w1 + S[p2 + 1] * w2 + S[p3 + 1] * w3; m[n + 2] = S[p0 + 2] * w0 + S[p1 + 2] * w1 + S[p2 + 2] * w2 + S[p3 + 2] * w3; m[n + 3] = 255; } M.set(m.subarray(y * 512, y * 512 + 512), ((mz + y) * 512 + mx) * 4); }
+      this.mTex.put(mx, mz, l, 128, 128, m); const ix = (i & 3) * 256, iz = (j & 3) * 256; this.iTex.blit(l + 1, (i & 7) * 128, (j & 7) * 128, 128, l, ix, iz, 256); this.iTex.mips(ix, iz, l, 256, 6);
+    }
+    L.own[k * 2] = i; L.own[k * 2 + 1] = j; L.prov[k] = 1; L.old[k] = g < D0 ? 1 : 0;
+  }
+  /** slopes of one tile and a rim of one point around it */
+  private normals(g: number, k: number) {
+    const L = this.lv[g], h = L.h, s = L.s, X = (k & 3) * N - 1, Z = (k >> 2) * N - 1, cut = (o: number): [number, number][] => (o < 0 ? [[255, 1], [0, N + 1]] : o + N + 2 > W ? [[o, W - o], [0, o + N + 2 - W]] : [[o, N + 2]]);
+    for (const [z0, nz] of cut(Z)) for (const [x0, nx] of cut(X)) {
+      const out = new Uint8Array(nx * nz * 4); let n = 0;
+      for (let y = 0; y < nz; y++) { const z = z0 + y, zm = ((z - 1) & 255) * W, zp = ((z + 1) & 255) * W, zc = z * W; for (let q = 0; q < nx; q++, n += 4) { const x = x0 + q, dx = (h[zc + ((x + 1) & 255)] - h[zc + ((x - 1) & 255)]) / (2 * s), dz = (h[zp + x] - h[zm + x]) / (2 * s), t = 1 / Math.sqrt(1 + dx * dx + dz * dz); out[n] = (-dx * t * .5 + .5) * 255 + .5; out[n + 1] = (-dz * t * .5 + .5) * 255 + .5; out[n + 2] = (t * .5 + .5) * 255 + .5; out[n + 3] = 255; } }
+      this.nTex.put(x0, z0, g, nx, nz, out);
+    }
   }
   /** synthesised tile: smooth interpolation of the 32 m data + micro relief + roads */
-  private synth(g: number, i: number, j: number): Float32Array | null {
-    const L = this.lv[g], s = L.s, x0 = -HALF + i * L.T, z0 = -HALF + j * L.T, D = this.lv[D0], out = new Float32Array(N * N); if (this.carver && !this.carver.ready(x0 - 40, z0 - 40, x0 + L.T + 40, z0 + L.T + 40)) return null;
+  private synth(g: number, i: number, j: number): Float32Array {
+    const L = this.lv[g], s = L.s, x0 = -HALF + i * L.T, z0 = -HALF + j * L.T, D = this.lv[D0], out = new Float32Array(N * N);
     for (let y = 0, k = 0; y < N; y++) for (let x = 0; x < N; x++, k++) out[k] = this.cubic(D, x0 + x * s, z0 + y * s);
     this.carver?.carve(x0, z0, s, N, out); return out;
   }
@@ -217,8 +236,10 @@ export class Terrain {
   trees(x0: number, z0: number): Uint8Array | null {
     const L = this.lv[D0]; if (!this.has(x0, z0, x0 + 1023, z0 + 1023)) return null; const a = Math.round((x0 + HALF) / 16), b = Math.round((z0 + HALF) / 16), M = L.m!, o = new Uint8Array(4096); for (let j = 0, k = 0; j < 64; j++) for (let i = 0; i < 64; i++, k++) { const q = (((b + j) & 511) * 512 + ((a + i) & 511)) * 4; o[k] = M[q] < 136 ? 1 : M[q + 1]; } return o;
   }
-  /** level-3 data present for a rectangle */
-  has(x0: number, z0: number, x1: number, z1: number) { const L = this.lv[D0]; for (let tj = Math.floor((z0 + HALF) / L.T); tj <= Math.floor((z1 + HALF) / L.T); tj++) for (let ti = Math.floor((x0 + HALF) / L.T); ti <= Math.floor((x1 + HALF) / L.T); ti++) { const k = ((tj & 3) * 4 + (ti & 3)) * 2; if (L.own[k] !== ti || L.own[k + 1] !== tj) return false; } return true; }
+  /** the finest level that reaches this far has its own data there, not a stand-in */
+  fit(x0: number, z0: number, x1: number, z1: number) { for (let g = D0; g < G; g++) { const L = this.lv[g], ci = Math.floor((cam.x + HALF) / L.T + .5), cj = Math.floor((cam.z + HALF) / L.T + .5); if (Math.floor((x0 + HALF) / L.T) < ci - 2 || Math.floor((x1 + HALF) / L.T) > ci + 1 || Math.floor((z0 + HALF) / L.T) < cj - 2 || Math.floor((z1 + HALF) / L.T) > cj + 1) continue; return this.has(x0, z0, x1, z1, g); } return true; }
+  /** real data (of level 3, if not said otherwise) present for a rectangle */
+  has(x0: number, z0: number, x1: number, z1: number, g = D0) { const L = this.lv[g]; for (let tj = Math.floor((z0 + HALF) / L.T); tj <= Math.floor((z1 + HALF) / L.T); tj++) for (let ti = Math.floor((x0 + HALF) / L.T); ti <= Math.floor((x1 + HALF) / L.T); ti++) { const k = ((tj & 3) * 4 + (ti & 3)) * 2; if (L.own[k] !== ti || L.own[k + 1] !== tj || L.prov[k >> 1]) return false; } return true; }
   normal(x: number, z: number, out: THREE.Vector3, e = 3) { return out.set(this.height(x - e, z) - this.height(x + e, z), 2 * e, this.height(x, z - e) - this.height(x, z + e)).normalize(); }
   /** mask at a point: r water distance (m, positive land), g trees 0..1, b vegetation 0..1 */
   mask(x: number, z: number, out: { sd: number; tree: number; veg: number }) {
@@ -228,28 +249,33 @@ export class Terrain {
     out.sd = -500; out.tree = 0; out.veg = .3; return out;
   }
   // ---------------- per frame
-  instant = false;
+  instant = false; private vx = 0; private vz = 0; private px = 0; private pz = 0; private eT = 2;
   /** runways (x0, z0, x1, z1): no crops beside them */ runs: number[][] = []; private rT = 0;
   update(dt: number, camera: THREE.PerspectiveCamera, speed: number) {
     this.u.uCamF.value.set(cam.x, cam.z); if ((this.rT -= dt) <= 0 && this.runs.length) { this.rT = 1; const D = (r: number[]) => { const u = r[2] - r[0], v = r[3] - r[1], t = Math.max(0, Math.min(1, ((cam.x - r[0]) * u + (cam.z - r[1]) * v) / (u * u + v * v))); return Math.hypot(r[0] + u * t - cam.x, r[1] + v * t - cam.z); }; [...this.runs].sort((p, q) => D(p) - D(q)).slice(0, 3).forEach((r, i) => this.u.uRun.value[i].set(r[0], r[1], r[2], r[3])); }
-    const agl = cam.y - this.height(cam.x, cam.z); this.gmin = agl > 5000 ? 4 : agl > 1500 || speed > 420 ? 3 : agl > 500 || speed > 200 ? 2 : agl > 180 ? 1 : 0; let budget = this.instant ? 999 : 4.2, waiting = 0; if (this.instant) dt = 9;
-    for (let g = G - 1; g >= 0; g--) {
-      const L = this.lv[g], ci = Math.floor((cam.x + HALF) / L.T + .5), cj = Math.floor((cam.z + HALF) / L.T + .5); let ok = true;
-      if (g < this.gmin && g < D0) { L.fade = Math.max(0, L.fade - dt * 2); if (L.fade <= 0) continue; }
-      if (g < D0 && (this.lv[D0].fade < 1 || !this.carver)) { L.fade = 0; continue; }
-      const order: [number, number, number][] = []; for (let j = cj - 2; j < cj + 2; j++) for (let i = ci - 2; i < ci + 2; i++) { const k = ((j & 3) * 4 + (i & 3)) * 2; if (L.own[k] !== i || L.own[k + 1] !== j) { const cx = (i + .5) * L.T - HALF - cam.x, cz = (j + .5) * L.T - HALF - cam.z; order.push([Math.max(Math.abs(cx), Math.abs(cz)) / L.T, i, j]); } }
+    const agl = cam.y - this.height(cam.x, cam.z); this.gmin = agl > 5000 ? 4 : agl > 1500 || speed > 420 ? 3 : agl > 500 || speed > 200 ? 2 : agl > 180 ? 1 : 0; const t0 = performance.now(), late = () => !this.instant && performance.now() - t0 > 3.5; let budget = this.instant ? 999 : 4, waiting = 0; if (this.instant) dt = 9;
+    { const q = Math.min(1, dt * 1.5), vx = (cam.x - this.px) / Math.max(dt, .004), vz = (cam.z - this.pz) / Math.max(dt, .004); if (Math.hypot(vx, vz) < 900 && !this.instant) { this.vx += (vx - this.vx) * q; this.vz += (vz - this.vz) * q; } else this.vx = this.vz = 0; this.px = cam.x; this.pz = cam.z; }
+    for (let g = G - 1; g >= D0; g--) { // data: the real tile if it is here, else the coarser level in its place
+      const L = this.lv[g], ci = Math.floor((cam.x + HALF) / L.T + .5), cj = Math.floor((cam.z + HALF) / L.T + .5), order: [number, number, number][] = []; let ok = true; L.rough = 0;
+      for (let j = cj - 2; j < cj + 2; j++) for (let i = ci - 2; i < ci + 2; i++) { const k = (j & 3) * 4 + (i & 3); if (L.own[k * 2] !== i || L.own[k * 2 + 1] !== j || L.prov[k]) { const cx = (i + .5) * L.T - HALF - cam.x, cz = (j + .5) * L.T - HALF - cam.z; order.push([Math.max(Math.abs(cx), Math.abs(cz)) / L.T, i, j]); } }
       order.sort((a, b) => a[0] - b[0]);
-      for (const [d, i, j] of order) {
-        const inner = d < 1.95; // needed now
-        if (g >= D0) { const t = this.need(g - D0, i, j, () => (g > D0 + 2 ? -9 : (g - D0) * .6) + Math.hypot((i + .5) * L.T - HALF - cam.x, (j + .5) * L.T - HALF - cam.z) / L.T); if (t === undefined) { waiting++; if (inner) ok = false; continue; } if (budget <= 0) { if (inner) ok = false; continue; } budget -= t ? 1 : .2; this.place(g, i, j, t ? t.h : null, t); if (t) this.free((g - D0) + '_' + i + '_' + j); }
-        else { if (budget <= 0) { if (inner) ok = false; continue; } budget -= .7; const h = this.synth(g, i, j); if (!h) { if (inner) ok = false; continue; } this.place(g, i, j, h, null); }
+      for (const [, i, j] of order) {
+        const k = (j & 3) * 4 + (i & 3), t = this.need(g - D0, i, j, () => (g > D0 + 2 ? -9 : (g - D0) * .6) + Math.hypot((i + .5) * L.T - HALF - cam.x, (j + .5) * L.T - HALF - cam.z) / L.T);
+        if (t !== undefined && budget > 0 && !(late() && budget < 4)) { budget -= t ? 1 : .2; this.place(g, i, j, t ? t.h : null, t); if (t) this.free((g - D0) + '_' + i + '_' + j); continue; }
+        waiting++; L.rough++; if (g === G - 1 || !this.lv[g + 1].fade) { ok = false; continue; } if (L.own[k * 2] !== i || L.own[k * 2 + 1] !== j || L.prov[k] === 2) this.fill(g, i, j);
       }
-      if (g < D0 && budget > 0) for (let k = 0; k < 16 && budget > 0; k++) if (L.old[k]) { const i = L.own[k * 2], j = L.own[k * 2 + 1], h = this.synth(g, i, j); if (h) { budget -= .7; this.place(g, i, j, h, null); if (!this.instant) break; } }
-      if (L.dirty) { L.dirty = false; this.normals(g); if (g === D0) for (let q = 0; q < D0; q++) { /* finer levels keep their own copies */ } }
-      if (g >= this.gmin || g >= D0) L.fade = ok ? Math.min(1, L.fade + dt * 1.6) : Math.max(0, L.fade - dt * 5);
-      if (g === G - 1 && ok) L.fade = 1;
+      if (g < D0 + 3) { const A = 11, m = L.T * .6, ax = Math.max(-m, Math.min(m, this.vx * A)), az = Math.max(-m, Math.min(m, this.vz * A)), pi = Math.floor((cam.x + ax + HALF) / L.T + .5), pj = Math.floor((cam.z + az + HALF) / L.T + .5); if (pi !== ci || pj !== cj) for (let j = pj - 2; j < pj + 2; j++) for (let i = pi - 2; i < pi + 2; i++) if (i < ci - 2 || i > ci + 1 || j < cj - 2 || j > cj + 1) this.need(g - D0, i, j, () => 1 + (g - D0) * .6 + Math.hypot((i + .5) * L.T - HALF - cam.x, (j + .5) * L.T - HALF - cam.z) / L.T); } // what will be wanted in a moment
+      if (ok) L.fade = Math.min(1, L.fade + dt * 1.6); if (g === G - 1 && ok) L.fade = 1;
     }
-    this.ready = waiting; if (Math.random() < .03) this.evict(); this.blocks(camera); const uC = this.u.uCell.value as Int32Array, uF = this.u.uFrac.value as Float32Array, fd = this.u.uFade.value as Float32Array, io = this.u.uImgO.value as Float32Array, no = this.u.uNrmO.value as Float32Array;
+    const cuts: [number, number, number, number][] = [];
+    for (let g = D0 - 1; g >= 0; g--) { // made here: smooth ground, cut for the roads
+      const L = this.lv[g], ci = Math.floor((cam.x + HALF) / L.T + .5), cj = Math.floor((cam.z + HALF) / L.T + .5); L.rough = 0; if (g < this.gmin) { L.fade = Math.max(0, L.fade - dt * 2); if (L.fade <= 0) continue; } if (!this.carver || this.lv[D0].fade < .01) { L.fade = 0; L.rough = 16; continue; } let ok = true;
+      for (let j = cj - 2; j < cj + 2; j++) for (let i = ci - 2; i < ci + 2; i++) { const k = (j & 3) * 4 + (i & 3); if (L.own[k * 2] !== i || L.own[k * 2 + 1] !== j) this.fill(g, i, j); if (!L.old[k]) continue; L.rough++; const x = i * L.T - HALF - cam.x, z = j * L.T - HALF - cam.z, d = Math.max(0, x, -x - L.T, z, -z - L.T); if (d < L.T) ok = false; cuts.push([d / L.T + d * 1e-4, g, i, j]); }
+      if (g >= this.gmin) L.fade = Math.min(1, L.fade + (ok || L.fade > 0 ? dt * 1.6 : 0));
+    }
+    cuts.sort((a, b) => a[0] - b[0]); let done = 0; for (const [, g, i, j] of cuts) { if (done && late()) break; this.place(g, i, j, this.synth(g, i, j), null); this.lv[g].rough--; if (++done >= 6 && !this.instant) break; }
+    for (let g = 0; g < G; g++) { const L = this.lv[g]; if (L.dirty) { for (let k = 0; k < 16; k++) if (L.dirty >> k & 1) this.normals(g, k); L.dirty = 0; } }
+    this.ready = waiting; if ((this.eT -= dt) < 0) { this.eT = 2; this.evict(); } this.blocks(camera); const uC = this.u.uCell.value as Int32Array, uF = this.u.uFrac.value as Float32Array, fd = this.u.uFade.value as Float32Array, io = this.u.uImgO.value as Float32Array, no = this.u.uNrmO.value as Float32Array;
     for (let g = 0; g < G; g++) { const s = this.lv[g].s, a = (cam.x + HALF) / s, b = (cam.z + HALF) / s; uC[g * 2] = Math.floor(a); uC[g * 2 + 1] = Math.floor(b); uF[g * 2] = (a - Math.floor(a)) * s; uF[g * 2 + 1] = (b - Math.floor(b)) * s; fd[g] = this.lv[g].fade; const w = s * W; no[g * 2] = (cam.x + HALF) % w; no[g * 2 + 1] = (cam.z + HALF) % w; if (g >= D0) { io[(g - D0) * 2] = no[g * 2]; io[(g - D0) * 2 + 1] = no[g * 2 + 1]; } }
   }
   private blocks(camera: THREE.PerspectiveCamera) {
@@ -266,7 +292,8 @@ export class Terrain {
     for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) visit(G - 1, i, j);
     this.geo.instanceCount = n; this.aBlk.needsUpdate = true; this.aBlk.clearUpdateRanges(); this.aBlk.addUpdateRange(0, n * 4);
   }
-  get loaded() { return this.lv.slice(Math.max(this.gmin, D0)).every((l) => l.fade > .98); }
+  /** everything within reach has its own data and its roads cut in */
+  get loaded() { return this.lv.every((l, g) => g < this.gmin && g < D0 || (l.fade > .98 && l.rough <= 0)); }
 }
 const seaImg = (() => { const a = new Uint8Array(256 * 256 * 4); for (let i = 0; i < a.length; i += 4) { a[i] = 39; a[i + 1] = 59; a[i + 2] = 67; a[i + 3] = 255; } return a; })();
 const seaMask = (() => { const a = new Uint8Array(128 * 128 * 4); for (let i = 0; i < a.length; i += 4) { a[i + 2] = 76; a[i + 3] = 255; } return a; })();

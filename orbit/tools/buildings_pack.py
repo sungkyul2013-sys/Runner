@@ -121,7 +121,7 @@ if __name__ == '__main__':
     OUT = sys.argv[1]; R, P, O, pc = load(); log('loaded', len(R), 'outlines', len(O)-1); OI = np.cumsum(R[:, 10] > 0)-1
     for pn, lo, la in TOWERS:
         x, z = BY[pn].xz(lo, la); q = np.hypot(R[:, 0]-x, R[:, 1]-z); R[(q < 60) | ((R[:, 7] > 200) & (q < 160)), 5] = 0
-    R[airside(R), 5] = 0; R[afloat(R), 5] = 0; keep0 = R[:, 5] > 21; h, known = heights(R, pc); co, off, A, hd, hg = lines(); HW = np.array([half(c, o) for c, o in zip(A[:, 0], A[:, 2])]); g = np.zeros((HG.NZ*2, HG.NX*2), np.uint8)
+    R[airside(R), 5] = 0; R[afloat(R), 5] = 0; keep0 = R[:, 5] > 21; h, known = heights(R, pc); co, off, A, hd, hg = lines(); HW = np.array([half(c, o, l) for c, l, o in zip(A[:, 0], A[:, 1], A[:, 2])]); g = np.zeros((HG.NZ*2, HG.NX*2), np.uint8)
     for i in np.nonzero((A[:, 0] <= 4) & (A[:, 0] > 0))[0]: cv2.polylines(g, [np.round((co[off[i]:off[i+1]]-[HG.X0, HG.Z0])/16).astype(np.int32)], False, 1, 1)
     near = cv2.distanceTransform(1-g, cv2.DIST_L2, 3)*16; near = near[np.clip(((R[:, 1]-HG.Z0)/16).astype(int), 0, HG.NZ*2-1), np.clip(((R[:, 0]-HG.X0)/16).astype(int), 0, HG.NX*2-1)]; sty = styles(R, h, pc, near); log('styles', np.bincount(sty).tolist(), 'height pct', np.round(np.percentile(h, [5, 50, 95, 99, 99.9]), 1))
     R[~keep0, 0] = 1e9; BB = np.full((len(A), 4), np.nan); s_ = np.minimum.reduceat(co, off[:-1]); e_ = np.maximum.reduceat(co, off[:-1]); BB = np.column_stack([s_[:, 0], e_[:, 0], s_[:, 1], e_[:, 1]]); DB = BB.copy(); BB[A[:, 3] != 0] = 1e12; jobs = json.load(open(f'{OUT}/near.idx'))

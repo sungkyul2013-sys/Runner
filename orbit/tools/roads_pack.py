@@ -21,13 +21,14 @@ def simplify(co, h, g, off, A, keep, hasy):
         for q in range(a, b): m = max(m, abs(h[q]-g[q]))
         hy = A[i, 0] <= 4 or A[i, 3] != 0 or m > .45; hasy[i] = hy; k = np.zeros(b-a, np.bool_)
         dp(co[a:b], h[a:b], .22 if A[i, 0] <= 4 else .5, .12 if hy else 1e9, k); keep[a:b] = k
-def half(c, one): a, b, w, s = SPEC[c]; return (b if one else a)*w/2+s
+LSPEC = [(2, 1, 3.6, .95), (2, 1, 3.6, .8), (2, 1, 3.4, .65), (2, 1, 3.3, .6), (2, 1, 3.2, .5), None, None]   # ramps and slip roads: one lane each way
+def half(c, one, link=False): a, b, w, s = (LSPEC[c] if link and c <= 4 else SPEC[c]); return (b if one else a)*w/2+s
 def zz(a): a = np.asarray(a, np.int64); return ((a << 1) ^ (a >> 63)).astype(np.uint16)
 def planes(a): a = np.asarray(a, np.uint16); return (a >> 8).astype(np.uint8).tobytes()+(a & 255).astype(np.uint8).tobytes()
 def main(out):
     d = np.load(f'{SRC}/net.npz'); co, off, vid, h, g, A, nn = d['co'], d['off'], d['vid'], d['h'], d['g'], d['A'], int(d['nn']); fl = np.repeat(A[:, 3], np.diff(off)); h = np.where(fl == 0, np.clip(h, g-30, g+30), h)
     keep = np.zeros(len(co), bool); hasy = np.zeros(len(A), bool); simplify(co, h, g, off, A, keep, hasy); log('kept', keep.sum(), 'of', len(co), 'with height', hasy.sum())
-    ne = len(A); a, b = vid[off[:-1]], vid[off[1:]-1]; hw = np.array([half(c, o) for c, o in zip(A[:, 0], A[:, 2])]); L = np.zeros(ne); seg = np.hypot(*np.diff(co, axis=0).T); cs = np.concatenate([[0], np.cumsum(seg)]); L = cs[off[1:]-1]-cs[off[:-1]]
+    ne = len(A); a, b = vid[off[:-1]], vid[off[1:]-1]; hw = np.array([half(c, o, l) for c, l, o in zip(A[:, 0], A[:, 1], A[:, 2])]); L = np.zeros(ne); seg = np.hypot(*np.diff(co, axis=0).T); cs = np.concatenate([[0], np.cumsum(seg)]); L = cs[off[1:]-1]-cs[off[:-1]]
     legs = np.zeros(nn, int); big = np.zeros(nn, int); mid = np.zeros(nn, int); mh = np.zeros(nn)
     for q in (a, b): np.add.at(legs, q, 1); np.add.at(big, q, (A[:, 0] <= 3) & (A[:, 0] > 0) & (A[:, 1] == 0)); np.add.at(mid, q, (A[:, 0] <= 4) & (A[:, 0] > 0) & (A[:, 1] == 0)); np.maximum.at(mh, q, hw)
     sig = (legs >= 3) & ((big >= 3) | ((big >= 2) & (mid >= 3))); zeb = sig | ((legs >= 3) & (mid >= 3))

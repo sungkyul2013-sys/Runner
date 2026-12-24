@@ -31,7 +31,7 @@ export class Acts {
   find(id: string) { return LIST.find((q) => q.id === id); }
   /** the machine that goes: the one in hand if it can, else the last of its kind */
   who(a: Act): string { if (a.kind !== 'plane') return isPlane(D.ride) ? D.last.road : D.ride; const L = [D.ride, D.last.air, 'f22'].filter(isPlane); return L.find((q) => !a.ok || a.ok(PLANE[q])) || 'f22'; }
-  place(a: Act, app: App): Dest { const id = this.who(a); if (a.kind === 'plane') { this.field = app.pickEnd(id); return { word: a.w, label: a.n, ...a.at!(this, app, id), id }; } if (a.at) return { word: a.w, label: a.n, ...a.at(this, app, id), id }; const s = this.G.isl.spots.find((q) => q.id === a.spot)!; return { x: s.x, z: s.z, yaw: s.yaw * Math.PI / 180, word: 'PROVING GROUND', label: a.n, id }; }
+  place(a: Act, app: App): Dest { const id = this.who(a); if (a.kind === 'plane') { this.field = app.pickEnd(id); return { word: a.w, label: a.n, ...a.at!(this, app, id), id }; } if (a.at) return { word: a.w, label: a.n, ...a.at(this, app, id), id }; const s = this.G.isl.spots.find((q) => q.id === a.spot)!; return { x: s.x, z: s.z, y: 7, yaw: s.yaw * Math.PI / 180, word: 'PROVING GROUND', label: a.n, id }; }
   landed(s: Score) { this.score = s; }
   /** where the sign of an activity stands, and which way it faces */
   sign(a: Act): [number, number, number] | null { if (a.spotAt) return a.spotAt(); const s = a.spot ? this.G.isl.spots.find((q) => q.id === a.spot) : null; return s ? [s.x, s.z, s.yaw * Math.PI / 180] : null; }

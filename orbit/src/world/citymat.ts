@@ -152,7 +152,7 @@ void main(){
   if (kind < 200.) {
     float ft = fwidth(vA.x)+.004, t = vA.x, d0 = vA.z, d1 = vA.w, along = d0; float lay = c<=1 ? 11. : 6.; vec4 a = texture(uDet,vec3(w*.42,lay)), b = texture(uDet,vec3(w*.021+.3,6.)), n4 = texture(uDet,vec3(w*.42,lay+12.)); a.rgb = mix(vec3(dot(a.rgb,vec3(.33))),a.rgb,.35); b.rgb = mix(vec3(dot(b.rgb,vec3(.33))),b.rgb,.4);
     float base = c<=1 ? .058 : c<=4 ? .066 : .088; base *= .86+.28*vnoise(w*.03)+.1*vnoise(w*.27); vec3 al = vec3(base*.965,base*1.0,base*1.055)*mix(vec3(1.),a.rgb*2.,.75*near+.1)*mix(vec3(1.),b.rgb*2.,.8); float pn = vnoise(w*.11+31.); al *= mix(1., .72, smoothstep(.62,.66,pn)*step(2.5,float(c)));   // repair patches
-    float nl = one ? LO[c] : LT[c], lw = LW[c], half_ = nl*lw*.5; float m = 0.; vec3 pc = vec3(.62,.62,.6); float open_ = step(0.,d0)*step(0.,d1), dn = min(d0,d1);
+    float nl = one ? LO[c] : LT[c], lw = LW[c]; if (link && c <= 4) { nl = one ? 1. : 2.; lw = c<=1 ? 3.6 : c==2 ? 3.4 : c==3 ? 3.3 : 3.2; } float half_ = nl*lw*.5, m = 0.; vec3 pc = vec3(.62,.62,.6); float open_ = step(0.,d0)*step(0.,d1), dn = min(d0,d1);
     if (kind >= 0. && vA.y > 0. && !(d0 < -8.5 && d1 < -8.5)) {
       float lx = (t+half_)/lw, wt = abs(fract(lx)-.5); al *= mix(1.,.86,smoothstep(.12,.2,wt)*smoothstep(.38,.3,wt)*near); // wheel tracks
       if (c <= 4 && !link) {
@@ -160,7 +160,7 @@ void main(){
         float per = c<=1 ? 20. : 10., fs = fwidth(along)+.01, dash = saturate((per*.4-abs(fract(along/per)*per-per*.5)*1.)/fs+.5); if (dn < 28. && c>1) dash = 1.; if (dist>900.) dash = .5;
         if (!one) { float cl = ln(t,0.,.15,ft); if (c<=3) { float yy = kr ? max(ln(t,-.16,.12,ft),ln(t,.16,.12,ft)) : cl; if (yy*open_ > m) { m = yy*open_; pc = kr ? vec3(.62,.36,.03) : c<=2 ? vec3(.62,.6,.56) : vec3(.62,.38,.04); } } else m = max(m,cl*dash*open_); }
         if (nl > (one?1.5:2.5)) { float k = one ? floor(lx+.5) : floor(abs(t)/lw+.5); float tt = one ? t+half_-k*lw : abs(t)-k*lw; if (k > .5 && k < (one?nl:nl*.5)-.5) m = max(m, ln(tt,0.,.13,ft)*dash*open_); }
-      } else if (link) m = max(m, ln(abs(t),half_,.15,ft)*open_); else if (c==5 && !kr) m = max(m, ln(abs(t),half_-.1,.12,ft)*.7*step(1.,dn));
+      } else if (link) { m = max(m, ln(abs(t),half_,.15,ft)*open_); if (!one && c <= 4) m = max(m, ln(t,0.,.13,ft)*open_); } else if (c==5 && !kr) m = max(m, ln(abs(t),half_-.1,.12,ft)*.7*step(1.,dn));
       int z = int(kind+.5), z0 = z&7, z1 = (z>>3)&7; float fd = fwidth(along)+.01, side = kr?1.:-1.;
       for (int q=0;q<2;q++) { int zf = q==0?z0:z1; float d = q==0?d0:d1, sd = q==0?-side:side; if ((zf&1)!=0) { float cw = saturate((1.5+fd*.5-abs(d-2.3))/fd)*step(abs(t),half_+.1); m = max(m, cw*saturate((.23-abs(fract(t/.92)-.5))*.92/ft+.5)); }
         if ((zf&4)!=0 || ((zf&1)!=0 && c>=3)) { bool in_ = one ? q==1 : t*sd > .1; if (in_) { m = max(m, ln(d,(zf&1)!=0?5.6:2.,.45,fd)*step(abs(t),half_)); if (c<=3 && nl>2.5 && dist<220.) { float dl = d-9., lc = (floor(t/lw)+.5)*lw; vec2 ap = vec2((t-lc), 4.4-dl); m = max(m, saturate(-arrow(ap)/ft+.5)); } } } }
@@ -170,6 +170,10 @@ void main(){
     float lay = kr ? 10. : 7.; vec4 a = texture(uDet,vec3(w*(kr?.5:.42),lay)), n4 = texture(uDet,vec3(w*(kr?.5:.42),lay+12.)); vec3 base = kr ? vec3(.27,.23,.2) : vec3(.33,.315,.295); s.alb = base*mix(vec3(1.),a.rgb*2.,.85)*(.85+.3*vnoise(w*.13)); float kb = smoothstep(.17,.15,vA.x); if (vA.y>0.) s.alb = mix(s.alb, vec3(.42,.41,.39), kb);
     float tl = ln(vA.x, vA.y*.55, .3, fwidth(vA.x)+.004)*step(1.5,vA.y); if (tl>0. && dist<240.) { vec2 g = abs(fract(vec2(vA.x-vA.y*.55,vA.z)*10.)-.5); s.alb = mix(s.alb, vec3(.62,.4,.03)*(.8+.3*step(.3,max(g.x,g.y))), tl*.95); }
     vec2 nn = (n4.xy*2.-1.)*near; s.n = normalize(N+vec3(nn.x,0.,nn.y)); s.rough = .85; s.ao = mix(1.,.65+.45*a.a,near);
+  } else if (kind > 202.5) { // the verge: grit and earth that break up into the ground beside it
+    float t = vA.x, nz_ = vnoise(w*2.3)*.5+vnoise(w*7.1)*.32+vnoise(w*19.)*.18; if (dist < 160. && t > .52+nz_*.62) discard; if (dist >= 160. && t > .86) discard;
+    vec4 a = texture(uDet,vec3(w*.5,2.)), n4 = texture(uDet,vec3(w*.5,14.)); float soilK = smoothstep(.1,.75,t+nz_*.5-.25); vec3 grit = (vA.y > .5 ? vec3(.2,.19,.175) : vec3(.115,.112,.108))*(.7+.6*vnoise(w*23.)), earth = vec3(.135,.108,.078)*(.8+.4*vnoise(w*.4));
+    s.alb = mix(grit, earth, soilK)*mix(vec3(1.), a.rgb*2., .8*near+.1); s.rough = .94; vec2 nn = (n4.xy*2.-1.)*near; s.n = normalize(N+vec3(nn.x,0.,nn.y)); s.ao = mix(1.,.6+.5*a.a,near); s.spec = .35;
   } else { // kerbs, barriers and the steel underneath elevated roads
     vec4 a = texture(uDet,vec3(vec2(vA.z,vA.x)*.3,8.)), n4 = texture(uDet,vec3(vec2(vA.z,vA.x)*.3,20.)); bool low = kind > 201.5 && vA.x > 2.7 && vA.x < 10.1; float g = vB.w*.0039; vec3 paint = g<.3?vec3(.36,.39,.37):g<.55?vec3(.42,.4,.33):g<.8?vec3(.25,.33,.37):vec3(.4,.38,.36);
     if (low) { float rib = abs(fract(vA.z/2.6)-.5)*2.6, cross_ = abs(fract(vA.z/7.8)-.5)*7.8, gir = abs(fract((vA.x-5.)/1.)-.5), fz = fwidth(vA.z)+.01, fx = fwidth(vA.x)+.01, far_ = smoothstep(.9,.2,fz); float d = saturate((rib-.03)/fz+.5), web = smoothstep(.3-fx,.3+fx,gir), dirt = vnoise(vec2(vA.z*.7,vA.x*1.7))*.5+vnoise(vec2(vA.z*3.1,vA.x*6.))*.3; s.alb = paint*mix(1.,.55+.45*d,far_)*mix(.42,1.,web)*(.72+.45*dirt); s.alb = mix(s.alb, vec3(.16,.075,.035), smoothstep(.62,.8,dirt+.25*(1.-d)*far_)*.6); s.alb *= mix(1.,.6,saturate((.14-cross_)/fz+.5)*far_); s.rough = .6; s.ao = mix(.55,1.,web); }

@@ -31,6 +31,12 @@ export class TexArray {
     }
     gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null); this.r.state.reset();
   }
+  /** a square of one layer drawn larger or smaller into another */
+  blit(z0: number, x0: number, y0: number, s0: number, z1: number, x1: number, y1: number, s1: number) {
+    const gl = this.gl; if (!this.fb) this.fb = [gl.createFramebuffer()!, gl.createFramebuffer()!]; gl.disable(gl.SCISSOR_TEST);
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this.fb[0]); gl.framebufferTextureLayer(gl.READ_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, this.id, 0, z0); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, this.fb[1]); gl.framebufferTextureLayer(gl.DRAW_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, this.id, 0, z1);
+    gl.blitFramebuffer(x0, y0, x0 + s0, y0 + s0, x1, y1, x1 + s1, y1 + s1, gl.COLOR_BUFFER_BIT, gl.LINEAR); gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null); this.r.state.reset();
+  }
   allMips() { this.bind(); this.gl.generateMipmap(this.gl.TEXTURE_2D_ARRAY); }
   dispose() { this.gl.deleteTexture(this.id); if (this.fb) this.fb.forEach((f) => this.gl.deleteFramebuffer(f)); this.r.state.reset(); }
 }
