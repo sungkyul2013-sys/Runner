@@ -66,7 +66,7 @@ def trousers(who, H):
         return f
     M = lambda E: [(e, mirror(P)) for e, P in E[::-1]]; P = [Piece('fL', fr, wrap(fr, 1, 1), 1), Piece('fR', M(fr), wrap(fr, 1, -1), 1), Piece('bL', bk, wrap(bk, -1, 1), -1), Piece('bR', M(bk), wrap(bk, -1, -1), -1)]
     seams = [(('fL', 'crotch'), ('fR', 'crotch'), True), (('bL', 'crotch'), ('bR', 'crotch'), True)] + [((f'f{q}', e), (f'b{q}', e), False) for q in 'LR' for e in ('in', 'side')]
-    def scale(nm, x, y): return 1 - .10 * ss(top - .045, top - .035, y) - (.31 * (1 - ss(.330, .352, y)) if n else .50 * (1 - ss(.158, .176, y))), np.ones_like(y)
+    def scale(nm, x, y): return 1 - .125 * ss(top - .045, top - .035, y) - (.31 * (1 - ss(.330, .352, y)) if n else .50 * (1 - ss(.158, .176, y))), np.ones_like(y)
     return Garment(P, seams, H, scale)
 
 
@@ -118,7 +118,12 @@ def drape_pair(p, B, G, X, layers=(), sub=30, pre=16, rest=24, log=print, own=.0
     """Both men's garments of one kind through the whole movement; returns the positions of every frame."""
     c = W.Sewn(X, G, bend=bend, **kw); K = Touch(p, G[0].n, G[1].n, own); t0 = time.time(); film = []; lay = [(x, T) for x, T in layers]
     K.step(B, lay, 0, 0)
-    for k in range(pre): c.frame(E6, E6, E2, sub=sub, drag=6. if k < pre * .6 else 2.5, floor=FLOOR, selfc=k > pre * .5, skin=K)
+    up = None
+    if belt is not None: up = np.concatenate([b + a for b, a in zip(belt, c.at[:-1])]); y0 = c.X[up][:, 1].copy()                       # someone holds the waistband up until the belt is closed
+    def hold():
+        if up is None: return None
+        q = c.X[up].copy(); q[:, 1] = y0; return up, q, 40.
+    for k in range(pre): c.frame(E6, E6, E2, sub=sub, drag=6. if k < pre * .6 else 2.5, floor=FLOOR, selfc=k > pre * .5, skin=K, goal=hold())
     film.append(c.X.astype(np.float32).copy()); held = lambda k: None
     if belt is not None:
         ids = np.concatenate([b + a for b, a in zip(belt, c.at[:-1])]); who = np.repeat([0, 1], [len(b) for b in belt]); hip = p.j('hips'); fr = [[seq[w][k][0][hip] for w in ('south', 'north')] for k in range(len(B))]; og = [[seq[w][k][1][hip] for w in ('south', 'north')] for k in range(len(B))]; loc = np.stack([(c.X[i] - og[0][w]) @ fr[0][w] for i, w in zip(ids, who)]); held = lambda k: (ids, np.stack([og[k][w] + fr[k][w] @ l for l, w in zip(loc, who)]), 40.)

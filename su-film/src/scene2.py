@@ -10,7 +10,7 @@ R0 = '/tmp/claude-0/s/673020358756/scratchpad'; A = R0 + '/assets'
 ss, rad = S.ss, math.radians
 
 
-BIG = '--' in sys.argv and json.loads(sys.argv[sys.argv.index('--') + 1]).get('w', 960) > 1000      # finals use the 8k skies
+BIG = '--' in sys.argv and sys.argv[sys.argv.index('--') + 1].startswith('{') and json.loads(sys.argv[sys.argv.index('--') + 1]).get('w', 960) > 1000      # finals use the 8k skies
 
 
 SUNAZ = dict(autumn_field_puresky=-36, belfast_sunset_puresky=-38, citrus_orchard_road_puresky=-29, evening_road_01_puresky=-37, farm_sunset=-37, grasslands_sunset=-36, harvest=-36, hay_bales=-36, hilly_terrain_01_puresky=-36, industrial_sunset_puresky=-36, kloofendal_overcast_puresky=-33, kloppenheim_06_puresky=-38, table_mountain_1_puresky=-49, the_sky_is_on_fire=-60)      # compass angle of each photographed sun before turning (measured by rendering the sky as a panorama)

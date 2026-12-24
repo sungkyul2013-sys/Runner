@@ -87,7 +87,7 @@ def frame(c, up, n): Y = nrm(up - n * (up @ n)); X = np.cross(Y, n); return np.s
 
 def hang(R, o, P, h, w, least=0.):
     """Leans a thing hung at o (frame R: across, up, out) against what is behind it: P = points of the clothes."""
-    q = (P - o) @ R; k = (np.abs(q[:, 0]) < w) & (q[:, 1] < -.015) & (q[:, 1] > -h) & (q[:, 2] > -.20); a = np.degrees(np.arctan2(q[k, 2], -q[k, 1])).max() if k.any() else 0.; g = np.degrees(np.arctan2(-(R.T @ np.array([0, -1., 0]))[2], -(R.T @ np.array([0, -1., 0]))[1])); t = max(a, -g, least); return R @ rot(ex, -t), t
+    q = (P - o) @ R; k = (np.abs(q[:, 0]) < w) & (q[:, 1] < -.060) & (q[:, 1] > -h) & (q[:, 2] > -.20); a = np.percentile(np.degrees(np.arctan2(q[k, 2], -q[k, 1])), 98.5) if k.any() else 0.; g = np.degrees(np.arctan2(-(R.T @ np.array([0, -1., 0]))[2], -(R.T @ np.array([0, -1., 0]))[1])); t = max(a, -g, least); return R @ rot(ex, -t), t
 
 
 def gear(s, pack=R0 + '/work/bagpack/h1.npz', side=.035):
@@ -100,10 +100,10 @@ def gear(s, pack=R0 + '/work/bagpack/h1.npz', side=.035):
         if side - .20 < x < side + .20 or -.34 < x < -.10 or them.query(c + n * .024)[0] < .034: continue
         R = frame(c, up, n); s.pouch(c - R[:, 1] * .008, R[:, 0], R[:, 1], n, pm, rng, i)
     # haversack
-    z = np.load(pack); c, n = at(side); n = nrm(n); R = frame(c, up, n); o_ = c - R[:, 1] * .027 + n * .0030; R, t = hang(R, o_, J, .235, .145); print('haversack leans', round(t, 1), flush=True); ink = (.122, .108, .062); cv = S2.webbing('canvas', ink, .0011, .42); s.pack = (R, o_)
+    z = np.load(pack); c, n = at(side); n = nrm(n); R = frame(c, up, n); o_ = c - R[:, 1] * .027 + n * .0030; R, t = hang(R, o_, J, .235, .145); print('haversack leans', round(t, 1), flush=True); ink = (.122, .108, .062); cv = S2.webbing('canvas', ink, .0011, .16); s.pack = (R, o_)
     B, L_ = z['body'], z['flap']
     for nm, V, Q, uv, sm in (('pack', B, z['bodyF'], z['bodyuv'], z['bodyseam']), ('lid', L_, z['flapF'], z['flapuv'], z['flapseam'])):
-        ob = mesh_obj(s.who + '_' + nm, Z(V @ R.T + o_), Q, cv, uv); set_attr(ob, 'stitch', (np.exp(-((sm - .0065) / .0011) ** 2) + np.exp(-((sm - .0015) / .0016) ** 2) * .5).clip(0, 1)); set_attr(ob, 'low', np.clip(.16 + .5 * ss(-.10, -.23, V[:, 1]), 0, 1)); nm == 'lid' and [setattr(q, k, v) for q in [ob.modifiers.new('t', 'SOLIDIFY')] for k, v in (('thickness', .0016), ('offset', 1.))]; ob.modifiers.new('s', 'SUBSURF').render_levels = 1; s.o.append(ob)
+        ob = mesh_obj(s.who + '_' + nm, Z(V @ R.T + o_), Q, cv, uv); set_attr(ob, 'stitch', (np.exp(-((sm - .0065) / .0011) ** 2) + np.exp(-((sm - .0015) / .0016) ** 2) * .5).clip(0, 1)); set_attr(ob, 'low', np.clip(.02 + .20 * ss(-.13, -.23, V[:, 1]), 0, 1)); nm == 'lid' and [setattr(q, k, v) for q in [ob.modifiers.new('t', 'SOLIDIFY')] for k, v in (('thickness', .0016), ('offset', 1.))]; ob.modifiers.new('s', 'SUBSURF').render_levels = 1; s.o.append(ob)
     A = np.r_[B, L_]; sx = float(z['sx']); mid = np.array([-.105, .045]); sm_ = S2.webbing('packstrap', (.140, .125, .072), .0026, .30)
     for sg in (1, -1):
         K = A[np.abs(A[:, 0] - sg * sx) < .011]; q = K[:, [1, 2]] - mid; an, rd = np.degrees(np.arctan2(q[:, 0], q[:, 1])), np.hypot(*q.T); g_ = np.linspace(112, -118, 190); e = np.array([rd[np.abs(an - a) < 5].max(initial=0.) for a in g_]); e = np.where(e > 0, e, e[e > 0].min()); ker = np.exp(-np.linspace(-2, 2, 13) ** 2); ker /= ker.sum(); e = np.maximum(np.convolve(np.pad(e, 6, 'edge'), ker, 'valid'), e * .985); P = np.stack([np.full(len(g_), sg * sx) + .0012 * np.sin(np.linspace(0, 5, len(g_)) + sg), mid[0] + e * np.sin(np.radians(g_)), mid[1] + e * np.cos(np.radians(g_))], 1); Np = nrm(np.cross(np.gradient(P, axis=0), [1., 0, 0])); Np = Np * np.sign((Np * (P - [0, *mid])).sum(1).mean()); P, Np = S2.smooth_path(P, Np, 3, .0024); ob = S2.ribbon(f'{s.who}_ps{sg}', Z0(P, R, o_), Np @ R.T, .025, .0024, sm_); set_attr(ob, 'low', np.full(len(ob.data.vertices), .16)); s.o.append(ob)
