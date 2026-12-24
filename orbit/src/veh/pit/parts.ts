@@ -12,6 +12,8 @@ export class Shop {
   screen(b: Board, id: string, x: number, y: number, w: number, h: number, z = .0018, dial = false) { b.rect(x, y, w + .003, h + .003, '#030404', .0012); const q = this.pic({ id, w, h, dial }, x, y); this.k.live(dial ? K.dial : K.screen, q, dial ? .4 : .12).flat(rr(w, h, .0014, 2, x, y), z); }
   /** a small dial face at the place where the solid stands now */
   dials(k: Solid, id: string, w: number, h: number, z = 0) { const q = this.pic({ id, w, h, dial: true }, 0, 0); k.live(K.dial, q, .4).flat(rr(w, h, .006, 3), z); }
+  /** a live picture on any solid, at the place where it stands now: glass that shines, or a dial lit by the room */
+  plate(k: Solid, id: string, w: number, h: number, o: { z?: number; dial?: boolean; round?: boolean; r?: number } = {}) { const q = this.pic({ id, w, h, dial: o.dial }, 0, 0); k.live(o.dial ? K.dial : K.screen, q, o.dial ? .4 : .12).flat(o.round ? circ(w / 2, 40) : rr(w, h, o.r ?? .003, 3), o.z ?? 0); }
   screw(b: Board, x: number, y: number, r = .0028) { b.screw(x, y, r, this.rnd() * 3.1); this.k.ink(.42, .5, false).lathe([[r, 0], [r, .0008], [r * .8, .0013], [0, .0013]], 9, x, y); }
   screws(b: Board, x: number, y: number, w: number, h: number, r = .0028) { for (const s of [-1, 1]) for (const t of [-1, 1]) this.screw(b, x + s * w / 2, y + t * h / 2, r); }
   /** glass display in a deep bezel with keys on every side */

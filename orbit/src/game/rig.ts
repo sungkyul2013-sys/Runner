@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { Pit } from '../veh/pit/pit';
+import { seatFov } from '../veh/pit/cabin';
 import type { Engine } from '../core/engine';
 import { cam } from '../core/shared';
 import type { Ride } from './drive';
@@ -29,7 +29,7 @@ export class Rig {
     if (r.kind === 'plane' && this.view !== 'cockpit' && this.view !== 'nose') { this.air(r as PlaneRide, dt); }
     else if (this.view === 'cockpit') {
       // the head is a mass on a neck: it lags the body a little and is thrown by bumps
-      const ax = -this.ga * .0022, az = this.gl * .0026, a = b.ay; this.hv += (-(this.hy) * 190 - this.hv * 17 - clamp(a, -25, 25) * .55) * Math.min(dt, .033); this.hy = clamp(this.hy + this.hv * Math.min(dt, .033), -.035, .03); this.hx += (ax - this.hx) * Math.min(1, dt * 9); this.hz += (az - this.hz) * Math.min(1, dt * 9); const e = r.eye; v.toWorld([e[0] + this.hx, e[1] + this.hy, e[2] + this.hz], V); this.x = V.x; this.y = V.y; this.z = V.z; const st = car ? (r as any).car.delta * .42 : 0; E.set(clamp(this.ly * -1, -1, .9) - (car ? .055 : this.seat ? this.seat.down * Math.PI / 180 : .03), -(clamp(this.lx, -2.5, 2.5) + st), -clamp(this.ga * .0022, -.03, .03), 'YXZ'); C.quaternion.copy(v.q).multiply(Q.setFromEuler(E)); { const q = clamp(this.zoom, .5, 1.18); if (!car && this.seat) this.setFov(Pit.fov(this.seat as any, this.e.camera.aspect) * q, true); else this.setFov((car ? 62 : 66) * q); } this.groundY = -1e9;
+      const ax = -this.ga * .0022, az = this.gl * .0026, a = b.ay; this.hv += (-(this.hy) * 190 - this.hv * 17 - clamp(a, -25, 25) * .55) * Math.min(dt, .033); this.hy = clamp(this.hy + this.hv * Math.min(dt, .033), -.035, .03); this.hx += (ax - this.hx) * Math.min(1, dt * 9); this.hz += (az - this.hz) * Math.min(1, dt * 9); const e = r.eye; v.toWorld([e[0] + this.hx, e[1] + this.hy, e[2] + this.hz], V); this.x = V.x; this.y = V.y; this.z = V.z; const st = car ? (r as any).car.delta * .42 : 0; E.set(clamp(this.ly * -1, -1, .9) - (this.seat ? this.seat.down * Math.PI / 180 : car ? .055 : .03), -(clamp(this.lx, -2.5, 2.5) + st), -clamp(this.ga * .0022, -.03, .03), 'YXZ'); C.quaternion.copy(v.q).multiply(Q.setFromEuler(E)); { const q = clamp(this.zoom, .5, 1.18); if (this.seat) this.setFov(seatFov(this.seat.fov, this.e.camera.aspect, car ? 22 : 20.5) * q, true); else this.setFov((car ? 62 : 66) * q); } this.groundY = -1e9;
     } else if (this.view === 'hood' || this.view === 'nose') { const p = this.view === 'hood' ? [0, H * .82, -L * .13] : [0, Math.max(.45, H * .36), -L / 2 - .1]; v.toWorld(p, V); this.x = V.x; this.y = V.y; this.z = V.z; E.set(-this.ly * .7 - .03, -this.lx, 0, 'YXZ'); C.quaternion.copy(v.q).multiply(Q.setFromEuler(E)); this.setFov(this.view === 'nose' ? 66 : 62); this.groundY = -1e9; }
     else {
       const far = this.view === 'far'; this.far += ((far ? 1 : 0) - this.far) * Math.min(1, dt * 6); const D = (car ? 2.55 + L * .68 : 4 + L * .95) * lerp(1, 1.65, this.far) * this.zoom + Math.min(sp, 90) * (car ? .013 : .03), hgt = (car ? .62 + H * .72 : 1.1 + H * .55) * lerp(1, 1.5, this.far) * lerp(1, this.zoom, .8);

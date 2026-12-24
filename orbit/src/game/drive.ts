@@ -3,6 +3,7 @@ import { LAMP, type VehInst } from '../veh/model';
 import { Body, S, clamp, lerp, sstep } from './body';
 import { Car, CarSpec, Tune } from './car';
 import { WHEELS } from './cars';
+import { SEATS } from '../veh/pit/seats';
 import type { WorldGround } from './ground';
 import type { Input } from './input';
 /** Anything the player can board. Physics runs at a fixed 240 steps a second; pictures are blended between two steps. */
@@ -14,7 +15,7 @@ export interface Hit { v: number; x: number; y: number; z: number; soft: number 
 export class CarRide implements Ride {
   kind = 'car' as const; car: Car; b: Body; com: [number, number, number]; dim: [number, number, number]; eye: [number, number, number]; id: string; name: string; sub: string; speed = 0; idle = false; private p0 = new Float64Array(7); private wl: number[][]; hits: Hit[] = []; lights = 0; horn = false; hold = true; private sm = 0; private pt = 0; private pb = 0; private cs = 0; dry = [0, 0, 0, 0]; sink = 0; dmg = 0; /** pedals and wheel as the driver holds them, for the gauges */ raw = { thr: 0, brk: 0, steer: 0, hb: 0 }; set: DriveSet = { aid: 'std', manual: false, drift: false, sens: 1 }; blink = 0; chassis = 1;
   constructor(public spec: CarSpec, public v: VehInst, tune?: Tune) {
-    const w: number[][] = v.m.p.x?.wheels?.length === 4 ? v.m.p.x.wheels : WHEELS[spec.pack]; this.wl = w; this.car = new Car(spec, w, tune); this.b = this.car.b; this.com = [0, this.car.comY, this.car.comZ]; this.dim = spec.dim; this.id = spec.id; this.name = spec.n; this.sub = spec.sub; const s = v.m.names.has('steer') ? v.origin('steer') : [-.36, spec.dim[1] * .62, -.35]; this.eye = EYE[spec.pack] ?? [s[0], s[1] + .33, s[2] + .52];
+    const w: number[][] = v.m.p.x?.wheels?.length === 4 ? v.m.p.x.wheels : WHEELS[spec.pack]; this.wl = w; this.car = new Car(spec, w, tune); this.b = this.car.b; this.com = [0, this.car.comY, this.car.comZ]; this.dim = spec.dim; this.id = spec.id; this.name = spec.n; this.sub = spec.sub; const s = v.m.names.has('steer') ? v.origin('steer') : [-.36, spec.dim[1] * .62, -.35]; this.eye = SEATS[spec.pack]?.eye ?? [s[0], s[1] + .33, s[2] + .52];
   }
   put(x: number, y: number, z: number, yaw: number) { this.car.place(x, y, z, yaw); this.save(); this.hold = true; this.sm = this.cs = this.pt = this.pb = 0; this.car.gear = 1; this.car.we = 90; this.sink = 0; }
   /** forget the last step: the next picture shows the state as it is */ p1() { this.save(); }
@@ -45,5 +46,3 @@ export class CarRide implements Ride {
   get surface() { return this.car.w[2].on ? this.car.w[2].surf : S.asphalt; }
 }
 const Q = new THREE.Quaternion(), O = new THREE.Vector3();
-/** driver's eyes where the steering wheel does not tell */
-const EYE: Record<string, [number, number, number]> = { turbo: [-.37, 1.13, .27], formula: [0, .93, .1], formula2: [0, .95, .1] };
