@@ -6,7 +6,7 @@ from mathutils import Matrix, Vector
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sheet as S, stage as T, fields as F, earth as E
 from actor import G, nodes, mesh_obj, set_attr
-from scene2 import Set, hdri, A, R0, ss, rad, SUNAZ
+from scene2 import Set, hdri, sunaz, A, R0, ss, rad, SUNAZ
 from scene3 import prop, photo, grey, stump_mesh, charred, card, wire
 TEX = A + '/polyhaven/tex'
 E.SIZE.update(excavated_soil_wall=2.0, brown_mud_leaves_01=2.0)
@@ -58,7 +58,7 @@ class Trench:
     def rough(s, t, z, hi, sd):
         """How far the wall stands out: slumped bulges, ledges between the layers, spade cuts, runnels, a mat of roots that overhangs at the top. hi: 0 foot .. 1 lip."""
         P = np.c_[t, z, np.full(len(t), 37. * sd)]; a = fbm(P, .95, 3, 21); m = fbm(P, .45, 4, 22); w = .10 * fbm(P, .16, 3, 26); w2 = .10 * fbm(P + 9., .16, 3, 27); led = np.abs(fbm(P * [.30, 1, 1], .36, 3, 24)); T_, Z_ = t + w + 50. * sd, z * 1.25 + w2; brk = ss(-.35, .45, m); c1, c2, c3 = clods(T_, Z_, .20, 1 + sd), clods(T_ + .4 * w, Z_, .078, 3 + sd), clods(T_, Z_ - .4 * w2, .030, 5 + sd); cut = np.abs(fbm(P * [1, .45, 1], .26, 2, 25))
-        return .070 * a + .030 * m + .040 * (.35 - led) + (.050 * c1 + .024 * c2 * (.4 + .6 * brk) + .0095 * c3) * (.35 + .75 * brk) - .026 * np.exp(-(cut / .09) ** 2) * ss(.1, .5, hi) + .050 * ss(.80, .93, hi) * (.75 + .9 * m) - .030 * np.exp(-((hi - .74) / .08) ** 2)
+        return .052 * a + .026 * m + .040 * (.35 - led) + s.c.get('clods', .16) * (.050 * c1 + .024 * c2 * (.4 + .6 * brk) + .0095 * c3) * (.35 + .75 * brk) - s.c.get('runnels', .009) * np.exp(-(cut / .09) ** 2) * ss(.1, .5, hi) + .050 * ss(.80, .93, hi) * (.75 + .9 * m) - .030 * np.exp(-((hi - .74) / .08) ** 2)
     def top(s, side, t):
         """Lip of the wall: (across, height)."""
         u = np.full(np.shape(t), s.K[1] if side < 0 else s.K[8]); return s.section(u, np.asarray(t, float))
@@ -81,12 +81,12 @@ def grid_faces(shape, flip=False): i = np.arange(shape[0] * shape[1]).reshape(sh
 
 def earthwork(s, eye, at, lens, w, aspect, px=1.6, seed=5):
     """Walls, floor and old surface: real relief as fine as the picture needs, coarse where it only keeps light out."""
-    tr = s.tr; sees, ang = view(np.asarray(eye, float), at, lens, aspect); ang /= w; wall = E.soil('wall', wall='excavated_soil_wall', top='burned_ground_01', tint=tuple(s.c.get('clay', (.49, .61, .81))), toptint=(.50, .47, .43), bump=.70, wet=1.25, dust=.35); mud = E.soil('mud', wall='brown_mud_03', top='brown_mud_rocks_01', tint=(1.05, .84, .66), toptint=(.95, .80, .66), bump=.7, wet=1.15, dust=.12, amp=(.030, .014)); s.wallmat, s.mudmat = wall, mud; parts = []; tot = 0
+    tr = s.tr; sees, ang = view(np.asarray(eye, float), at, lens, aspect); ang /= w; wall = E.soil('wall', wall='excavated_soil_wall', top=s.c.get('crust', 'brown_mud_dry'), tint=tuple(s.c.get('clay', (.49, .61, .81))), toptint=tuple(s.c.get('crust_tint', (.60, .58, .56))), bump=.22, wet=1.25, dust=.35, crisp=s.c.get('crisp', .85), amp=(.030, .012)); mud = E.soil('mud', wall='brown_mud_03', top='brown_mud_rocks_01', tint=(1.05, .84, .66), toptint=(.95, .80, .66), bump=.7, wet=1.15, dust=.12, amp=(.030, .014)); s.wallmat, s.mudmat = wall, mud; parts = []; tot = 0
     def normals(P): a, b = np.gradient(P, axis=0), np.gradient(P, axis=1); n = np.cross(a, b); n /= np.maximum(np.linalg.norm(n, axis=-1, keepdims=True), 1e-9); return n
     def dress(P, N, u, t, least, floor):
         k = tr.K; z = P[:, 2]; a, b = fbm(P, .55, 4, 91), fbm(P, 2.1, 3, 92); rel = z / tr.depth
-        if floor: Q, A_ = E.skin(P, N, seed + 3, wall='brown_mud_03', top='brown_mud_rocks_01', amp=(.030, .014), mix=ss(-.1, .7, a) * .8, k=.42, least=least, mid=.35); A_['damp'] = np.clip(.95 - 5. * np.maximum(P[:, 2] - .02, 0) + .25 * a, .25, 1.15); A_['humus'] = .25 * ss(.1, .8, b); return Q, A_
-        lipu = np.minimum(np.abs(u - k[2]), np.abs(u - k[7])); outer = ss(k[2] + .25, k[1] - .1, u) + ss(k[7] - .25, k[8] + .1, u); foot = ss(.45, .0, rel); Q, A_ = E.skin(P, N, seed, wall='excavated_soil_wall', top='burned_ground_01', amp=(.034, .011), mix=np.clip(outer, 0, 1), k=.14 + .62 * foot + .22 * np.clip(b, 0, 1), least=least, mid=.30); A_['humus'] = np.clip(ss(.80, .95, rel + .10 * a) * (1 - outer) * .85 + .25 * ss(.35, .9, b), 0, 1); A_['damp'] = np.clip(ss(.55, .0, rel + .16 * a) * .95 + .45 * ss(.25, .8, b) * (1 - outer), 0, 1.1); A_['soot'] = .45 * ss(.45, .95, a + .5 * b); return Q, A_
+        if floor: Q, A_ = E.skin(P, N, seed + 3, wall='brown_mud_03', top='brown_mud_rocks_01', amp=(.030, .014), mix=ss(-.1, .7, a) * .8, k=.42, least=least, mid=.35, honest=True); A_['damp'] = np.clip(.95 - 5. * np.maximum(P[:, 2] - .02, 0) + .25 * a, .25, 1.15); A_['humus'] = .25 * ss(.1, .8, b); return Q, A_
+        lipu = np.minimum(np.abs(u - k[2]), np.abs(u - k[7])); outer = ss(k[2] + .25, k[1] - .1, u) + ss(k[7] - .25, k[8] + .1, u); foot = ss(.45, .0, rel); Q, A_ = E.skin(P, N, seed, wall='excavated_soil_wall', top=s.c.get('crust', 'brown_mud_dry'), amp=(.030, .012), mix=np.clip(outer + .95 * foot + .85 * ss(.15, .60, b), 0, 1), k=.05 + .50 * foot + .10 * np.clip(b, 0, 1), least=least, mid=.30, cut=np.array([0., 1., 0.]), honest=True); A_['humus'] = np.clip(ss(.80, .95, rel + .10 * a) * (1 - outer) * .85 + .25 * ss(.35, .9, b), 0, 1); A_['damp'] = np.clip(ss(.55, .0, rel + .16 * a) * .95 + .45 * ss(.25, .8, b) * (1 - outer), 0, 1.1); A_['soot'] = .45 * ss(.45, .95, a + .5 * b); return Q, A_
     cuts = [q for q in (-1.9, -1.35, -.8, -.25, .35, 1.0, 1.8, 2.8, 4.0, 5.4, 7.2) if q < s.tr.end + .1] + [s.tr.end + .4]; K = tr.K; regions = [(K[0], K[1] + .02, 0), (K[1], K[4] + .10, 0), (K[4], K[5], 1), (K[5] - .10, K[8], 0), (K[8] - .02, K[9], 0)]
     for t0, t1 in zip(cuts[:-1], cuts[1:]):
         for ua, ub, fl in regions:
@@ -109,7 +109,7 @@ def litter(s, n=(52000, 12000, 900, 46, 260, 260), seed=6):
     """Clods fallen from the walls, stones, torn roots hanging out of the upper earth."""
     r = np.random.default_rng(seed); P, N = s.P, s.N.astype(float); K = s.tr.K; d = np.linalg.norm(P - s.eye_, axis=1); ok = (d > .5) * s.Aw; fl = s.isfloor > 0; x, t = s.tr.local(P[:, 0], P[:, 1]); foot = np.exp(-((np.abs(np.abs(x) - 1.0)) / .20) ** 2) * (P[:, 2] < .4); slump = np.exp(-((t - 2.9) / 1.) ** 2) * (x > .55) * (P[:, 2] < 1.1); out_ = (P[:, 2] > 1.4) & ((s.u < K[1]) | (s.u > K[8])); wall = ~fl & ~out_; patch = np.clip(.55 + 1.2 * fbm(P, .7, 3, 77), .06, 2.)
     def pick(m, f): f = np.maximum(f, 0); c = np.cumsum(f); return np.searchsorted(c, r.random(m) * c[-1])
-    L = lambda size, lv, k, sd, m: [(E.lump(sd + j, size, lv, m, name=f'l{lv}'), size) for j in range(k)]; sz = lambda m, a, sg, lo, hi: np.clip(np.exp(r.normal(math.log(a), sg, m)), lo, hi); W = s.wallmat
+    L = lambda size, lv, k, sd, m: [(E.lump(sd + j, size, lv, m, name=f'l{lv}', wall='excavated_soil_wall', top=s.c.get('crust', 'brown_mud_dry'), mix=.9), size) for j in range(k)]; sz = lambda m, a, sg, lo, hi: np.clip(np.exp(r.normal(math.log(a), sg, m)), lo, hi); W = s.wallmat
     j = pick(n[0], ok * patch * (.10 * wall + .25 * fl + 1.2 * foot + .8 * slump + .25 * out_)); E.strew(L(.007, 3, 6, 40, W), P[j], N[j], sz(len(j), .0056, .38, .002, .014), 1, name='tiny')
     j = pick(n[1], ok * patch * (.05 * wall + .16 * fl + 1.3 * foot + 1. * slump + .2 * out_)); E.strew(L(.02, 4, 8, 60, W), P[j], N[j], sz(len(j), .0145, .42, .006, .045), 2, name='small')
     j = pick(n[2], ok * patch * (.02 * wall + .07 * fl + 1.3 * foot + 1.3 * slump + .15 * out_)); E.strew(L(.06, 5, 8, 80, W), P[j], N[j], sz(len(j), .045, .40, .018, .12), 3, sink=.26, name='mid')
@@ -346,6 +346,15 @@ def pools(s, seed=4):
     u, t = np.meshgrid(np.linspace(-1.05, 1.1, 90), np.linspace(-2., s.tr.end - .05, 260), indexing='ij'); X, Y = s.tr.world(u, t); mesh_obj('pool', np.stack([X, Y, np.full_like(X, lv)], -1).reshape(-1, 3), grid_faces(X.shape), m)
 
 
+def light(s, c):
+    for k in c.get('keys', []): T.key(s.sc, *k)
+    su = c.get('sun'); k = c.get('sky', 'kloofendal_overcast'); tn = c['turn'] if 'turn' in c else (sunaz(k) - su[0]) if su and c.get('sky_sun') else 0.; hdri(s.sc, k, c.get('sky_e', 1.), tn, tint=tuple(c.get('sky_tint', [1, 1, 1])), sat=c.get('sky_sat', 1.)); su and T.sun(s.sc, *su)
+
+
+def shade(s, c, i):
+    import air; t = time.time(); air.sunmap(s.sc, c['sun'][0], c['sun'][1], (c['out'] % i)[:-4], centre=(0., s.tr.end * .5 + .6, 1.2)); print('sun picture', round(time.time() - t, 1), 's', flush=True)
+
+
 def trench(c):
     s = Place(c); tr = s.tr; eye, at, lens = np.array(c.get('eye', [.06, -2.62, 1.47]), float), np.array(c.get('at', [.13, 0., 1.315]), float), c.get('lens', 35.); asp = c.get('aspect', 2.388); s.H = lambda x, y: height(s, x, y); earthwork(s, eye, at, lens, s.w, asp, px=c.get('px', 1.6)); roof = carpentry(s); B = courses(s, **c.get('bags', {}), roof=roof); B.build(burlap()); c.get('litter') is not False and litter(s, *([tuple(c['litter'])] if c.get('litter') else [])); things(s); pools(s); c.get('tufts') != 0 and green(s)
     if c.get('wire') is not False:
@@ -356,11 +365,13 @@ def trench(c):
     for k in c.get('clouds', []): X, Y = tr.world(*k['at']); card(k['name'], (X, Y, k.get('z', 1.)), k['h'], eye, tuple(k.get('sun', [.30, .30, .30])), tuple(k.get('sky', [.62, .63, .65])), tuple(k.get('albedo', [.62, .61, .60])), k.get('k', 1.), k.get('flip', False), dens=k.get('dens', 1.), feather=True)
     if c.get('pair'):
         import soldiers2; [setattr(soldiers2, k_, tuple(v_) if isinstance(v_, list) else v_) for k_, v_ in {**dict(OLIVE=(.070, .061, .034), KHAKI=(.148, .110, .062), BLEACH=.45, GRIME=.55), **c.get('cloth', {})}.items()]; X, Y = c.get('men', [.15, 0.]); fl_ = s.P[s.isfloor > 0]; f = fl_[np.argsort(np.linalg.norm(fl_[:, :2] - [X, Y], axis=1))[:400], 2]; print('ground under the men', np.percentile(f, [5, 50, 95]).round(3), 'nearest floor point', np.linalg.norm(fl_[:, :2] - [X, Y], axis=1).min().round(2), flush=True); M = Matrix.Translation((X, Y, float(np.median(f)) + c.get('lift', 0.))) @ Matrix.Rotation(rad(180. + c.get('yaw', 0.)), 4, 'Z'); s.men2 = soldiers2.pair_of(R0 + '/work/pair/' + c['pair'], M, fine=c.get('fine', 1))[0]; s.log('men')
-    for k in c.get('keys', []): T.key(s.sc, *k)
-    su = c.get('sun'); k = c.get('sky', 'kloofendal_overcast'); hdri(s.sc, k, c.get('sky_e', 1.), c.get('turn', 0.), tint=tuple(c.get('sky_tint', [1, 1, 1])), sat=c.get('sky_sat', 1.)); su and T.sun(s.sc, *su); T.camera(s.sc, eye, at, lens, c.get('fstop', 0.), float(np.linalg.norm(np.array(c['focus'], float) - eye)) if c.get('focus') else None, c.get('cam_roll', 0.), clip=6000.); return s, lambda f: None
+    light(s, c); T.camera(s.sc, eye, at, lens, c.get('fstop', 0.), float(np.linalg.norm(np.array(c['focus'], float) - eye)) if c.get('focus') else None, c.get('cam_roll', 0.), clip=6000.); return s, lambda f: None
 
 
 if __name__ == '__main__':
     c = json.loads(sys.argv[sys.argv.index('--') + 1]); t0 = time.time(); s, pose = trench(c); print('built', round(time.time() - t0, 1), 's', flush=True); T.settings(s.sc, c.get('w', 960), c.get('spp', 48), c.get('thr', .02), c.get('aspect', 2.388), c.get('bounces', 5), threads=c.get('threads', 0))
     if 'border' in c: r = s.sc.render; r.use_border = r.use_crop_to_border = True; r.border_min_x, r.border_max_x, r.border_min_y, r.border_max_y = c['border']
-    print('frame', round(T.shoot(s.sc, c['out'] % 0), 1), 's', flush=True)
+    if not c.get('alts'): print('frame', round(T.shoot(s.sc, c['out'] % 0), 1), 's', flush=True); c.get('air') and c.get('sun') and shade(s, c, 0)
+    for i, a in enumerate(c.get('alts', [])):                                         # the same set under other light: sun, sky, lamps
+        for o in [o for o in bpy.data.objects if o.type == 'LIGHT' and (o.data.type == 'SUN' or o.name.startswith('key'))]: bpy.data.objects.remove(o)
+        light(s, {**c, **a}); print('frame', i, round(T.shoot(s.sc, c['out'] % i), 1), 's', flush=True); c.get('air') and shade(s, {**c, **a}, i)

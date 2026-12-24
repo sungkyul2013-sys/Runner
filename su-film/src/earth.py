@@ -67,18 +67,32 @@ def crumble(P, N, seed=0, lumps=LUMPS, k=1., least=0.):
     return h * k, np.clip(rise, 0, 1), own
 
 
-def skin(P, N, seed=0, wall='brown_mud_rocks_01', top='burned_ground_01', amp=(.020, .011), mix=None, lumps=LUMPS, k=1., least=0., mid=1.):
+def spade(P, along, seed=0, w=.185, h=.26):
+    """A wall cut by hand: one flat facet per stroke, each a little deeper and a little differently tilted than the next."""
+    t = P @ along; z = P[:, 2] + .035 * fbm(P, .8, 2, seed + 31); r = np.floor(z / h); f = lambda a, b, k: np.mod(np.sin(a * 127.1 + b * 311.7 + k * 74.7 + seed) * 43758.5453, 1.); q = t / w + f(r, 0., 1.) + .10 * fbm(P, .35, 2, seed + 33); c = np.floor(q); x, y = q - c - .5, z / h - r - .5; d = (f(r, c, 2.) - .5) * .020 + x * (f(r, c, 3.) - .5) * .034 + y * (.012 + .030 * f(r, c, 4.)); e = np.minimum(np.minimum(.5 - np.abs(x), (.5 - np.abs(y)) * h / w), .08) / .08; return (d * (.35 + .65 * e)).astype(np.float32)
+
+
+def skin(P, N, seed=0, wall='brown_mud_rocks_01', top='burned_ground_01', amp=(.020, .011), mix=None, lumps=LUMPS, k=1., least=0., mid=1., cut=None, cuts=1., honest=False):
     """Give a smooth surface the body of earth. mix: 0 = freshly torn soil, 1 = the scorched old surface. Returns moved points and attributes."""
-    W = tri_w(N); n = len(P); mix = np.zeros(n, np.float32) if mix is None else mix; big = mid * (.050 * fbm(P, .75, 4, seed + 3) + .020 * np.abs(fbm(P, .26, 3, seed + 4))); h, rise, own = crumble(P, N, seed, lumps, 1., least); a, b = tri(wall, P, W), tri(top, P, W, off=.37); loose = np.clip(.62 + 1.15 * fbm(P, .55, 4, seed + 21, .55) + .55 * fbm(P, .12, 3, seed + 22), .10, 1.12); h = h * loose; rise = rise * (.35 + .65 * np.clip(loose, 0, 1)); m = np.clip(mix * 1.6 - .3 + .35 * (b - a) + .5 * fbm(P, .42, 3, seed + 8), 0, 1); m = m * m * (3 - 2 * m); d = big + h * k * (1 - .62 * m) + amp[0] * a * (1 - m) + amp[1] * b * m; ck = worley(np.ascontiguousarray((P + .02 * np.stack([fbm(P, .07, 3, seed + 80 + i) for i in range(3)], -1)).astype(np.float64)), 1. / .13, seed + 90); cr = np.clip(1 - (ck[:, 1] - ck[:, 0]) / .055, 0, 1) * np.clip(1.25 - 1.5 * loose, 0, 1) * (1 - m); d = d - .009 * mid * cr; rise = np.where(cr > .05, rise * (1 - .8 * cr), rise + .16 * (1 - np.clip(loose, 0, 1))); return P + N * d[:, None], dict(p0=P, tw=W, mixed=m, rise=np.clip(rise, 0, 1), own=own)
+    W = tri_w(N); n = len(P); mix = np.zeros(n, np.float32) if mix is None else mix; big = mid * (.050 * fbm(P, .75, 4, seed + 3) + .020 * np.abs(fbm(P, .26, 3, seed + 4))); h, rise, own = crumble(P, N, seed, lumps, 1., least); a, b = tri(wall, P, W), tri(top, P, W, off=.37); loose = np.clip(.62 + 1.15 * fbm(P, .55, 4, seed + 21, .55) + .55 * fbm(P, .12, 3, seed + 22), .10, 1.12); h = h * loose; rise = rise * (.35 + .65 * np.clip(loose, 0, 1)); m = np.clip(mix * 1.6 - .3 + .35 * (b - a) + .5 * fbm(P, .42, 3, seed + 8), 0, 1); m = m * m * (3 - 2 * m); d = big + h * k * (1 - .62 * m) + amp[0] * a * (1 - m) + amp[1] * b * m; ck = worley(np.ascontiguousarray((P + .02 * np.stack([fbm(P, .07, 3, seed + 80 + i) for i in range(3)], -1)).astype(np.float64)), 1. / .13, seed + 90); cr = np.clip(1 - (ck[:, 1] - ck[:, 0]) / .055, 0, 1) * np.clip(1.25 - 1.5 * loose, 0, 1) * (1 - m); d = d - .009 * mid * cr; d = d if cut is None else d + cuts * spade(P, cut, seed) * (1 - m) * np.clip(1.35 - 1.1 * loose, 0, 1); rise = np.where(cr > .05, rise * (1 - .8 * cr), rise + .16 * (1 - np.clip(loose, 0, 1))); 
+    if honest: q = np.clip(1.5 * k * loose, 0, 1) * (1 - .6 * m); rise = 1 - (1 - np.clip(rise, 0, 1)) * q; own = .5 + (own - .5) * q      # a lump is shaded only as far as it really stands out
+    return P + N * d[:, None], dict(p0=P, tw=W, mixed=m, rise=np.clip(rise, 0, 1), own=own.astype(np.float32))
 
 
-def soil(name='earth', wall='brown_mud_rocks_01', top='burned_ground_01', tint=(1.12, .90, .70), toptint=(.62, .56, .50), bump=.55, amp=(.020, .011), wet=1., dust=1., gain=1.):
+def soil(name='earth', wall='brown_mud_rocks_01', top='burned_ground_01', tint=(1.12, .90, .70), toptint=(.62, .56, .50), bump=.55, amp=(.020, .011), wet=1., dust=1., gain=1., crisp=0.):
     """Dry earth scatters light in all directions and hardly shines; only where water stands does it darken and gleam."""
     m, t, out = nodes(name); g = G(t); p0 = g.attr('p0').outputs['Vector']; tw = g.attr('tw').outputs['Vector']; X, W = g.new('SeparateXYZ'), g.new('SeparateXYZ'); g.set(X, 0, p0); g.set(W, 0, tw)
     def pic(tex, k, data, off=0.):
         s_ = SIZE[tex]; acc = None
         for i, (a, b) in enumerate(((1, 2), (0, 2), (0, 1))):
             cb = g.new('CombineXYZ'); g.set(cb, 0, g.m('ADD', g.m('DIVIDE', X.outputs[a], s_), off)); g.set(cb, 1, g.m('ADD', g.m('DIVIDE', X.outputs[b], s_), off)); n = g.img(f'{TEX}/{tex}/{k}.jpg', data, 'Linear', 'REPEAT', cb.outputs[0]); v = g.new('VectorMath', {'operation': 'SCALE'}); g.set(v, 0, n.outputs[0]); g.set(v, 'Scale', W.outputs[i])
+            if acc is None: acc = v.outputs[0]
+            else: q = g.new('VectorMath', {'operation': 'ADD'}); g.set(q, 0, acc); g.set(q, 1, v.outputs[0]); acc = q.outputs[0]
+        return acc
+    def slope(tex, off=0.):
+        s_ = SIZE[tex]; acc = None
+        for i, (a, b) in enumerate(((1, 2), (0, 2), (0, 1))):
+            cb = g.new('CombineXYZ'); g.set(cb, 0, g.m('ADD', g.m('DIVIDE', X.outputs[a], s_), off)); g.set(cb, 1, g.m('ADD', g.m('DIVIDE', X.outputs[b], s_), off)); n = g.img(f'{TEX}/{tex}/nor_gl.jpg', True, 'Linear', 'REPEAT', cb.outputs[0]); q = g.new('SeparateColor'); g.set(q, 0, n.outputs[0]); v = g.new('CombineXYZ'); g.set(v, a, g.m('MULTIPLY', g.m('SUBTRACT', q.outputs[0], .5), g.m('MULTIPLY', W.outputs[i], 2.))); g.set(v, b, g.m('MULTIPLY', g.m('SUBTRACT', q.outputs[1], .5), g.m('MULTIPLY', W.outputs[i], 2.)))
             if acc is None: acc = v.outputs[0]
             else: q = g.new('VectorMath', {'operation': 'ADD'}); g.set(q, 0, acc); g.set(q, 1, v.outputs[0]); acc = q.outputs[0]
         return acc
@@ -89,10 +103,14 @@ def soil(name='earth', wall='brown_mud_rocks_01', top='burned_ground_01', tint=(
     # subsoil: weathered granite, ochre to umber; every lump a shade of its own
     A_ = g.mix(1., a, c4(*tint), 'MULTIPLY'); lum = bw(A_); ochre = g.mix(g.ramp(lum, .02, .26), c4(.060, .040, .024), c4(.330, .232, .138)); A_ = g.mix(g.m('MULTIPLY', g.ramp(n1, .30, .70), .70), A_, ochre); A_ = g.mix(humus, A_, g.mix(1., A_, c1(.40, .355, .32), 'MULTIPLY')); B_ = g.mix(1., b, c4(*toptint), 'MULTIPLY'); c = g.mix(mixed, A_, B_)
     c = g.mix(1., c, g.mix(own, c1(.72, .70, .68), c1(1.24, 1.22, 1.18)), 'MULTIPLY'); c = g.mix(1., c, g.mix(g.ramp(rise, .02, .55), c1(.42, .39, .37), c1(1.08, 1.08, 1.08)), 'MULTIPLY'); c = g.mix(1., c, g.mix(n2, c1(.78, .77, .76), c1(1.22, 1.22, 1.21)), 'MULTIPLY')
+    if crisp: ao = g.mix(mixed, pic(wall, 'AO', True), pic(top, 'AO', True, .37)); c = g.mix(.80, c, g.mix(1., ao, (.38, .36, .34, 1), 'LIGHTEN'), 'MULTIPLY')
     # quartz and mica grains, dust lying on whatever faces the sky
     c = g.mix(g.m('MULTIPLY', g.ramp(n3, .665, .70), .55), c, c4(.42, .36, .28)); geo = g.new('NewGeometry'); up = g.new('SeparateXYZ'); g.set(up, 0, geo.outputs['Normal']); c = g.mix(g.m('MULTIPLY', g.m('MULTIPLY', g.ramp(up.outputs[2], .35, .98), g.ramp(g.m('ADD', n2, g.m('MULTIPLY', rise, .4)), .42, .92)), .34 * dust), c, c4(.300, .232, .160))
     c = g.mix(g.m('MULTIPLY', soot, .62), c, c1(.020, .018, .017)); w = g.ramp(g.m('ADD', g.m('MULTIPLY', damp, wet), g.m('MULTIPLY', g.m('SUBTRACT', n1, .5), .45)), .30, .95); c = g.mix(w, c, g.mix(1., c, c1(.36, .32, .29), 'MULTIPLY'))
-    bp = g.new('Bump', Distance=1., Strength=bump); g.set(bp, 'Height', g.m('ADD', g.m('ADD', g.m('MULTIPLY', g.m('MULTIPLY', ha, g.m('SUBTRACT', 1., mixed)), 2.2 * amp[0]), g.m('MULTIPLY', g.m('MULTIPLY', hb, mixed), 2.2 * amp[1])), g.m('MULTIPLY', n3, .0022))); p = g.new('BsdfPrincipled'); g.set(p, 'Base Color', c); g.set(p, 'Diffuse Roughness', 1.) if 'Diffuse Roughness' in p.inputs else None; g.set(p, 'Roughness', g.m('SUBTRACT', .97, g.m('MULTIPLY', w, .60))); g.set(p, 'Specular IOR Level', g.m('ADD', .10, g.m('MULTIPLY', w, .34))); g.set(p, 'Normal', bp.outputs[0]); t.links.new(p.outputs[0], out.inputs[0]); return m
+    bp = g.new('Bump', Distance=1., Strength=bump); g.set(bp, 'Height', g.m('ADD', g.m('ADD', g.m('MULTIPLY', g.m('MULTIPLY', ha, g.m('SUBTRACT', 1., mixed)), 2.2 * amp[0]), g.m('MULTIPLY', g.m('MULTIPLY', hb, mixed), 2.2 * amp[1])), g.m('MULTIPLY', n3, .0022))); p = g.new('BsdfPrincipled'); g.set(p, 'Base Color', c); g.set(p, 'Diffuse Roughness', 1.) if 'Diffuse Roughness' in p.inputs else None; g.set(p, 'Roughness', g.m('SUBTRACT', .97, g.m('MULTIPLY', w, .60))); g.set(p, 'Specular IOR Level', g.m('ADD', .10, g.m('MULTIPLY', w, .34))); 
+    if crisp:
+        mx = g.new('Mix', {'data_type': 'VECTOR'}); g.set(mx, 0, mixed); mx.inputs[4], mx.inputs[5]; t.links.new(slope(wall), mx.inputs[4]); t.links.new(slope(top, .37), mx.inputs[5]); sc = g.new('VectorMath', {'operation': 'SCALE'}); g.set(sc, 0, mx.outputs[1]); g.set(sc, 'Scale', crisp); ad = g.new('VectorMath', {'operation': 'ADD'}); g.set(ad, 0, geo.outputs['Normal']); g.set(ad, 1, sc.outputs[0]); no = g.new('VectorMath', {'operation': 'NORMALIZE'}); g.set(no, 0, ad.outputs[0]); g.set(bp, 'Normal', no.outputs[0])
+    g.set(p, 'Normal', bp.outputs[0]); t.links.new(p.outputs[0], out.inputs[0]); return m
 
 
 def attach(o, at, keep=None):

@@ -75,21 +75,44 @@ def hands_of(s):
     w = other(s); own = s.p.own; k = np.array(['hand' in q or 'elbow' in q for q in own]); return s.d[w + '_V'][k].astype(float)
 
 
-def over(P, N, C, half=.018, lift=.0018, rounds=3):
+def over(P, N, C, half=.018, lift=.0018, rounds=3, reach=.012):
     """Taut webbing lies on top of the folds: every point of the strap is raised until no cloth sticks out under its width."""
     T = cKDTree(C); P = P.copy(); ker = np.exp(-np.linspace(-2, 2, 11) ** 2); ker /= ker.sum()
     for _ in range(rounds):
         t = nrm(np.gradient(P, axis=0)); b = np.cross(N, t); h = np.full(len(P), -.02)
         for i, L in enumerate(T.query_ball_point(P, half * 1.5)):
-            if L: q = C[L] - P[i]; k = (np.abs(q @ b[i]) < half) & (np.abs(q @ t[i]) < .009) & (np.abs(q @ N[i]) < .020); h[i] = float((q[k] @ N[i]).max()) if k.any() else -.02
+            if L: q = C[L] - P[i]; k = (np.abs(q @ b[i]) < half) & (np.abs(q @ t[i]) < .009) & (np.abs(q @ N[i]) < reach); h[i] = float((q[k] @ N[i]).max()) if k.any() else -.02
         up = np.maximum(h + lift, 0.); up = np.array([up[max(0, i - 4):i + 5].max() for i in range(len(up))]); P = P + N * np.convolve(np.pad(up, 5, 'edge'), ker, 'valid')[:, None]
     return P
 
 
+def taut(P, N, H, thick=.0032, rounds=900, side=.02):
+    """Webbing under tension: it runs straight from high point to high point, never sinks into a fold, and stays under a hand that lies on it."""
+    X = P.copy(); t = nrm(np.gradient(P, axis=0)); B = nrm(np.cross(N, t)); roof = np.full(len(P), 9.)
+    if len(H):
+        for i, L in enumerate(cKDTree(H).query_ball_point(P, .035)):
+            if L: q = H[L] - P[i]; h = q @ N[i]; k = (np.linalg.norm(q - np.outer(h, N[i]), axis=1) < .020) & (h > -.015); roof[i] = max(0., float(h[k].min()) - thick) if k.any() else 9.
+        roof = np.array([roof[max(0, i - 2):i + 3].min() for i in range(len(roof))])
+    for _ in range(rounds):
+        X[1:-1] = .5 * (X[:-2] + X[2:]); d = P - X; h = (d * N).sum(1); g = np.where(h > 0, h, np.where(-h > roof, h + roof, 0.)); X += N * g[:, None] + B * (side * (d * B).sum(1))[:, None]; X[0], X[-1] = P[0], P[-1]
+    return X
+
+
+def calm(N, sig):
+    k = np.exp(-.5 * (np.arange(-3 * sig, 3 * sig + 1) / sig) ** 2); k /= k.sum(); n = len(k) // 2; return nrm(np.stack([np.convolve(np.r_[np.repeat(N[:1, j], n), N[:, j], np.repeat(N[-1:, j], n)], k, 'valid') for j in range(3)], 1))
+
+
+def brace_path(s, sg, J_, H):
+    """From the belt over the shoulder and down the chest: laid on the cloth, pulled tight, raised over every fold, pressed flat where a hand lies on it."""
+    fl = s.flat['jacket']; y0 = uniform2.WEAR['south']['belt'] + .022; a = np.linspace(0, 1, 120); xy = np.c_[sg * (-.045 + .155 * ss(0, .95, a)), y0 + (1.452 - y0) * a]; P, N = fl('back', xy); xf = np.c_[sg * np.linspace(.112, .090, 64), np.linspace(1.452, y0 + .02, 64)]; Pf, Nf = fl('frontL' if sg > 0 else 'frontR', xf); P, N = S2.smooth_path(np.r_[P, Pf], np.r_[N, Nf], 4, .0012); lf = .0016 + .0022 * (sg > 0)
+    N = calm(N, 13); k = 14; e = P[0].copy(); e[1] -= .012; e = e + N[k] * max(0., (P[k] - e) @ N[k] + .003); w = np.linspace(0, 1, k + 1)[:, None]; P[:k + 1] = e * (1 - w) + P[k] * w; N[:k] = N[k]      # the end hangs straight from the belt
+    P = taut(P, N, H); P = over(P, N, J_, lift=lf); P = P + N * press(P, N, H, .0016)[:, None]; P = over(P, N, J_, lift=.0006, rounds=1); P = np.c_[tuple(np.convolve(np.r_[[P[0, j]] * 3, P[:, j], [P[-1, j]] * 3], np.array([1, 3, 6, 7, 6, 3, 1]) / 27., 'valid') for j in range(3))]; return P, calm(N, 4)
+
+
 def braces(s):
     """Straps from the belt over the shoulders, crossing low on the back; the hands that hold him lie on them."""
-    fl = s.flat['jacket']; y0 = uniform2.WEAR['south']['belt'] + .022; m = S2.webbing('brace', (.150, .135, .080), .0026, .25); H = hands_of(s); J_ = s.d[s.who + '_jacket_X'].astype(float)
-    for sg in (1, -1): a = np.linspace(0, 1, 110); xy = np.c_[sg * (-.045 + .155 * ss(0, .95, a)), y0 + (1.440 - y0) * a]; P, N = fl('back', xy); xf = np.c_[sg * np.linspace(.112, .090, 60), np.linspace(1.445, y0 + .02, 60)]; Pf, Nf = fl('frontL' if sg > 0 else 'frontR', xf); P, N = S2.smooth_path(np.r_[P, Pf], np.r_[N, Nf], 5, .0022 + .0022 * (sg > 0)); P = over(P, N, J_, lift=.0016 + .0022 * (sg > 0)); P = P + N * press(P, N, H, .0016)[:, None]; o = S2.ribbon(f'{s.who}_brace{sg}', P, N, .036, .0026, m); set_attr(o, 'low', np.full(len(o.data.vertices), .05)); s.o.append(o)
+    y0 = uniform2.WEAR['south']['belt'] + .022; m = S2.webbing('brace', (.150, .135, .080), .0026, .25); H = hands_of(s); J_ = s.d[s.who + '_jacket_X'].astype(float)
+    for sg in (1, -1): P, N = brace_path(s, sg, J_, H); o = S2.ribbon(f'{s.who}_brace{sg}', P, N, .036, .0026, m); set_attr(o, 'low', np.full(len(o.data.vertices), .05)); s.o.append(o)
     s.brace_at = y0
 
 
