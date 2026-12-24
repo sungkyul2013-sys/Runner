@@ -95,11 +95,11 @@ class Ground:
     """The mud they kneel in, as a height over the pair's common frame: it meets every knee and every toe where the pose puts them."""
     def __init__(s, p, H):
         from scipy.interpolate import RBFInterpolator as R
-        P = []; own = np.array(p.names)[p.w.argmax(0)]; lg = np.array([any(t in n for t in ('leg', 'knee', 'foot', 'toe')) for n in own]); s.legs = np.concatenate([H[k + '_V'][lg] for k in ('south', 'north')])
+        P = []; own = p.own; lg = np.array([any(t in n for t in ('leg', 'knee', 'foot', 'toe')) for n in own]); s.legs = np.concatenate([H[k + '_V'][lg] for k in ('south', 'north')])
         for k in ('south', 'north'):
             V = H[k + '_V']
             for sd in ('left', 'right'):
-                kn, ft, tb = p.w[p.j(sd + '_knee')] + p.w[p.j(sd + '_leg')] > .5, p.w[p.j(sd + '_foot')] > .5, p.w[p.j(sd + '_toe_base')] > .4
+                kn, ft, tb = p.wc[p.j(sd + '_knee')] + p.wc[p.j(sd + '_leg')] > .5, p.wc[p.j(sd + '_foot')] > .5, p.wc[p.j(sd + '_toe_base')] > .4
                 for q, r in ((kn, .0), (tb, .0)): v = V[q]; i = v[:, 1].argmin(); P.append(v[i])
         s.at = np.array(P); c = s.at.mean(0); out = [[c[0] + 1.3 * np.cos(a), np.nan, c[2] + 1.3 * np.sin(a)] for a in np.linspace(0, 2 * np.pi, 12, endpoint=False)]; o = np.array(out); A = np.c_[s.at[:, [0, 2]], np.ones(len(s.at))]; w = np.linalg.lstsq(np.r_[A, .8 * np.diag([1, 1, 0.])], np.r_[s.at[:, 1], 0, 0, 0], rcond=None)[0]; o[:, 1] = o[:, [0, 2]] @ w[:2] + w[2]; q = np.r_[s.at, o]; s.f = R(q[:, [0, 2]], q[:, 1], kernel='thin_plate_spline', smoothing=1e-5)
     def __call__(s, x, z): x, z = np.asarray(x, float), np.asarray(z, float); return s.f(np.c_[x.ravel(), z.ravel()]).reshape(x.shape)

@@ -15,7 +15,7 @@ class Over:
 
 
 def order(p, d, log=print, rounds=70, gap=.0016, room=.0034):
-    out = {k: d[k] for k in d.files}; who = ('south', 'north'); own = np.array(p.names)[p.w.argmax(0)]; arm = np.array([any(t in q for t in ('arm', 'elbow', 'hand')) for q in own]) & ~p.isHead; X = {w: d[w + '_jacket_X'].astype(float) for w in who}; T = {w: d[w + '_jacket_T'].astype(int) for w in who}; A = {}; fall = {}
+    out = {k: d[k] for k in d.files}; who = ('south', 'north'); own = p.own; arm = np.array([any(t in q for t in ('arm', 'elbow', 'hand')) for q in own]) & ~p.isHead; X = {w: d[w + '_jacket_X'].astype(float) for w in who}; T = {w: d[w + '_jacket_T'].astype(int) for w in who}; A = {}; fall = {}
     for w in who:
         n = len(X[w]); pc, v = np.zeros(n, int), np.zeros(n); pc[T[w].ravel()] = np.repeat(d[w + '_jacket_pid'].astype(int), 3); v[T[w].ravel()] = d[w + '_jacket_uv'][..., 1].ravel(); names = list(d[w + '_jacket_names']); fall[w] = (pc == names.index('collar')) & (v > uniform2.WEAR[w]['stand'] + .005); e = np.r_[T[w][:, [0, 1]], T[w][:, [1, 2]], T[w][:, [2, 0]]]; a = sp.coo_matrix((np.ones(2 * len(e)), (np.r_[e[:, 0], e[:, 1]], np.r_[e[:, 1], e[:, 0]])), (n, n)).tocsr(); a.data[:] = 1; A[w] = sp.diags(1 / np.asarray(a.sum(1)).ravel()) @ a
     for w, o in (who, who[::-1]):

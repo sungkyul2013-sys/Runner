@@ -11,7 +11,7 @@ FING = ('index', 'middle', 'ring', 'pinky'); PRIOR = dict(index=10., middle=14.,
 
 
 def run(p, H, C, log=print):
-    own = np.array(p.names)[p.w.argmax(0)]; N0 = hm.normals(p.V, p.quads); out = {k: H[k] for k in H.files}; T = hug.TURN; both = ('south', 'north'); V = {k: H[k + '_V'].astype(float) for k in both}; R = {k: {n: H[k + '_R'][i].copy() for i, n in enumerate(p.names)} for k in both}; root = {k: H[k + '_root'].astype(float) for k in both}
+    own = p.own; N0 = hm.normals(p.V, p.quads); out = {k: H[k] for k in H.files}; T = hug.TURN; both = ('south', 'north'); V = {k: H[k + '_V'].astype(float) for k in both}; R = {k: {n: H[k + '_R'][i].copy() for i, n in enumerate(p.names)} for k in both}; root = {k: H[k + '_root'].astype(float) for k in both}
     for me, ot in (both, both[::-1]):
         tr = cKDTree(V[ot]); No = hm.normals(V[ot], p.quads); bare = p.isHead | np.array(['hand' in n for n in own]); over = np.where(bare, .0052, .0125)          # room the cloth takes there
         if C is not None: X = np.concatenate([C[f'{ot}_{q}_X'] for q in ('jacket', 'trousers')]).astype(float); dc, ic = cKDTree(X).query(V[ot], distance_upper_bound=.030); over = np.where(np.isfinite(dc), np.minimum(dc, .012) + .0045, .0022)

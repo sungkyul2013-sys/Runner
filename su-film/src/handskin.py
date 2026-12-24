@@ -10,7 +10,7 @@ FINGERS = ('thumb', 'index', 'middle', 'ring', 'pinky')
 
 
 def measure(p):
-    V, N = p.V.astype(float), hm.normals(p.V, p.quads); own = np.array(p.names)[p.w.argmax(0)]; n = len(V); A = dict(kn=np.full(n, .02), dors=np.zeros(n), nu=np.full(n, 3.), nv=np.full(n, -2.), ten=np.full(n, .02), tm=np.zeros(n), amp=np.zeros(n))
+    V, N = p.V.astype(float), hm.normals(p.V, p.quads); own = p.own; n = len(V); A = dict(kn=np.full(n, .02), dors=np.zeros(n), nu=np.full(n, 3.), nv=np.full(n, -2.), ten=np.full(n, .02), tm=np.zeros(n), amp=np.zeros(n))
     for sd in ('left', 'right'):
         u0 = hand_rest(p, sd)[:, 1]; W = p.J[p.j(sd + '_hand')]; K = {}
         for f in FINGERS:

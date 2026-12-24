@@ -14,7 +14,7 @@ def vnormals(X, T): f = np.cross(X[T[:, 1]] - X[T[:, 0]], X[T[:, 2]] - X[T[:, 0]
 
 
 def slide(p, V, o, X, T, uv, pid, names, side, by=.085, span=.40, seed=3, gather=1., log=print):
-    e, w = o[p.j(side + '_elbow')], o[p.j(side + '_hand')]; L = np.linalg.norm(w - e); ax = (w - e) / L; own = np.array(p.names)[p.w.argmax(0)]; arm = np.isin(own, [side + '_elbow', side + '_hand', side + '_arm']) | np.array([side + '_hand' in q for q in own])
+    e, w = o[p.j(side + '_elbow')], o[p.j(side + '_hand')]; L = np.linalg.norm(w - e); ax = (w - e) / L; own = p.own; arm = np.isin(own, [side + '_elbow', side + '_hand', side + '_arm']) | np.array([side + '_hand' in q for q in own])
     k = [i for i, n in enumerate(names) if 'sleeve' in str(n)]; k = min(k, key=lambda i: np.linalg.norm(X[np.unique(T[pid == i])] - (e + w) / 2, axis=1).mean()); f = pid == k; c = T[f].ravel(); q = uv[f].reshape(-1, 2).astype(float); t = (X[c] - e) @ ax / L
     # which way the sleeve runs on its pattern: the direction along which it moves down the forearm
     g = (t > -.1) & (t < .9); a = np.linalg.lstsq(np.c_[q[g], np.ones(g.sum())], t[g], rcond=None)[0][:2]; m = int(np.abs(a).argmax()); sg = np.sign(a[m]); d = (q[:, m] * sg).max() - q[:, m] * sg; b = q[:, 1 - m]; mid = np.median(b[d < .06]); b = b - mid; key = np.round(np.c_[c, b * 1e4, d * 1e4]).astype(np.int64); _, u = np.unique(key, axis=0, return_index=True); c, b, d = c[u], b[u], d[u]

@@ -63,7 +63,7 @@ def world(p, k, R, root): G, o = p.fk(R, root); V = p.verts(G, o); return (V @ T
 
 def targets(p, P, c):
     """Where the four hands belong on the other man as he is now: wrist, elbow, direction of the fingers, back of the hand (each in the hand owner's frame)."""
-    W_ = {k: world(p, k, *P[k]) for k in P}; own = np.array(p.names)[p.w.argmax(0)]; arm = np.array([any(q in n for q in ('arm', 'elbow', 'hand')) for n in own]); hd = p.isHead; out = {}
+    W_ = {k: world(p, k, *P[k]) for k in P}; own = p.own; arm = np.array([any(q in n for q in ('arm', 'elbow', 'hand')) for n in own]); hd = p.isHead; out = {}
     for k, o in (('south', 'north'), ('north', 'south')):
         T = TURN if k == 'north' else np.eye(3); V, J = W_[o][0] @ T, W_[o][1] @ T; me = W_[k][1] @ T; back = V[~hd & ~arm]; h = V[hd & (V[:, 1] > V[hd][:, 1].max() - .20)]; cx = J[p.j('spine_3')][0]; out[k] = {}
         for sd, (part, dx, dy, f, el, th) in c['hands'][k].items():

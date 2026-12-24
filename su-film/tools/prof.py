@@ -1,0 +1,3 @@
+import sys, os, json, time, numpy as np, cProfile, pstats; sys.path[:0] = ['/home/user/Runner/su-film/src']; os.environ['BUILD'] = 'soldier'; os.environ['TWIST'] = '1'; import body, hold, together as tg
+S = '/tmp/claude-0/s/673020358756/scratchpad/'; Q = json.load(open(S + 'paths.json')); p = body.Person(Q['body'], Q['h2b'], f"{Q['actors']}/son/base.npz"); H = np.load(sys.argv[1]); P = {k: ({n: r for n, r in zip(p.names, H[k + '_R'])}, H[k + '_root']) for k in ('south', 'north')}; A = tg.Arms(p, tg.CFG)
+q = cProfile.Profile(); q.enable(); A.solve(P, 'north', 'left', [], 10); q.disable(); pstats.Stats(q).sort_stats('cumulative').print_stats(16)

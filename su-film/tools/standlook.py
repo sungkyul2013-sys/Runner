@@ -1,0 +1,7 @@
+"""standlook.py out.jpg [solve]   base pose of the standing embrace before the arms are laid, with a few measures"""
+import os, sys, json, numpy as np; sys.path[:0] = ['/home/user/Runner/su-film/src', '/tmp/claude-0/s/673020358756/scratchpad/scripts']; import body, stand, hold, duet, ihload
+S = '/tmp/claude-0/s/673020358756/scratchpad/'; Q = json.load(open(S + 'paths.json')); p = body.Person(Q['body'], Q['h2b'], f"{Q['actors']}/son/base.npz"); c = stand.cfg(); rec, f, A = os.environ.get('REC', '7460,220,0').split(','); D = duet.Duet(p, ihload.load(S + f'assets/mocap/interhuman/motions_{rec}.pkl')); P = stand.start(p, D, int(f), int(A), c); P = hold.hands(p, P, c)
+if len(sys.argv) > 2: P = stand.Rest(p, c).solve(P)
+W = {k: hold.world(p, k, *P[k])[:2] for k in P}; j = p.j
+for k in W: V, o = W[k]; own = np.array(p.names)[p.w.argmax(0)]; tr = np.isin(own, ['spine_1', 'spine_2', 'spine_3', 'hips']) & ~p.isHead; ch = V[tr & (V[:, 1] > 1.05) & (V[:, 1] < 1.35)]; print(k, 'hips', o[j('hips')].round(3), 'chest joint', o[j('spine_3')].round(3), 'neck', o[j('neck')].round(3), 'head', o[j('head')].round(3), 'chest z', ch[:, 2].min().round(3), ch[:, 2].max().round(3), 'head box', V[p.isHead].min(0).round(3), V[p.isHead].max(0).round(3), 'carriage', np.degrees(hold.carriage(p.fk(*P[k])[0][j('spine_3')].T @ p.fk(*P[k])[0][j('head')])).round(0))
+hold.picture(sys.argv[1], {k: (W[k][0],) for k in W}, p, views=((180, 2), (145, 6), (215, 6), (90, 6), (270, 6), (0, 6)), at=(0, 1.22, 0), span=1.25, size=(300, 380))

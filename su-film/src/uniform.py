@@ -46,7 +46,7 @@ def approach(p, who, R1, r1, n=(22, 14, 26), apart=.30, op=None):
 class Skins:
     """The real skin of both men through a frame, seen from every vertex of both jackets: own arms, own trunk, the other's arms, the other's trunk."""
     def __init__(s, p, n, m):
-        own = np.array(p.names)[p.w.argmax(0)]; s.p = p; s.arm = np.array([any(t in q for t in ('arm', 'elbow', 'hand')) for q in own]) & ~p.isHead; s.hand = np.array(['hand' in q for q in own]); s.ids = np.nonzero(s.arm)[0], np.nonzero(~s.arm)[0]; leg = np.array([any(t in q for t in ('leg', 'knee', 'hips')) for q in own]); s.own = np.where(leg, .012, np.where(s.arm, .0055, .0062)); s.oth = np.where(s.hand | p.isHead, .0045, .0110); s.first = np.arange(n + m) < n; s.gap = 1.
+        own = p.own; s.p = p; s.arm = np.array([any(t in q for t in ('arm', 'elbow', 'hand')) for q in own]) & ~p.isHead; s.hand = np.array(['hand' in q for q in own]); s.ids = np.nonzero(s.arm)[0], np.nonzero(~s.arm)[0]; leg = np.array([any(t in q for t in ('leg', 'knee', 'hips')) for q in own]); s.own = np.where(leg, .012, np.where(s.arm, .0055, .0062)); s.oth = np.where(s.hand | p.isHead, .0045, .0110); s.first = np.arange(n + m) < n; s.gap = 1.
     def pose(s, V0, V1, N0, N1): s.V0, s.V1, s.N0, s.N1 = V0, V1, N0, N1
     def __call__(s, a, X):
         Q, N, M, th = np.zeros((len(X), 4, 3)), np.zeros((len(X), 4, 3)), np.zeros((len(X), 4, 3)), np.zeros((len(X), 4))
@@ -98,7 +98,7 @@ if __name__ == '__main__':
     import hug, headmesh as hm
     say = lambda *a: print(*a, flush=True); Q = json.load(open(sys.argv[1])); p = body.Person(Q['body'], Q['h2b'], f"{Q['actors']}/son/base.npz"); H = np.load(sys.argv[2]); t = Two(p); say('cloth', t.n, '+', t.m, 'vertices'); seq = t.moves(H); B = t.bodies(seq); say('bodies', len(B)); t.path(B, say)
     if sys.argv[3] == 'path': sys.exit()
-    X, film = t.run(B, log=say); out = {}; own = np.array(p.names)[p.w.argmax(0)]; hand = np.array(['hand' in n for n in own]); n = t.n
+    X, film = t.run(B, log=say); out = {}; own = p.own; hand = np.array(['hand' in n for n in own]); n = t.n
     for q, (k, o, sl) in enumerate((('south', 'north', slice(0, n)), ('north', 'south', slice(n, None)))):
         J = t.J[k]; x = X[sl]; e = drape.edges_of(J.T); L = np.linalg.norm(x[e[:, 0]] - x[e[:, 1]], axis=1) / J.lengths(e, 'edge')[0]; hp = against(H[o + '_V'][hand], x, J.T); bd = hug.Field.exact(H[k + '_V'], hm.normals(H[k + '_V'], p.quads), x) * 1000; say(k, 'stretch 1/50/99%', np.percentile(L, [1, 50, 99]).round(3), f'  own body: {int((bd < 0).sum())} of {len(x)} vertices inside', f"  {o}'s hands: {int((hp > 1).sum())} of {int(hand.sum())} skin points below this cloth, deepest {max(0, hp.max()):.1f} mm"); out |= {k + '_X': x, k + '_film': film[:, sl], k + '_T': J.T, k + '_uv': J.pat['cuv'], k + '_P': J.P, k + '_side': J.side, k + '_V': H[k + '_V'], k + '_G': H[k + '_G'], k + '_o': H[k + '_o'], k + '_seqG': np.array([r[0] for r in seq[k]], np.float32), k + '_seqo': np.array([r[1] for r in seq[k]], np.float32)}
     np.savez(sys.argv[3], **out)

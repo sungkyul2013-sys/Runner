@@ -31,7 +31,7 @@ class Solver:
     LO, HI = (-.46, .28, -.52), (.46, 1.30, .52)
 
     def __init__(s, p):
-        s.p = p; n = np.array(p.names)[p.w.argmax(0)]; s.own = n; hd = p.isHead; s.part = np.array(['head' if h else 'hand' if 'hand' in q else 'forearm' if 'elbow' in q else 'upper' if 'arm' in q or 'shoulder' in q else 'leg' if any(t in q for t in ('leg', 'knee', 'foot', 'toe')) else 'trunk' for q, h in zip(n, hd)]); s.N0 = hm.normals(p.V, p.quads); rng = np.random.default_rng(0); pick = lambda k, m: np.sort(rng.permutation(np.nonzero(k)[0])[:m]); front = p.V[:, 2] > -.02; up = p.V[:, 1] > 1.0
+        s.p = p; n = p.own; s.own = n; hd = p.isHead; s.part = np.array(['head' if h else 'hand' if 'hand' in q else 'forearm' if 'elbow' in q else 'upper' if 'arm' in q or 'shoulder' in q else 'leg' if any(t in q for t in ('leg', 'knee', 'foot', 'toe')) else 'trunk' for q, h in zip(n, hd)]); s.N0 = hm.normals(p.V, p.quads); rng = np.random.default_rng(0); pick = lambda k, m: np.sort(rng.permutation(np.nonzero(k)[0])[:m]); front = p.V[:, 2] > -.02; up = p.V[:, 1] > 1.0
         s.sets = dict(hand=pick(s.part == 'hand', 1500), forearm=pick(s.part == 'forearm', 420), upper=pick(s.part == 'upper', 420), trunk=pick((s.part == 'trunk') & front & (p.V[:, 1] > .82), 420), head=pick((s.part == 'head') & (np.abs(p.V[:, 0]) < .11), 700)); s.ids = np.concatenate(list(s.sets.values())); s.seg = {}; a = 0
         for k, v in s.sets.items(): s.seg[k] = slice(a, a + len(v)); a += len(v)
         s.w = p.w[:, s.ids].astype(np.float64); s.V = p.V[s.ids]; h = s.ids[s.seg['hand']]; s.palm = {}; s.left = np.array([q.startswith('left') for q in n[s.ids]])

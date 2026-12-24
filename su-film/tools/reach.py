@@ -1,0 +1,8 @@
+import sys, os, json, numpy as np; sys.path[:0] = ['/home/user/Runner/su-film/src']; os.environ['BUILD'] = 'soldier'; os.environ['TWIST'] = '1'; import body, hold, together as tg, pair
+S = '/tmp/claude-0/s/673020358756/scratchpad/'; Q = json.load(open(S + 'paths.json')); p = body.Person(Q['body'], Q['h2b'], f"{Q['actors']}/son/base.npz"); H = np.load(sys.argv[1]); P = {k: ({n: r for n, r in zip(p.names[:64], H[k + '_R'])}, H[k + '_root']) for k in ('south', 'north')}; c = tg.CFG; A = tg.Arms(p, c)
+tr = np.isin(p.own, ['hips', 'spine_1', 'spine_2', 'spine_3', 'left_shoulder', 'right_shoulder'])
+for k in P:
+    V, o = hold.world(p, k, *P[k]); s = 1 if k == 'south' else -1; print(k, 'shoulders L', o[p.j('left_arm')].round(3), 'R', o[p.j('right_arm')].round(3), 'neck', o[p.j('neck')].round(3)); 
+    for y in (1.0, 1.1, 1.2, 1.3, 1.36): m = tr & (np.abs(V[:, 1] - y) < .012); print('   y', y, 'x', V[m, 0].min().round(3), V[m, 0].max().round(3), 'z', V[m, 2].min().round(3), V[m, 2].max().round(3))
+    for sd in ('left', 'right'): w, n, f = A.spot(P, k, sd); a = o[p.j(sd + '_arm')]; print('   ', sd, 'spot', w.round(3), 'normal', n.round(2), 'fingers', f.round(2), 'shoulder to knuckles', np.linalg.norm(w - a).round(3))
+J = p.J; print('upper arm', np.linalg.norm(J[p.j('left_elbow')] - J[p.j('left_arm')]).round(3), 'forearm', np.linalg.norm(J[p.j('left_elbow')] - J[p.j('left_hand')]).round(3), 'to knuckles', np.linalg.norm(J[p.j('left_hand_middle_1')] - J[p.j('left_hand')]).round(3)); m = tr & (np.abs(p.V[:, 1] - 1.2) < .012); print('chest depth', np.ptp(p.V[m, 2]).round(3), 'z', p.V[m, 2].min().round(3), p.V[m, 2].max().round(3), 'shoulder joint z', J[p.j('left_arm')].round(3))
