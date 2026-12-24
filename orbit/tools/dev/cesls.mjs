@@ -1,0 +1,3 @@
+import { probe, bbox } from '/home/user/Runner/orbit/tools/vehicle.mjs';
+const { S } = await probe('cessna'), e = [-.25, 1.72, -.35]; const f = (x) => x.toFixed(2);
+for (const s of S) { if (!s.idx.length) continue; const [a, b] = bbox([s]); if (b[2] < -1.7 || a[2] > .9 || b[1] < .4 || a[0] > .75 || b[0] < -.75) continue; if (b[0] - a[0] > 3) continue; console.log(s.node, s.mat?.name || s.mat?.n || '', s.idx.length / 3 + 't', `x${f(a[0])}..${f(b[0])} y${f(a[1])}..${f(b[1])} z${f(a[2])}..${f(b[2])}`, '| rel eye', `x${f(a[0] - e[0])}..${f(b[0] - e[0])} y${f(a[1] - e[1])}..${f(b[1] - e[1])} z${f(a[2] - e[2])}..${f(b[2] - e[2])}`); }

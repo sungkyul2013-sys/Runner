@@ -1,0 +1,1 @@
+(async()=>{const g=isl.spots.find(s=>s.id==='gate');const a=g.yaw/57.29578,f=[Math.sin(a),-Math.cos(a)],o=[];o.push([g.x,g.z,g.yaw]);const T=E.terrain;for(let u=-40;u<=260;u+=15){const x=g.x+f[0]*u,z=g.z+f[1]*u;const q=G.W.ground(x,z,9,{});o.push([u,+T.height(x,z).toFixed(2),+q.y.toFixed(2),q.s])}return o})()

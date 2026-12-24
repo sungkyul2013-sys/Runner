@@ -1,0 +1,4 @@
+// serves the folder that will be uploaded and counts what the page fetched
+import http from 'node:http'; import fs from 'node:fs'; import path from 'node:path';
+const R = '/home/user/Runner/orbit/dist/p', T = { '.html': 'text/html', '.json': 'application/json', '.webp': 'image/webp', '.mp3': 'audio/mpeg' }; let n = 0, b = 0, miss = [];
+http.createServer((q, s) => { const u = new URL(q.url, 'http://x').pathname; if (u === '/_stat') { s.end(JSON.stringify({ n, mb: +(b / 1e6).toFixed(1), miss })); return; } const f = path.join(R, u === '/' ? 'index.html' : path.basename(u)); fs.readFile(f, (e, d) => { if (e) { miss.push(u); s.writeHead(404); s.end(); return; } n++; b += d.length; s.writeHead(200, { 'content-type': T[path.extname(f)] || 'application/octet-stream' }); s.end(d); }); }).listen(8125, '127.0.0.1');

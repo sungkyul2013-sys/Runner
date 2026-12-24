@@ -1,0 +1,3 @@
+// pieces of the glass soups in game space
+import { probe } from '/home/user/Runner/orbit/tools/vehicle.mjs';
+for (const a of process.argv.slice(2)) { const [n, re] = a.split(':'); const { S, pieces, bbox } = await probe(n); const R = new RegExp(re); for (const s of S.filter((q) => R.test(q.node) || R.test(q.mat?.getName?.() || ''))) { console.log('==', n, s.node, s.mat?.getName?.()); const L = pieces(s).map((p) => { const [l, h] = bbox([p]); return [p.idx.length / 3, l.map((x) => +x.toFixed(2)).join(' '), h.map((x) => +x.toFixed(2)).join(' ')]; }).sort((x, y) => y[0] - x[0]); for (const q of L.slice(0, 26)) console.log(q.join(' | ')); console.log('pieces', L.length); } }

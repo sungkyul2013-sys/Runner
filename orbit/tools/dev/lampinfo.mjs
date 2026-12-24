@@ -1,0 +1,2 @@
+import fs from 'node:fs';
+const N=['','head','tail','brake','left','right','rev','nav','strobe','cabin','drl','beacon','navr','navg']; for (const n of process.argv.slice(2)) { const s = JSON.parse(fs.readFileSync(`/tmp/claude-0/-home-user-Runner/2fda49e3-f685-5feb-9761-a14bd043c267/scratchpad/n/out2/v_${n}.json`)), a = Buffer.from(s, 'base64'), nh = a.readUInt32LE(0), h = JSON.parse(a.subarray(12, 12 + nh).toString()); const c = {}; h.mats.forEach((q) => { if (q.e) c[N[q.e]] = (c[N[q.e]] || 0) + 1; }); console.log(n, JSON.stringify(c), h.mats.length); }

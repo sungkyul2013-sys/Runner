@@ -1,0 +1,2 @@
+import { probe } from '/home/user/Runner/orbit/tools/vehicle.mjs'; import fs from 'node:fs';
+const { S } = await probe('kiri'); for (const s of S) { if (!/Numberplates_Rear/.test(s.node)) continue; const t = s.mat.getBaseColorTexture(); fs.writeFileSync('kp.img', Buffer.from(t.getImage())); console.log(t.getMimeType(), s.mat.getAlphaMode(), s.mat.getAlphaCutoff()); const n = s.pos.length / 3; for (let i = 0; i < n; i++) if (i < 60) console.log(i, [0,1,2].map((k) => s.pos[i*3+k].toFixed(3)).join(','), s.uv[i*2].toFixed(3), s.uv[i*2+1].toFixed(3)); }

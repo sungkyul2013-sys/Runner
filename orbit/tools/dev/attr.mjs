@@ -1,0 +1,4 @@
+import { createRequire } from 'node:module'; const R = createRequire('/home/user/Runner/package.json');
+const { NodeIO } = R('@gltf-transform/core'), { ALL_EXTENSIONS } = R('@gltf-transform/extensions');
+const io = new NodeIO().registerExtensions(ALL_EXTENSIONS);
+for (const f of process.argv.slice(2)) { const d = await io.read(f); for (const m of d.getRoot().listMeshes()) for (const p of m.listPrimitives()) { const c = p.getAttribute('COLOR_0'); let s = ''; if (c) { const cnt = new Map(); const v = []; for (let i = 0; i < c.getCount(); i += 3) { c.getElement(i, v); const k = v.slice(0, 3).map((x) => x.toFixed(2)).join(','); cnt.set(k, (cnt.get(k) || 0) + 1); } s = cnt.size + ' colours: ' + [...cnt].sort((a, b) => b[1] - a[1]).slice(0, 14).map((x) => x.join(':')).join(' '); } console.log(f.split('/').pop().slice(0, 18), p.getMaterial()?.getName(), p.listSemantics().join(' '), s); } }

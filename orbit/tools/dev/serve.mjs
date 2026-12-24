@@ -1,0 +1,4 @@
+import http from 'node:http'; import fs from 'node:fs'; import path from 'node:path';
+const roots = ['/home/user/Runner/orbit/dist', process.env.DATA || '/tmp/claude-0/-home-user-Runner/2fda49e3-f685-5feb-9761-a14bd043c267/scratchpad/n/out'];
+const T = { '.html': 'text/html', '.json': 'application/json', '.js': 'text/javascript', '.webp': 'image/webp', '.jpg': 'image/jpeg', '.m4a': 'audio/mp4', '.mp3': 'audio/mpeg', '.css': 'text/css' };
+http.createServer((q, r) => { const u = decodeURIComponent(q.url.split('?')[0]).replace(/\.\./g, ''); for (const d of roots) { const f = path.join(d, u === '/' ? 'dev.html' : u); if (fs.existsSync(f) && fs.statSync(f).isFile()) { r.writeHead(200, { 'content-type': T[path.extname(f)] || 'application/octet-stream', 'cache-control': 'no-store' }); return fs.createReadStream(f).pipe(r); } } r.writeHead(404); r.end(); }).listen(+(process.env.PORT || 8123), '127.0.0.1');

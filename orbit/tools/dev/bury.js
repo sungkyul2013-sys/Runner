@@ -1,0 +1,1 @@
+(async(P)=>{const o=[];const t0=performance.now();for(const [x,z] of P){cam.x=x;cam.z=z;cam.y=40;await __settle();cam.y=E.terrain.height(x,z)+3;await __settle();const r=__bury(260);o.push([x,z,r.roads,r.over,...r.worst.slice(0,4)]);if(performance.now()-t0>42000){o.push('time');break}}o.push([E.terrain.lv.slice(0,4).map(l=>l.fade)]);return o})

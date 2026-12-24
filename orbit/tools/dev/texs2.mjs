@@ -1,0 +1,2 @@
+import { probe } from '/home/user/Runner/orbit/tools/vehicle.mjs'; import fs from 'node:fs';
+const { S } = await probe(process.argv[2]); const seen = new Set(); let i = 0; for (const s of S) { const t = s.mat?.getBaseColorTexture(); if (!t || seen.has(t)) continue; seen.add(t); fs.writeFileSync(`tx_${process.argv[2]}_${i}.bin`, Buffer.from(t.getImage())); console.log(process.argv[2], i++, s.mat.getName(), t.getURI() || t.getName(), t.getImage().byteLength); }

@@ -1,0 +1,3 @@
+#!/bin/bash
+S=/tmp/claude-0/-home-user-Runner/2fda49e3-f685-5feb-9761-a14bd043c267/scratchpad/n; cd /home/user/Runner/orbit; npx esbuild test/roads.ts --bundle --platform=node --format=cjs --outfile=$S/roads.cjs --log-level=error
+for p in "teheran 44040 13460" "banpo 38853 12499" "sejong 37189 6305" "bugak 37645 2849" "olympic 35022 12521" "shibuya -7945 -12488" "shinjuku -8584 -15783" "marunouchi -2207 -14703" "bay 3876 6023" "hakone -26823 35000" "yamanaka -46736 13898"; do set -- $p; echo "$1 $(timeout 100 node $S/roads.cjs $S/hgrid.bin $2 $3 1 | grep -E "^class|ms|bends|steeper|off|ERR|NOT" | sed 's/km //; s/rms m.s2 //; s/class /c/' | cut -c1-${CUT:-170} | tr '\n' '|')"; done

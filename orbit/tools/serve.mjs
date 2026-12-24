@@ -1,0 +1,5 @@
+/** plays the game from this folder: node orbit/build.mjs && node orbit/tools/serve.mjs, then open http://localhost:8123 (PORT and DATA can be set) */
+import http from 'node:http'; import fs from 'node:fs'; import path from 'node:path'; import { fileURLToPath } from 'node:url';
+const O = path.join(path.dirname(fileURLToPath(import.meta.url)), '..'), roots = [path.join(O, 'dist'), process.env.DATA || path.join(O, 'data')], port = +(process.env.PORT || 8123);
+const T = { '.html': 'text/html; charset=utf-8', '.json': 'application/json', '.js': 'text/javascript', '.webp': 'image/webp', '.jpg': 'image/jpeg', '.mp3': 'audio/mpeg', '.css': 'text/css' };
+http.createServer((q, r) => { const u = decodeURIComponent(q.url.split('?')[0]).replace(/\.\./g, ''); for (const d of roots) { const f = path.join(d, u === '/' ? 'index.html' : u); if (fs.existsSync(f) && fs.statSync(f).isFile()) { r.writeHead(200, { 'content-type': T[path.extname(f)] || 'application/octet-stream', 'cache-control': 'no-store' }); return fs.createReadStream(f).pipe(r); } } r.writeHead(404); r.end(); }).listen(port, () => console.log(`http://localhost:${port}`));

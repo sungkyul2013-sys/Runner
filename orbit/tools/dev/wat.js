@@ -1,0 +1,1 @@
+window.WAT=(pts)=>pts.map(([x,z])=>{const o={sd:0,tree:0,veg:0};E.terrain.mask(x,z,o);const g=G.W.ground(x,z,60,{y:0,nx:0,ny:1,nz:0,s:0,w:0});return [x,z,'h',+E.terrain.height(x,z).toFixed(2),'raw',+E.terrain.raw(x,z).toFixed(2),'sd',+o.sd.toFixed(1),'g',+g.y.toFixed(2),'s',g.s].join(' ')});

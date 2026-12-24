@@ -1,0 +1,1 @@
+window.RO=(sec,every)=>{const o=[];const p=G.cur.p;let n=0;TK(sec,(t)=>{if(t>=n*every){n++;o.push([+t.toFixed(1),Math.round(p.ias*1.944),+(G.cur.b.pitch*57.3).toFixed(1),+p.agl.toFixed(1),p.gearDn?1:0,G.cur.warn||''])}});return o};

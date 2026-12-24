@@ -1,0 +1,1 @@
+window.__S=()=>({st:APP.state,cur:G.cur&&G.cur.kind+':'+G.cur.id,rides:G.rides.map(r=>r.kind+':'+r.id+'@'+[r.b.px,r.b.py,r.b.pz].map(v=>v.toFixed(1)).join(',')+(r.v.visible?'':' hidden')+(r.v.hero?' hero':'')),insts:[...G.V.insts].map(v=>v.m.p.name),mode:APP.hud.touch.mode,view:G.rig.view,im:G.input.mode,paused:G.paused,offer:APP.hud.actT});

@@ -1,0 +1,10 @@
+// canopy and sill measurements of the five fighters
+import { skm, PLANE } from '/home/user/Runner/orbit/tools/air.mjs';
+for (const n of process.argv.slice(2)) {
+  const { S, fit, up } = await skm(n, PLANE[n].cg[1]); const by = (r) => S.filter((s) => r.test(s.node));
+  console.log('\n==', n, [...new Set(S.map((s) => s.node + ':' + s.idx.length / 3))].join(' '), 'eye', fit.eye.map((x, i) => +(x + (i === 1 ? up : 0)).toFixed(3)).join(','));
+  const slice = (list, z) => { const pts = []; for (const s of list) for (let i = 0; i < s.idx.length; i += 3) for (let e = 0; e < 3; e++) { const a = s.idx[i + e] * 3, b = s.idx[i + (e + 1) % 3] * 3, u = s.pos[a + 2] - z, v = s.pos[b + 2] - z; if (u * v >= 0) continue; const k = u / (u - v); pts.push([s.pos[a] + (s.pos[b] - s.pos[a]) * k, s.pos[a + 1] + (s.pos[b + 1] - s.pos[a + 1]) * k]); } return pts; };
+  const can = by(/canopy|glass/), body = by(/^(body|wing)/); let lo = 1e9, hi = -1e9; for (const s of can) for (const i of s.idx) { lo = Math.min(lo, s.pos[i * 3 + 2]); hi = Math.max(hi, s.pos[i * 3 + 2]); }
+  console.log('canopy z', lo.toFixed(2), hi.toFixed(2), can.map((s) => s.node).join());
+  for (let z = lo - .9; z < hi + .2; z += .25) { const c = slice(can, z), b = slice(body, z); const f = (p) => { if (!p.length) return '-'; const x = p.map((q) => Math.abs(q[0])), y = p.map((q) => q[1]); const m = Math.max(...x), at = p.find((q) => Math.abs(q[0]) === m); return `w ${m.toFixed(2)}@y${at[1].toFixed(2)} y ${Math.min(...y).toFixed(2)}..${Math.max(...y).toFixed(2)}`; }; const mid = b.filter((q) => Math.abs(q[0]) < .12).map((q) => q[1]); const lowc = c.length ? c.reduce((a, q) => q[1] < a[1] ? q : a) : null; const topb = b.filter((q) => Math.abs(q[0]) < .9).reduce((a, q) => q[1] > a[1] ? q : a, [0, -9]); console.log(z.toFixed(2).padStart(6), 'canopy', f(c), lowc ? `low x${Math.abs(lowc[0]).toFixed(2)} y${lowc[1].toFixed(2)}` : '', '| body top mid', mid.length ? Math.max(...mid).toFixed(2) : '-', 'top', topb[1].toFixed(2), '@x', Math.abs(topb[0]).toFixed(2)); }
+}

@@ -1,0 +1,2 @@
+// RIDE(id, hour, x, z, yaw): another car at the same place, seen from its seat with LOOK()
+window.RIDE=async(id,hour=17.2,x=38853,z=12499,yaw=-21)=>{const G=window.G;window.__idle=1;if(hour!=null)G.e.time=hour;const o=G.cur,r=await G.car(id,x,z,yaw);if(o){G.V.free(o.v);const i=G.rides.indexOf(o);if(i>=0)G.rides.splice(i,1);}G.take(r);G.paused=true;return id+' eye '+r.eye.map(q=>q.toFixed(2)).join(' ')};

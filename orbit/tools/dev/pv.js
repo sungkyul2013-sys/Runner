@@ -1,0 +1,5 @@
+// cockpit test helpers: LOOK(right, up, zoom) turns the head and draws a still picture; the page overlay is hidden with BARE(1)
+window.LOOK=async(x=0,y=0,z=1,n=2)=>{const G=window.G,R=G.rig;window.__idle=1;G.paused=true;R.view='cockpit';R.cut();for(let i=0;i<n;i++){G.input.look.x=G.input.look.y=0;G.input.look.idle=0;R.lx=x*Math.PI/180;R.ly=-y*Math.PI/180;R.zoom=z;G.frame(i<1?.3:.02);await new Promise(r=>setTimeout(r,0));}return [R.lx,R.ly]};
+window.BARE=(b=1)=>{const h=document.querySelector('.hud');if(h)h.style.visibility=b?'hidden':'';for(const q of document.querySelectorAll('.tc'))q.style.visibility=b?'hidden':'';return b};
+// SIT(id, hour): another aircraft at the same place, looked at from its seat
+window.SIT=async(id,hour,x=31000,y=620,z=11800,yaw=75,v=205)=>{const G=window.G;window.__idle=1;if(hour!=null)G.e.time=hour;const o=G.cur,r=await G.plane(id,x,z,yaw,y,v);if(o){G.V.free(o.v);const i=G.rides.indexOf(o);if(i>=0)G.rides.splice(i,1);}G.take(r);r.p.thr=.55;r.lev=.55;G.paused=true;return G.pit?JSON.stringify([G.pit.id,G.pit.ms,G.pit.tris]):'no pit'};
