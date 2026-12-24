@@ -134,7 +134,7 @@ vec3 lamps(vec3 p, vec3 n){ // light pools below the street lamps, plus what the
   if (uNight < .02) return vec3(0.);
   vec2 uv = (p.xz+uLampP.xy)*uLampP.z+.5, e = abs(uv-.5); float h = p.y+uCamAlt-uLampP.w, in_ = smoothstep(.5,.42,max(e.x,e.y)); vec3 all = textureLod(uLampT, vec2(.5), 9.).rgb;
   vec3 d = textureLod(uLampT, uv, 0.).rgb*smoothstep(17.,5.,h)*smoothstep(-30.,-6.,h)*in_*(.42+.58*n.y), g = mix(all, textureLod(uLampT, uv, 4.6).rgb, in_);
-  return (d + g*(.3*exp(-max(h,0.)/34.)+.034)*(.8-.35*n.y) + all*.017*(.6+.4*n.y))*uNight;
+  return (d + g*(.3*exp(-max(h,0.)/34.)+.034)*(.8-.35*n.y) + all*.026*(.6+.4*n.y))*uNight;
 }
 vec4 occTap(sampler2D t, vec4 P, vec3 p, float w){
   vec2 uv = (p.xz+P.xy)*P.z+.5, e = abs(uv-.5); float k = smoothstep(.49,.43,max(e.x,e.y)); if (k <= 0.) return vec4(0.,.5,0.,1.);
@@ -167,7 +167,7 @@ vec3 shade(Surf s, vec3 p, vec3 v, float shadow){
   vec3 col = vec3(0.);
   if (nl > 0. && sh > 0.) col += (diff*(1.-F)/PI + F*min(D_GGX(saturate(dot(s.n,h)),a)*V_Smith(nv,nl,a), 60.))*nl*sunC*sh;
   vec4 oc = skyOcc(p+gN*1.4); float vis = saturate(.5*oc.w+dot(oc.xyz,s.n)); vec3 r = reflect(-v,s.n), lb = bounce(sunC, oc.w, m.y);
-  vec3 amb = ambientCube(normalize(vec3(s.n.x,abs(s.n.y)+.6,s.n.z))); amb = mix(amb, vec3(dot(amb,vec3(.3,.55,.15)))*vec3(1.02,1.,.97), .22)*vis + lb*(1.-vis);
+  vec3 amb = ambientCube(normalize(vec3(s.n.x,abs(s.n.y)+.6,s.n.z))); amb = mix(amb, vec3(dot(amb,vec3(.3,.55,.15)))*vec3(1.05,1.,.93), .62)*vis + lb*(1.-vis);
   float ro = saturate(pow(nv+s.ao, exp2(-16.*s.rough-1.))-1.+s.ao);
   vec3 envc = mix(lb, envMap(r, s.rough)*mix(1., .35+.65*m.y, .5), smoothstep(.1,.48,.5*oc.w+dot(oc.xyz,r))); envc = mix(envc, gRefl.rgb, gRefl.a);
   vec3 lm = lamps(p, s.n);

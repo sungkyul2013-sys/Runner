@@ -178,7 +178,7 @@ export class App {
     }
     if (p) { const t = p.act(a); if (a === 'level') { S.level = p.p.level; keep(); } if (t) this.hud.say(t, false, 1400); return; } if (!c) return;
     switch (a) {
-      case 'dash': { const L: Dials[] = ['race', 'dial', 'green', 'plain']; S.dash = L[(L.indexOf(S.dash) + 1) % L.length]; keep(); this.hud.layout(this.shape, K); this.hud.say(`속도계: ${DIAL_N[S.dash]}`, false, 1300); break; } case 'data': S.hud = S.hud === 'eng' ? 'race' : 'eng'; keep(); break; case 'xray': this.xray(); break; case 'lights': c.lights = (c.lights + 1) % 3; this.hud.say(['전조등 끔', '하향등', '상향등'][c.lights], false, 1100); break;
+      case 'dash': { const L: Dials[] = ['race', 'dial', 'green', 'plain']; S.dash = L[(L.indexOf(S.dash) + 1) % L.length]; keep(); this.hud.layout(this.shape, K); this.hud.say(`속도계: ${DIAL_N[S.dash]}`, false, 1300); break; } case 'data': S.hud = S.hud === 'eng' ? 'race' : 'eng'; keep(); break; case 'xray': this.xray(); break; case 'lights': c.lights = c.lights > 1 ? -1 : c.lights + 1; this.hud.say(['LIGHTS AUTO', 'LIGHTS OFF', 'LOW BEAM', 'HIGH BEAM'][c.lights + 1], false, 1100); break;
       case 'manual': S.manual = !S.manual; applySet(this); this.hud.layout(this.shape, K); this.hud.say(S.manual ? '수동 변속' : '자동 변속', false, 1100); keep(); break; case 'up': case 'down': if (!c.car.as.auto) c.car.shiftTo(c.car.gear + (a === 'up' ? 1 : -1)); break;
       case 'drift': S.drift = !S.drift; applySet(this); tog('드리프트 모드', S.drift); keep(); break; case 'tc': c.car.as.tc = c.car.as.tc ? 0 : 1; tog('구동력 제어', !!c.car.as.tc); break; case 'abs': c.car.as.abs = c.car.as.abs ? 0 : 1; tog('ABS', !!c.car.as.abs); break; case 'esc': c.car.as.esc = c.car.as.esc ? 0 : 1; tog('자세 제어', !!c.car.as.esc); break;
     }

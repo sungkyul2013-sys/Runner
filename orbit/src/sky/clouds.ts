@@ -59,7 +59,7 @@ void main(){
   vec3 d = normalize(vec3((vUv*2.-1.)*uProjT,-1.)*uViewR); vec2 sp = cloudSpan(uCamAlt,d); o = vec4(0.,0.,0.,1.);
   float T=1., tw=0., tt=0.; vec3 L=vec3(0.); float c = dot(d,uSunDir); vec3 up=ambientCube(vec3(0,1,0)), dn=ambientCube(vec3(0,-1,0));
   if (sp.x>=0. && sp.x<120000.) {
-    float sd = exp2(textureLod(uHdr,vUv,0.).a*20.)-1.; float t0=sp.x, t1=min(sp.y,t0+46000.); if (sd>t0+400. && sd<300000.) t1=min(t1,sd);
+    float sd = exp2(abs(textureLod(uHdr,vUv,0.).a)*20.)-1.; float t0=sp.x, t1=min(sp.y,t0+46000.); if (sd>t0+400. && sd<300000.) t1=min(t1,sd);
     vec3 sunC = uSunE*transmittance(2.4,uSunDir.y); float ph1 = mix(hg(c,.82),hg(c,-.25),.32), ph2 = mix(hg(c,.45),hg(c,-.12),.4), ph3 = 1./(4.*PI);
     float n = float(uSteps), len=t1-t0; float dt = max(len/n, 26.+t0*.0016); float t = t0+dt*uJitF(); int empty=0; float big=1.;
     for (int i=0;i<uSteps*2;i++){ if (t>t1||T<.012) break; float hf; vec3 p = vec3(d.x*t, altAt(uCamAlt,d,t), d.z*t); float lod = clamp(log2(t/9000.+.4)+.3,0.,3.);

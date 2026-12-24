@@ -10,8 +10,8 @@ vec3 leafLight(vec3 alb, vec3 n, vec3 p, vec3 v, float ao, float sh, float thru,
   vec2 m = sunMask(p); sh *= m.x*m.y; vec3 sunC = uSunE*transmittance((uCamAlt+p.y)*.001, uSunDir.y); float nl = dot(n,uSunDir);
   float front = saturate((nl+.3)/1.3), back = saturate(-nl*.8+.25)*thru*pow(saturate(dot(-v,uSunDir)*.5+.62),2.); vec3 h = normalize(v+uSunDir); float a = rough*rough, nv = max(dot(n,v),.05);
   vec3 c = alb/PI*sunC*sh*(front*mix(1.,ao,.55)) + alb*vec3(1.35,1.2,.5)/PI*sunC*sh*back*1.15 + vec3(.04)*sunC*sh*min(D_GGX(saturate(dot(n,h)),a)*V_Smith(nv,max(nl,.05),a),6.)*saturate(nl)*thru*.6;
-  vec4 oc = skyOcc(p+vec3(0.,1.5,0.)); float vis = saturate(.5*oc.w+dot(oc.xyz,n)); vec3 lb = bounce(sunC, oc.w, m.y); vec3 amb = ambientCube(normalize(vec3(n.x,abs(n.y)*.7+.5,n.z)))*vis+lb*(1.-vis)*.8; vec3 am2 = ambientCube(vec3(0.,1.,0.))*vis*.28*thru;
-  return c + alb*(amb*ao+am2*ao*ao+lamps(p,n)*(.6+.4*ao));
+  vec4 oc = skyOcc(p+vec3(0.,1.5,0.)); float vis = saturate(.5*oc.w+dot(oc.xyz,n)); vec3 lb = bounce(sunC, oc.w, m.y); vec3 amb = ambientCube(normalize(vec3(n.x,abs(n.y)*.7+.5,n.z)))*vis+lb*(1.-vis)*.8; vec3 am2 = ambientCube(vec3(0.,1.,0.))*vis*.28*thru; amb = mix(amb, vec3(dot(amb,vec3(.3,.55,.15))), .35);
+  return c + alb*(amb*ao+am2*ao*ao+lamps(p,n)*vec3(.34,.36,.4)*(.5+.5*ao));
 }`;
 export const DITH = `float ign(vec2 p){ return fract(52.9829189*fract(dot(p,vec2(.06711056,.00583715)))); }
 void fade(float f){ float d = ign(floor(gl_FragCoord.xy)); if (f >= 0. ? d > f : d < -f) discard; }`;

@@ -29,7 +29,7 @@ void main(){
   s.n = N; gN = N; float sh = sunShadow(vP,N)*smoothstep(.015,.15,dot(N,uSunDir)); s.emit += s.alb*uPit.y*(.45+.55*max(dot(N,uB[2].xyz*.6+uB[1].xyz*.5),0.))*(.4+.6*vC.a); /* light thrown about inside the cabin reaches what faces away from the windows */ s.emit += s.alb*ambientCube(uB[1].xyz)*(.05+.1*max(-dot(N,uB[1].xyz),0.))*(.35+.65*vC.a);
   bool mir = s.metal > .8 && s.rough < .12; if (mir) { vec3 r = reflect(-v,N); gRefl = vec4(envMap(r,.03)*(r.y < 0. ? .8 : 1.),1.); }
   vec3 c = shade(s,vP,v,sh); if (coat > .01) { float F = (.04+.96*p5(1.-max(dot(N,v),0.)))*coat; c = mix(c-s.emit, pane(N,v,cr), F)+s.emit; }
-  o = vec4(c, encD(vP));
+  o = vec4(c, -encD(vP));
 }`;
 const GS = HEAD + /* glsl */ `
 uniform highp sampler2DArray uHud; uniform vec4 uHb; uniform vec3 uHc;

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { LAMP, type VehInst } from '../veh/model';
+import { U } from '../core/shared';
 import { Body, S, clamp, lerp, sstep } from './body';
 import { Car, CarSpec, Tune } from './car';
 import { WHEELS } from './cars';
@@ -13,7 +14,7 @@ export interface DriveSet { aid: Aid; manual: boolean; drift: boolean; sens: num
 const slew = (a: number, b: number, up: number, dn: number, dt: number) => a + (b > a ? Math.min(b - a, up * dt) : Math.max(b - a, -dn * dt));
 export interface Hit { v: number; x: number; y: number; z: number; soft: number }
 export class CarRide implements Ride {
-  kind = 'car' as const; car: Car; b: Body; com: [number, number, number]; dim: [number, number, number]; eye: [number, number, number]; id: string; name: string; sub: string; speed = 0; idle = false; private p0 = new Float64Array(7); private wl: number[][]; hits: Hit[] = []; lights = 0; horn = false; hold = true; private sm = 0; private pt = 0; private pb = 0; private cs = 0; dry = [0, 0, 0, 0]; sink = 0; dmg = 0; /** pedals and wheel as the driver holds them, for the gauges */ raw = { thr: 0, brk: 0, steer: 0, hb: 0 }; set: DriveSet = { aid: 'std', manual: false, drift: false, sens: 1 }; blink = 0; chassis = 1;
+  kind = 'car' as const; car: Car; b: Body; com: [number, number, number]; dim: [number, number, number]; eye: [number, number, number]; id: string; name: string; sub: string; speed = 0; idle = false; private p0 = new Float64Array(7); private wl: number[][]; hits: Hit[] = []; /** -1 by themselves at dusk, 0 off, 1 low beam, 2 high beam */ lights = -1; get beam() { return this.lights < 0 ? (U.uNight.value > .3 ? 1 : 0) : this.lights; } horn = false; hold = true; private sm = 0; private pt = 0; private pb = 0; private cs = 0; dry = [0, 0, 0, 0]; sink = 0; dmg = 0; /** pedals and wheel as the driver holds them, for the gauges */ raw = { thr: 0, brk: 0, steer: 0, hb: 0 }; set: DriveSet = { aid: 'std', manual: false, drift: false, sens: 1 }; blink = 0; chassis = 1;
   constructor(public spec: CarSpec, public v: VehInst, tune?: Tune) {
     const w: number[][] = v.m.p.x?.wheels?.length === 4 ? v.m.p.x.wheels : WHEELS[spec.pack]; this.wl = w; this.car = new Car(spec, w, tune); this.b = this.car.b; this.com = [0, this.car.comY, this.car.comZ]; this.dim = spec.dim; this.id = spec.id; this.name = spec.n; this.sub = spec.sub; const s = v.m.names.has('steer') ? v.origin('steer') : [-.36, spec.dim[1] * .62, -.35]; this.eye = SEATS[spec.pack]?.eye ?? [s[0], s[1] + .33, s[2] + .52];
   }
@@ -39,7 +40,7 @@ export class CarRide implements Ride {
   sync(a: number, dt: number) {
     const b = this.b, p = this.p0, v = this.v, q = v.q; q.set(p[3], p[4], p[5], p[6]); Q.set(b.qx, b.qy, b.qz, b.qw); q.slerp(Q, a); O.set(-this.com[0], -this.com[1], -this.com[2]).applyQuaternion(q); v.x = p[0] + (b.px - p[0]) * a + O.x; v.y = p[1] + (b.py - p[1]) * a + O.y; v.z = p[2] + (b.pz - p[2]) * a + O.z; this.speed = b.fwd; const k = this.car;
     for (let i = 0; i < 4; i++) { const w = k.w[i], s = w.s; v.setWheel(i, s.x, s.y + w.c + this.com[1], s.z + this.com[2], w.steer, s.camber * (i % 2 ? 1 : 1) + w.lean * 0, w.ang); } { let g = 0; for (const w of k.w) g += Math.hypot(w.px - b.px - w.cx, w.py - b.py - w.cy, w.pz - b.pz - w.cz) / w.s.R - 1; v.gnd = clamp(g / 4 - .04, 0, 1); } v.setSteer(k.delta * 14 * (this.spec.cls === '포뮬러' ? .55 : 1)); this.blink += dt;
-    const L = v.lamp, on = this.lights; L[LAMP.head] = on; L[LAMP.tail] = on ? 1 : 0; L[LAMP.drl] = this.idle ? 0 : 1; const br = !this.idle && (k.gear < 0 ? this.raw.thr > .05 : this.raw.brk > .05); L[LAMP.brake] = br ? 3 : 0; L[LAMP.rev] = !this.idle && k.gear < 0 ? 2 : 0;
+    const L = v.lamp, on = this.beam; L[LAMP.head] = on; L[LAMP.tail] = on ? 1 : 0; L[LAMP.drl] = this.idle ? 0 : 1; const br = !this.idle && (k.gear < 0 ? this.raw.thr > .05 : this.raw.brk > .05); L[LAMP.brake] = br ? 3 : 0; L[LAMP.rev] = !this.idle && k.gear < 0 ? 2 : 0;
   }
   /** where the driver steps out */
   exit(): [number, number] { const R = this.b.R, s = this.eye[0] > .1 ? 1 : -1, d = this.dim[0] / 2 + .55; return [this.b.px + R[0] * d * s, this.b.pz + R[6] * d * s]; }

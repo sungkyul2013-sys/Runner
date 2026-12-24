@@ -32,6 +32,7 @@ export class TexArray {
     gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null); this.r.state.reset();
   }
   allMips() { this.bind(); this.gl.generateMipmap(this.gl.TEXTURE_2D_ARRAY); }
+  dispose() { this.gl.deleteTexture(this.id); if (this.fb) this.fb.forEach((f) => this.gl.deleteFramebuffer(f)); this.r.state.reset(); }
 }
 
 /** draws straight into the layers of a TexArray from ordinary images: no pixel ever passes through the CPU */
