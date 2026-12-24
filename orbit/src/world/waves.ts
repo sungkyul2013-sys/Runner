@@ -1,4 +1,4 @@
-/** 32 frames of looping ocean slopes, 128x128, RG8 pairs -> RGBA8 (slope x, slope z, height, crest) */
+/** 32 frames of looping ocean slopes, 128x128 RGBA8: slope x, slope z, half the squared slope (its mean over a mip minus the square of the mean slope is what the mip has lost), and how sharp the crest is */
 export function waves(seed: number): Uint8Array {
   const N = 128, F = 32, L = 64, T = 9.6, out = new Uint8Array(N * N * 4 * F); let q = seed | 0; const rnd = () => { q = (Math.imul(q, 1664525) + 1013904223) | 0; return (q >>> 0) / 4294967296; }; const gs = () => Math.sqrt(-2 * Math.log(rnd() + 1e-9)) * Math.cos(2 * Math.PI * rnd());
   const hr = new Float32Array(N * N), hi = new Float32Array(N * N), w = new Float32Array(N * N), kx = new Float32Array(N * N), kz = new Float32Array(N * N); const w0 = 2 * Math.PI / T;
@@ -11,9 +11,9 @@ export function waves(seed: number): Uint8Array {
     // Hermitian field so heights are real: H = A(k) + conj A(-k); slopes i*k*H packed as sx + i*sz
     const H = (o: number, n: number): [number, number] => [Ar[o] + Ar[n], Ai[o] - Ai[n]];
     for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const o = j * N + i, n = ((N - j) % N) * N + ((N - i) % N), [a, b] = H(o, n); const xr = -kx[o] * b, xi = kx[o] * a, zr = -kz[o] * b, zi = kz[o] * a; re[o] = xr - zi; im[o] = xi + zr; } run(); const sx = re.slice(), sz = im.slice();
-    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const o = j * N + i, n = ((N - j) % N) * N + ((N - i) % N), [a, b] = H(o, n); re[o] = a; im[o] = b; } run(); hb.set(re);
+    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const o = j * N + i, n = ((N - j) % N) * N + ((N - i) % N), [a, b] = H(o, n), k = Math.hypot(kx[o], kz[o]); re[o] = a * k; im[o] = b * k; } run(); hb.set(re); // steepness of the crests: height weighted by wave number
     if (!f) { let e = 0, g = 0; for (let o = 0; o < N * N; o++) { e += sx[o] * sx[o] + sz[o] * sz[o]; g += hb[o] * hb[o]; } sc = 127 / (3.1 * Math.sqrt(e / 2 / N / N)); hs = 127 / (3.1 * Math.sqrt(g / N / N)); }
-    const b = f * N * N * 4; for (let o = 0; o < N * N; o++) { const c = (v: number) => Math.max(0, Math.min(255, v + 127.5)); out[b + o * 4] = c(sx[o] * sc); out[b + o * 4 + 1] = c(sz[o] * sc); out[b + o * 4 + 2] = c(hb[o] * hs); out[b + o * 4 + 3] = 255; }
+    const b = f * N * N * 4; for (let o = 0; o < N * N; o++) { const c = (v: number) => Math.max(0, Math.min(255, v + 127.5)); const u = Math.max(-1, Math.min(1, sx[o] * sc / 127.5)), v = Math.max(-1, Math.min(1, sz[o] * sc / 127.5)); out[b + o * 4] = c(sx[o] * sc); out[b + o * 4 + 1] = c(sz[o] * sc); out[b + o * 4 + 2] = Math.round((u * u + v * v) * 127.5); out[b + o * 4 + 3] = c(hb[o] * hs); }
   }
   return out;
 }

@@ -4,6 +4,8 @@ import { CH, HALF, VERGE } from '../world/build';
 import { bumpAt } from '../world/bumps';
 import type { Chunk, REdge } from '../world/city';
 import type { Solids, Wall, Block } from '../world/fix';
+import { swell } from '../world/swell';
+import { coast } from '../world/terrain';
 import type { Hit, Sites } from '../world/site';
 import { Body, Ground, S, SURF, World, clamp, profile, vn } from './body';
 /** how rough each class of road is against the reference profile, and its long undulation in metres */
@@ -21,7 +23,7 @@ export class WorldGround implements World {
     const cx = Math.floor(x / 8), cz = Math.floor(z / 8), c = this.cs[((cx & 7) << 3) | (cz & 7)]; if (c.cx === cx && c.cz === cz && c.v === this.ver) return c; c.cx = cx; c.cz = cz; c.v = this.ver; c.e.length = c.a.length = 0; const X = cx * 8 + 4, Z = cz * 8 + 4, gx = Math.floor((X + HALF) / CH), gz = Math.floor((Z + HALF) / CH);
     for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) { const h = this.e.city.chunks.get(gx + a + '_' + (gz + b)); if (!h?.grid) continue; const lx = X - h.x0, lz = Z - h.z0; if (lx < h.bb[0] - 6 || lx > h.bb[2] + 6 || lz < h.bb[1] - 6 || lz > h.bb[3] + 6) continue; const l = h.grid.get((Math.floor(lz / 32) + 64) * 256 + Math.floor(lx / 32) + 64); if (!l) continue;
       for (const v of l) { const e = h.edges[v >> 10], q = v & 1023, ax = e.x[q], az = e.z[q], ex = e.x[q + 1] - ax, ez = e.z[q + 1] - az, L = Math.hypot(ex, ez) || 1e-6, dx = ex / L, dz = ez / L, t = clamp((lx - ax) * dx + (lz - az) * dz, 0, L); if (Math.hypot(lx - ax - dx * t, lz - az - dz * t) > e.hw + e.walk + 7) continue; c.e.push(e); c.a.push(ax + h.x0, az + h.z0, dx, dz, L, e.y[q] + .02, e.y[q + 1] + .02, e.s[q], skew(e, q, dx, dz), skew(e, q + 1, dx, dz), e.k[q], e.k[q + 1], e.g[q], e.g[q + 1], (q ? 0 : 1) | (q === e.x.length - 2 ? 2 : 0)); } }
-    const T = this.e.terrain, y = T.height(X, Z); T.mask(X, Z, M); const sl = 1 - T.normal(X, Z, n3, 4).y; c.k = M.sd < -3 ? S.water : y < 4 && M.sd < 26 && M.veg < .5 ? S.sand : sl > .16 && M.veg < .5 ? S.rock : y > 2950 ? S.snow : y > 2300 ? S.gravel : M.tree > .4 ? S.dirt : M.veg > .5 ? S.grass : c.e.length ? S.concrete : M.veg < .26 ? S.concrete : S.dirt; return c;
+    const T = this.e.terrain, y = T.height(X, Z); T.mask(X, Z, M); const sl = 1 - T.normal(X, Z, n3, 4).y; c.k = y < 4 && M.sd < 26 && M.veg < .5 && coast(X, Z) ? S.sand : sl > .16 && M.veg < .5 ? S.rock : y > 2950 ? S.snow : y > 2300 ? S.gravel : M.tree > .4 ? S.dirt : M.veg > .5 ? S.grass : c.e.length ? S.concrete : M.veg < .26 ? S.concrete : S.dirt; return c;
   }
   ground(x: number, z: number, y: number, o: Ground, lite = false): Ground {
     const top = y + .95; o.w = this.wet; this.road = null; let Y = -1e9; if (this.sites.query(x, z, top, H, !lite)) { Y = H.y; o.nx = H.nx; o.ny = H.ny; o.nz = H.nz; o.s = H.s; o.w = Math.max(o.w, H.wet); }
@@ -34,10 +36,10 @@ export class WorldGround implements World {
       else if (o === 0) { const d0 = e.f0 & 16 ? 99 : s - e.r0, d1 = e.f1 & 16 ? 99 : e.L - s - e.r1, w = yy + .15 * clamp((Math.min(d0, d1) - 1) / 4, 0, 1); if (w > wy) { wy = w; wx = g * dx - sk * dz; wz = g * dz + sk * dx; } } }
     if (m && hi > Y - .3) { let W = 0, ry = 0, gx = 0, gz = 0, rc = 0, un = 0, best = -1, bw = 0; for (let j = 0; j < m; j++) { const v = clamp((CY[j] - hi + .6) / .35, 0, 1), w = CW[j] * v * v * (3 - 2 * v); if (!w) continue; const e = c.e[CA[j]], k = CA[j] * N; W += w; ry += w * CY[j]; gx += w * (CG[j] * A[k + 2] - CK[j] * A[k + 3]); gz += w * (CG[j] * A[k + 3] + CK[j] * A[k + 2]); rc += w * RC[e.c]; un += w * UN[e.c]; if (w > bw) { bw = w; best = j; } }
       ry /= W; const re = (this.road = c.e[CA[best]]); bumpAt(re, CS[best], CT[best], B); ry += B.h + profile(SURF[0], x, z) * (rc / W - 1) + un / W * 2 * vn(x / 11, z / 11); if (ry > Y) { Y = ry; o.s = B.s >= 0 ? B.s : S.asphalt; gx /= W; gz /= W; const l = 1 / Math.sqrt(1 + gx * gx + gz * gz); o.nx = -gx * l; o.ny = l; o.nz = -gz * l; } } else if (wy > Y) { Y = wy; o.s = S.slab; const l = 1 / Math.sqrt(1 + wx * wx + wz * wz); o.nx = -wx * l; o.ny = l; o.nz = -wz * l; }
-    if (Y < -1e8) { const T = this.e.terrain; Y = T.height(x, z); o.s = c.k; if (ve > Y && ve < Y + .45 && c.k !== S.water) { Y = ve; if (lite) { o.nx = o.nz = 0; o.ny = 1; } else { T.normal(x, z, n3, 2); o.nx = n3.x; o.ny = n3.y; o.nz = n3.z; } o.s = S.gravel; o.y = Y; return o; } if (c.k === S.water) { /* the picture shows the surface; the bed lies below it */ T.mask(x, z, M); const d = Y < -.4 ? 0 : clamp((-M.sd - 1.5) * .2, 0, 4.5); Y -= d; if (d < .25 && Y > -.4) o.s = S.sand; } if (lite) { o.nx = o.nz = 0; o.ny = 1; } else { T.normal(x, z, n3, .7); o.nx = n3.x; o.ny = n3.y; o.nz = n3.z; } } o.y = Y; return o;
+    if (Y < -1e8) { const T = this.e.terrain; Y = T.height(x, z); o.s = c.k; const deep = T.dep; if (ve > Y && ve < Y + .45 && deep < .02) { Y = ve; if (lite) { o.nx = o.nz = 0; o.ny = 1; } else { T.normal(x, z, n3, 2); o.nx = n3.x; o.ny = n3.y; o.nz = n3.z; } o.s = S.gravel; o.y = Y; return o; } if (deep > .02) { /* the picture shows the surface; the bed lies below it */ Y -= deep; o.s = S.water; if (!lite) { T.bedNormal(x, z, n3, 1.2); o.nx = n3.x; o.ny = n3.y; o.nz = n3.z; o.y = Y; return o; } } if (lite) { o.nx = o.nz = 0; o.ny = 1; } else { T.normal(x, z, n3, .7); o.nx = n3.x; o.ny = n3.y; o.nz = n3.z; } } o.y = Y; return o;
   }
-  /** water level at a point, or far below where it is dry: the sea lies at nought, a river at the height it is drawn */
-  sea(x: number, z: number) { const T = this.e.terrain, y = T.height(x, z); if (y < -.4) return 0; if (this.cell(x, z).k !== S.water) return -1e9; T.mask(x, z, M); return M.sd < -2 ? y : -1e9; }
+  /** where the water stands at a point, waves and all, or far below where it is dry */
+  sea(x: number, z: number) { const T = this.e.terrain, y = T.height(x, z), d = T.dep; return d > .02 ? y + swell.at(x, z, d) : -1e9; }
   // ---------------------------------------------------------------- walls, buildings, poles
   private at = [1e9, 1e9, -1, 0]; /** boxes: x z hx hz cos sin y0 y1 */ box: number[] = []; /** walls: x0 z0 x1 z1 y0 y1 give */ seg: number[] = []; /** masts and trunks: x z r y0 y1 */ pole: number[] = [];
   solids(x: number, z: number, r: number) { this.gather(x, z, r); return this; }
