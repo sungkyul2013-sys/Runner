@@ -141,6 +141,7 @@ def open_land(c, **sh):
         for i, d in enumerate(c.get('roof', [])): colossus.roof(s, d, i)
         for i, d in enumerate(c.get('scribe', [])): colossus.scribe(s, d, i)
         for i, d in enumerate(c.get('faces', [])): colossus.face(s, d, i)
+    if c.get('popup'): import popup; popup.field(s, c['popup'], eye)      # the lie, folded up out of the page
     if c.get('pencil'): d = dict(c['pencil']); x, y = d.pop('at'); s.pen = props.pencil((x, y, H(x, y) + d.pop('dz', -.02)), **d)
     if c.get('earth'): s.earth(c['earth'], eye)
     if c.get('flare'): s.flare(**c['flare'])

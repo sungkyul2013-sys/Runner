@@ -65,11 +65,11 @@ def skin_material(maps, sss=.0023, uv='UVMap'):
     flush, cmpr, wet, scalp = (g.attr(n).outputs['Fac'] for n in ('flush', 'compress', 'wet', 'scalp'))
     # crying pushes blood into lids, nose and cheeks
     col = g.mix(g.m('MULTIPLY', flush, blood, clamp=True), al.outputs[0], g.mix(1., al.outputs[0], (.97, .60, .60, 1), 'MULTIPLY'))
-    col = g.mix(g.m('MULTIPLY', scalp, .80), col, (.026, .021, .019, 1))      # hair roots shade the scalp
+    col = g.mix(g.m('MULTIPLY', scalp, .965), col, (.0125, .0115, .0120, 1))      # hair roots shade the scalp
     h = g.img(maps + '/height.png', True); w = g.img(maps + '/wrinkle.png', True)
     mm = lambda n: g.m('MULTIPLY', g.m('SUBTRACT', n.outputs[0], .5), .002)          # map value -> metres
     H = g.m('ADD', mm(h), g.m('MULTIPLY', mm(w), cmpr)); bump = g.new('Bump', Strength=1., Distance=1., Height=H)
-    b = g.new('BsdfPrincipled', {'subsurface_method': 'RANDOM_WALK_SKIN'}); g.set(b, 'Base Color', col); g.set(b, 'Subsurface Weight', 1.); g.set(b, 'Subsurface Radius', (1., .36, .20)); g.set(b, 'Subsurface Scale', sss)
+    b = g.new('BsdfPrincipled', {'subsurface_method': 'RANDOM_WALK_SKIN'}); g.set(b, 'Base Color', col); g.set(b, 'Subsurface Weight', g.m('SUBTRACT', 1., scalp, clamp=True)); g.set(b, 'Subsurface Radius', (1., .36, .20)); g.set(b, 'Subsurface Scale', sss)
     g.set(b, 'Subsurface IOR', 1.4); g.set(b, 'Subsurface Anisotropy', .8); g.set(b, 'IOR', 1.42); g.set(b, 'Roughness', g.m('MULTIPLY', rough, g.m('SUBTRACT', 1., g.m('MULTIPLY', wet, .55)))); g.set(b, 'Normal', bump.outputs[0])
     oil = g.ramp(rough, .50, .33); g.set(b, 'Coat Weight', g.m('ADD', g.m('ADD', .05, g.m('ADD', g.m('MULTIPLY', oil, .22), g.m('MULTIPLY', lip, .30))), g.m('MULTIPLY', wet, .9), clamp=True)); g.set(b, 'Coat Roughness', g.m('MULTIPLY', g.ramp(wet, 0, 1, 1., .15), g.ramp(lip, 0, 1, .20, .13))); g.set(b, 'Coat IOR', 1.38); bare = g.m('SUBTRACT', 1., g.m('MULTIPLY', scalp, .96), clamp=True); g.set(b, 'Coat Weight', g.m('MULTIPLY', b.inputs['Coat Weight'].links[0].from_socket, bare)); g.set(b, 'Specular IOR Level', g.m('MULTIPLY', .5, bare));          # between the roots no light is thrown back
     g.set(b, 'Coat Normal', g.new('Bump', Strength=.55, Distance=1., Height=H).outputs[0])

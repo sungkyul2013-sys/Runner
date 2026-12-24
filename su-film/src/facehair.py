@@ -7,11 +7,11 @@ import headmesh as hm
 nrm = lambda v: v / np.maximum(np.linalg.norm(v, axis=-1, keepdims=True), 1e-12)
 
 
-def brows(F, base, canon, rng, density=1.75, thick=1.22, long=1.0):
+def brows(F, base, canon, rng, density=1.75, thick=1.22, long=1.0, up=0.):
     """F: finished face, head-model frame, metres. Returns strands (n, 8, 3) in millimetres and their radii."""
     t = base['tile'] == 1001; q = base['quads'][t]; A, q, u, _ = hm.subdivide(q, len(F), base['uv'][t]); S0 = A @ F * 1000; C = A @ canon * 1000; N0 = hm.normals(S0, q); fk = np.nonzero((N0[:, 2] > .12) & (S0[:, 2] > 55))[0]; ft = cKDTree(S0[fk][:, :2])
     def surf(xy): d, i = ft.query(xy, k=4); w = 1 / (d + .05); w /= w.sum(1, keepdims=True); return np.c_[xy, (S0[fk[i]][:, :, 2] * w).sum(1)], nrm((N0[fk[i]] * w[..., None]).sum(1))
-    bx = np.array([[8.5, 311.6], [17, 315.8], [29.5, 318.6], [42.5, 316.6], [54.5, 309.6]]); bi = cKDTree(C[fk][:, :2]).query(bx, k=6)[1]; P = []
+    bx = np.array([[8.5, 311.6], [17, 315.8], [29.5, 318.6], [42.5, 316.6], [54.5, 309.6]]) + [0, up]; bi = cKDTree(C[fk][:, :2]).query(bx, k=6)[1]; P = []
     for sg in (1, -1):
         at = bx.copy(); D = (S0[fk][bi] - C[fk][bi]).mean(1)[:, :2]; 
         if sg < 0: bj = cKDTree(C[fk][:, :2]).query(bx * [-1, 1], k=6)[1]; D = (S0[fk][bj] - C[fk][bj]).mean(1)[:, :2] * [-1, 1]
