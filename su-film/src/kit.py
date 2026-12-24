@@ -75,10 +75,21 @@ def hands_of(s):
     w = other(s); own = s.p.own; k = np.array(['hand' in q or 'elbow' in q for q in own]); return s.d[w + '_V'][k].astype(float)
 
 
+def over(P, N, C, half=.018, lift=.0018, rounds=3):
+    """Taut webbing lies on top of the folds: every point of the strap is raised until no cloth sticks out under its width."""
+    T = cKDTree(C); P = P.copy(); ker = np.exp(-np.linspace(-2, 2, 11) ** 2); ker /= ker.sum()
+    for _ in range(rounds):
+        t = nrm(np.gradient(P, axis=0)); b = np.cross(N, t); h = np.full(len(P), -.02)
+        for i, L in enumerate(T.query_ball_point(P, half * 1.5)):
+            if L: q = C[L] - P[i]; k = (np.abs(q @ b[i]) < half) & (np.abs(q @ t[i]) < .009) & (np.abs(q @ N[i]) < .020); h[i] = float((q[k] @ N[i]).max()) if k.any() else -.02
+        up = np.maximum(h + lift, 0.); up = np.array([up[max(0, i - 4):i + 5].max() for i in range(len(up))]); P = P + N * np.convolve(np.pad(up, 5, 'edge'), ker, 'valid')[:, None]
+    return P
+
+
 def braces(s):
     """Straps from the belt over the shoulders, crossing low on the back; the hands that hold him lie on them."""
-    fl = s.flat['jacket']; y0 = uniform2.WEAR['south']['belt'] + .022; m = S2.webbing('brace', (.150, .135, .080), .0026, .25); H = hands_of(s); O = cKDTree(np.r_[cloth_pts(s.d, other(s), ('jacket',)), other_head(s)[0]])
-    for sg in (1, -1): a = np.linspace(0, 1, 110); xy = np.c_[sg * (-.045 + .155 * ss(0, .95, a)), y0 + (1.440 - y0) * a]; P, N = fl('back', xy); xf = np.c_[sg * np.linspace(.112, .090, 60), np.linspace(1.445, y0 + .02, 60)]; Pf, Nf = fl('frontL' if sg > 0 else 'frontR', xf); P, N = S2.smooth_path(np.r_[P, Pf], np.r_[N, Nf], 5, .0022 + .0022 * (sg > 0)); P = P + N * press(P, N, H, .0016)[:, None]; o = S2.ribbon(f'{s.who}_brace{sg}', P, N, .036, .0026, m); set_attr(o, 'low', np.full(len(o.data.vertices), .05)); s.o.append(o)
+    fl = s.flat['jacket']; y0 = uniform2.WEAR['south']['belt'] + .022; m = S2.webbing('brace', (.150, .135, .080), .0026, .25); H = hands_of(s); J_ = s.d[s.who + '_jacket_X'].astype(float)
+    for sg in (1, -1): a = np.linspace(0, 1, 110); xy = np.c_[sg * (-.045 + .155 * ss(0, .95, a)), y0 + (1.440 - y0) * a]; P, N = fl('back', xy); xf = np.c_[sg * np.linspace(.112, .090, 60), np.linspace(1.445, y0 + .02, 60)]; Pf, Nf = fl('frontL' if sg > 0 else 'frontR', xf); P, N = S2.smooth_path(np.r_[P, Pf], np.r_[N, Nf], 5, .0022 + .0022 * (sg > 0)); P = over(P, N, J_, lift=.0016 + .0022 * (sg > 0)); P = P + N * press(P, N, H, .0016)[:, None]; o = S2.ribbon(f'{s.who}_brace{sg}', P, N, .036, .0026, m); set_attr(o, 'low', np.full(len(o.data.vertices), .05)); s.o.append(o)
     s.brace_at = y0
 
 

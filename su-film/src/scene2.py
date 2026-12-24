@@ -36,11 +36,18 @@ class Set:
         """Stand him on the sheet facing `yaw` (degrees, 0 = +x)."""
         if not hasattr(s, 'mm'): s.mm = inkman.Man(R0 + '/paths.json')
         fo = next((f'{R0}/work/{q}/{take}' for q in ('man5', 'man4') if all(os.path.exists(f'{R0}/work/{q}/{take}{e}.npz') for e in ('', '_tunic', '_scarf'))), f'{R0}/work/man4/{take}'); z = np.load(fo + '.npz'); r = z['o'][0][0]; h = float(s.sh.hill(np.array([x]), np.array([y]))[0]); M = Matrix.Translation((x, y, h + dz)) @ Matrix.Rotation(rad(yaw + 90), 4, 'Z') @ Matrix.Translation((-r[0], r[2], 0)); v = manview.View(s.mm, M, **kw); v.X, v.G, v.o = z['X'], z['G'], z['o']; tp = fo + '_tunic.npz'; v.wear(np.load(tp)['X']) if os.path.exists(tp) else None; sp_ = fo + '_scarf.npz'; v.muffle(np.load(sp_)['X'], R0 + '/actors/son/base.npz') if os.path.exists(sp_) else None; s.men[name] = v; s.pose(name, frame); s.ground_feet(v) if take.split('_')[0] != 'fall' else None; return v
-    def ground_feet(s, v, press=.012):
-        """Soles exactly on the paper: neither floating nor sunk."""
-        bpy.context.view_layer.update(); g = []
-        for o, W in v.bt: X = np.empty(len(o.data.vertices) * 3); o.data.vertices.foreach_get('co', X); M = np.array(o.matrix_world); P = X.reshape(-1, 3) @ M[:3, :3].T + M[:3, 3]; q = P[P[:, 2] < P[:, 2].min() + .02]; h = s.sh.hill(q[:, 0], q[:, 1]) + (s.dent(q[:, 0], q[:, 1]) if getattr(s, 'dent', None) else 0); g.append(float((q[:, 2] - h).min()))
-        dz = -min(g) - press; v.M.matrix_world = Matrix.Translation((0, 0, dz)) @ v.M.matrix_world; print('feet', [round(x, 3) for x in g], '-> moved', round(dz, 3), flush=True)
+    def ground_feet(s, v, press=.004):
+        """Soles exactly on the paper as it was really built (hill, fibres, the hollow the pen pressed, the sag of the wet page): neither floating nor sunk."""
+        from scipy.spatial import cKDTree
+        bpy.context.view_layer.update(); B = []
+        for o, W in v.bt: X = np.empty(len(o.data.vertices) * 3); o.data.vertices.foreach_get('co', X); M = np.array(o.matrix_world); P = X.reshape(-1, 3) @ M[:3, :3].T + M[:3, 3]; B.append(P[P[:, 2] < P[:, 2].min() + .02])
+        A = np.concatenate(B); lo, hi = A[:, :2].min(0) - .1, A[:, :2].max(0) + .1; G_ = []
+        for o in bpy.data.objects:
+            if o.name in ('near', 'floor') and o.type == 'MESH': X = np.empty(len(o.data.vertices) * 3, np.float32); o.data.vertices.foreach_get('co', X); X = X.reshape(-1, 3); G_.append(X[((X[:, :2] > lo) & (X[:, :2] < hi)).all(1)])
+        G_ = np.concatenate(G_) if G_ else np.zeros((0, 3)); hill = lambda q: s.sh.hill(q[:, 0], q[:, 1]) + (s.dent(q[:, 0], q[:, 1]) if getattr(s, 'dent', None) else 0)
+        if len(G_) > 50: T_ = cKDTree(G_[:, :2]); hg = lambda q: G_[T_.query(q[:, :2], k=3)[1], 2].mean(1)
+        else: hg = hill
+        g = [float(np.percentile(P[:, 2] - hg(P), 4)) for P in B]; dz = -min(g) - press; v.M.matrix_world = Matrix.Translation((0, 0, dz)) @ v.M.matrix_world; print('feet', [round(x, 3) for x in g], 'ground points', len(G_), 'paper below the plain hill by', round(float(np.mean(hill(A) - hg(A))), 3), '-> moved', round(dz, 3), flush=True)
     def rim(s, name, lamps):
         """Lamps that only the man receives (a film set would hang black flags so they miss the ground): [azimuth, elevation, distance, w, h, W, colour] seen from him."""
         v = s.men[name]; bpy.context.view_layer.update(); o0 = np.array(v.M.matrix_world.translation) * [1, 1, 0]; q = [o for o in bpy.data.objects if o.type in ('MESH', 'CURVES') and (o.parent == v.M or (o.parent and o.parent.parent == v.M))]; g = np.array([o.matrix_world.translation for o in q if o.name.startswith('cloak')])[0] if q else o0; co = bpy.data.collections.new('only_' + name); [co.objects.link(o) for o in q]; c = np.array([g[0], g[1], g[2] + 1.0])
