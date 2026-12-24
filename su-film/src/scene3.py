@@ -211,9 +211,16 @@ def wire(s, posts, sag=.10, seed=3, strands=3, h=1.05, coil=0):
     return o
 
 
-def floating(s, n, eye, at, col=(1., .36, .08), e=16., spread=3.2, seed=6, r0=.00062):
-    """Glowing ash carried by the draught."""
-    r = np.random.default_rng(seed); m, t, out = nodes('ember'); g = G(t); em = g.new('Emission', Strength=e); g.set(em, 'Color', (*col, 1)); t.links.new(em.outputs[0], out.inputs[0]); m.cycles.emission_sampling = 'NONE'; import props; V, T_ = props.ico(1); d = np.array(at, float) - eye; L = np.linalg.norm(d); d /= L; P = eye + d * r.uniform(.6, 1.9, (n, 1)) * L + r.normal(0, 1, (n, 3)) * spread * [.55, .55, .32]; P[:, 2] = np.abs(P[:, 2] - .1) + .1; sz = r0 * np.exp(r.normal(0, .55, n)); v = r.normal(0, 1, (n, 3)) * .006 + [.010, 0, .008]; q = V[None] * sz[:, None, None]; u = v / np.linalg.norm(v, axis=1)[:, None]; q = q + np.sign((q * u[:, None]).sum(-1))[..., None] * v[:, None] * .5; o = mesh_obj('embers', (q + P[:, None]).reshape(-1, 3), (T_[None] + len(V) * np.arange(n)[:, None, None]).reshape(-1, 3), m); o.visible_diffuse = o.visible_shadow = False; return o
+def floating(s, n, eye, at, seed=6, spread=3.2, lit=1.):
+    """Glowing ash carried by the draught: tiny flakes that cool as they fly, each drawn out by the shutter into a thin curved trace."""
+    import paperworld; r = np.random.default_rng(seed); d = np.array(at, float) - eye; L = np.linalg.norm(d); d /= L; far = r.uniform(.55, 2.3, n); P = eye + d * far[:, None] * L + r.normal(0, 1, (n, 3)) * spread * [.50, .50, .34]; P[:, 2] = np.abs(P[:, 2] - .25) + .25; keep = np.linalg.norm(P - eye, axis=1) > .55 * L; P = P[keep]; n = len(P); K = 9; u = np.linspace(-.5, .5, K); v = np.array([.55, .12, 1.]) + r.normal(0, .55, (n, 3)); v /= np.linalg.norm(v, axis=1)[:, None]; w = np.cross(v, r.normal(0, 1, (n, 3))); run = .0035 * np.exp(r.normal(0, .75, n)); size = .00026 * np.exp(r.normal(0, .42, n)); C = P[:, None] + (v[:, None] * u[None, :, None] + w[:, None] * (u ** 2 - .08)[None, :, None] * .9) * run[:, None, None]
+    for k, (col, e) in enumerate((((1., .23, .035), 9.), ((1., .36, .075), 34.), ((1., .55, .20), 120.))):
+        m, t, out = nodes(f'ember{k}'); g = G(t); em = g.new('Emission', Strength=e * lit); g.set(em, 'Color', (*col, 1)); t.links.new(em.outputs[0], out.inputs[0]); m.cycles.emission_sampling = 'NONE'; q = np.arange(n) % 9; sel = (q < 5) if k == 0 else (q >= 5) & (q < 8) if k == 1 else q == 8; o = paperworld.Curves(f'embers{k}', C[sel], size[sel][:, None] * (1 - (np.abs(u) * 2) ** 2.4)[None] + 1e-6, m).o; o.visible_diffuse = o.visible_shadow = False
+
+
+def lie(s, x, y, r):
+    """Turn that lays a thing on the slope it rests on: the plane of the ground within r metres."""
+    a = np.linspace(0, 2 * np.pi, 16, endpoint=False); X, Y = x + r * np.cos(a), y + r * np.sin(a); h = np.array([float(s.H(u, v)) for u, v in zip(X, Y)]); g = np.linalg.lstsq(np.c_[X - x, Y - y, np.ones(16)], h, rcond=None)[0]; n = Vector((-g[0], -g[1], 1.)).normalized(); return Vector((0, 0, 1)).rotation_difference(n).to_matrix().to_4x4()
 
 
 def pit(c):
@@ -235,8 +242,8 @@ def pit(c):
     P0 = s.press; s.press = [] if c.get('old') else s.press; dz = float(np.mean([s.H(x, y) - h for h, x, y in base])) - c.get('settle', .030 if c.get('old') else .012); s.press = P0; dz = s.kneel[2] - c.get('settle', .010) if new else dz; M = Matrix.Translation((0, 0, dz)) @ M; s.log('men stand at', round(dz, 3)); s.men2 = soldiers2.pair_of(R0 + '/work/pair/' + c['pair'], M)[0] if new else soldiers.pair_of(R0 + '/work/pair/' + c.get('pair', 'two0.npz'), M)
     hd = math.atan2(at[1] - eye[1], at[0] - eye[0]); da = s.fov(lens) / s.w * c.get('px', 1.5); s.ground(eye, hd, s.fov(lens) * .62, .32, 9000., da, max(eye[2], .8), near=c.get('bump', .35)); lv = s.pool(c.get('water', .012), 1.75) if c.get('water') is not None else None; c.get('old') and s.rubble(c.get('crumbs', 9000), (-5.5, 5.5, -4.5, 6.5), clear=[(*W2((0, 0, 0)), .62)], eye=eye)
     for k in c.get('props', []):
-        x, y, z, yaw, tx, ty, sc_ = k[1:8]; prop(k[0], Matrix.Translation((x, y, s.H(x, y) + z)) @ Matrix.Rotation(rad(yaw), 4, 'Z') @ Matrix.Rotation(rad(tx), 4, 'X') @ Matrix.Rotation(rad(ty), 4, 'Y') @ Matrix.Scale(sc_, 4), k[8] if len(k) > 8 else None, dark=k[9] if len(k) > 9 else .55)
-    if c.get('helmet'): x, y, z, yaw, tx, ty = c['helmet']; soldiers.lost_helmet(Matrix.Translation((x, y, s.H(x, y) + z)) @ Matrix.Rotation(rad(yaw), 4, 'Z') @ Matrix.Rotation(rad(tx), 4, 'X') @ Matrix.Rotation(rad(ty), 4, 'Y'))
+        x, y, z, yaw, tx, ty, sc_ = k[1:8]; prop(k[0], Matrix.Translation((x, y, s.H(x, y) + z)) @ lie(s, x, y, .30 * sc_) @ Matrix.Rotation(rad(yaw), 4, 'Z') @ Matrix.Rotation(rad(tx), 4, 'X') @ Matrix.Rotation(rad(ty), 4, 'Y') @ Matrix.Scale(sc_, 4), k[8] if len(k) > 8 else None, dark=k[9] if len(k) > 9 else .55)
+    if c.get('helmet'): x, y, z, yaw, tx, ty = c['helmet']; soldiers.lost_helmet(Matrix.Translation((x, y, s.H(x, y) + z)) @ lie(s, x, y, .16) @ Matrix.Rotation(rad(yaw), 4, 'Z') @ Matrix.Rotation(rad(tx), 4, 'X') @ Matrix.Rotation(rad(ty), 4, 'Y'))
     if c.get('wire'): wire(s, c['wire'])
     for x, y, h, r, i, lean in c.get('trunks', []): o = mesh_obj('trunk', *stump_mesh(i, h, r), charred()); o.matrix_world = Matrix.Translation((x, y, s.H(x, y) - .15)) @ Matrix.Rotation(rad(lean), 4, 'Y') @ Matrix.Rotation(i * 1.7, 4, 'Z')
     for k in c.get('clouds', []): x, y = k['at']; card(k['name'], (x, y, s.H(x, y) + k.get('dz', -.5)), k['h'], eye, tuple(k.get('sun', [1., .72, .45])), tuple(k.get('sky', [.2, .21, .24])), tuple(k.get('albedo', [.5, .47, .44])), k.get('k', 1.), k.get('flip', False))

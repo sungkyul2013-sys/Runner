@@ -65,7 +65,7 @@ def skin_material(maps, sss=.0023, uv='UVMap'):
     flush, cmpr, wet, scalp = (g.attr(n).outputs['Fac'] for n in ('flush', 'compress', 'wet', 'scalp'))
     # crying pushes blood into lids, nose and cheeks
     col = g.mix(g.m('MULTIPLY', flush, blood, clamp=True), al.outputs[0], g.mix(1., al.outputs[0], (.97, .60, .60, 1), 'MULTIPLY'))
-    col = g.mix(g.m('MULTIPLY', scalp, .72), col, (.045, .030, .024, 1))      # hair roots shade the scalp
+    col = g.mix(g.m('MULTIPLY', scalp, .80), col, (.026, .021, .019, 1))      # hair roots shade the scalp
     h = g.img(maps + '/height.png', True); w = g.img(maps + '/wrinkle.png', True)
     mm = lambda n: g.m('MULTIPLY', g.m('SUBTRACT', n.outputs[0], .5), .002)          # map value -> metres
     H = g.m('ADD', mm(h), g.m('MULTIPLY', mm(w), cmpr)); bump = g.new('Bump', Strength=1., Distance=1., Height=H)
