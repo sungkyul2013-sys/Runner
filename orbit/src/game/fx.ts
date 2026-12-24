@@ -5,7 +5,7 @@ import { CURVE, LIT, PREC } from '../core/glsl';
 import type { VehInst, Vehicles } from '../veh/model';
 import type { CarRide, Ride } from './drive';
 import type { PlaneRide } from './fly';
-import { Plumes, Ribbons } from './airfx';
+import { Discs, Plumes, Ribbons } from './airfx';
 import type { Wheel } from './tyre';
 import type { Body } from './body';
 import { S as SU, SURF, clamp, sstep } from './body';
@@ -78,7 +78,7 @@ interface Tr { on: boolean; x: number; y: number; z: number; p: number[]; a: num
 interface Spark { x: number; y: number; z: number; vx: number; vy: number; vz: number; t: number; L: number; gy: number }
 export class Fx {
   contact: Contact; marks: Marks; smoke: Smoke; private tr = new Map<Ride, Tr[]>(); private sp: Spark[] = [];
-  constructor(private e: Engine, private V: Vehicles, private rides: Ride[]) { this.contact = new Contact(e, V); this.marks = new Marks(e); this.smoke = new Smoke(e); this.plumes = new Plumes(e); this.rib = new Ribbons(e); }
+  constructor(private e: Engine, private V: Vehicles, private rides: Ride[]) { this.contact = new Contact(e, V); this.marks = new Marks(e); this.smoke = new Smoke(e); this.plumes = new Plumes(e); this.rib = new Ribbons(e); this.discs = new Discs(e); }
   /** burst of sparks and grit where metal met something, world position, speed of the hit */
   hit(x: number, y: number, z: number, v: number, vx = 0, vy = 0, vz = 0) { const n = Math.min(26, 4 + v * 1.6 | 0); for (let i = 0; i < n && this.sp.length < 240; i++) this.sp.push({ x, y, z, vx: vx * .5 + (Math.random() - .5) * v * 1.1, vy: vy * .3 + Math.random() * v * .55 + .5, vz: vz * .5 + (Math.random() - .5) * v * 1.1, t: 0, L: .25 + Math.random() * .7, gy: y - 1.2 }); if (v > 3.5) for (let i = 0; i < Math.min(7, v * .7); i++) this.smoke.add({ x, y, z, vx: vx * .3 + (Math.random() - .5) * 3, vy: .8 + Math.random(), vz: vz * .3 + (Math.random() - .5) * 3, s: .25, g: 1.6, L: .9 + Math.random() * .6, a: .3, r: .4, gr: .38, b: .36, gy: y - 1.5 }); }
   private wheels(r: Ride, W: Wheel[], dt: number) {
@@ -93,7 +93,7 @@ export class Fx {
       if ((wet > .25 || w.wet > .3) && !loose && sp > 9) { t.d += sstep(9, 38, sp) * Math.max(wet, w.wet) * dt * 34; while (t.d > 1) { t.d--; this.smoke.add({ x: x - w.ex * .3, y: y + .15, z: z - w.ez * .3, vx: b.vx * .55 + (Math.random() - .5) * 1.8, vy: 1 + Math.random() * 1.6, vz: b.vz * .55 + (Math.random() - .5) * 1.8, s: .25, g: 2.2, L: .5 + Math.random() * .6, a: .17, r: .72, gr: .76, b: .8, gy: y, up: -.8, drag: 2.4 }); } }
     }
   }
-  plumes: Plumes; rib: Ribbons; /** set by the camera: how hard to shake for something that blew up this near */ boom: ((d: number, k: number) => void) | null = null; private dead = new Set<Ride>(); private pv = new WeakMap<Ride, { on: boolean[]; e: number; v: number }>();
+  plumes: Plumes; rib: Ribbons; private discs: Discs; /** set by the camera: how hard to shake for something that blew up this near */ boom: ((d: number, k: number) => void) | null = null; private dead = new Set<Ride>(); private pv = new WeakMap<Ride, { on: boolean[]; e: number; v: number }>();
   private plane(r: PlaneRide, dt: number) {
     const p = r.p, b = r.b, v = r.v, s = r.s, S = this.smoke; let q = this.pv.get(r); if (!q) this.pv.set(r, (q = { on: p.w.map((w) => w.on), e: 0, v: 0 })); if (p.wow) this.wheels(r, p.w, dt); const near = v.near;
     // rubber smoke the moment a tyre is spun up by the runway
@@ -116,6 +116,7 @@ export class Fx {
   private flash: number[][] = [];
   update(dt: number, live: boolean) {
     this.plumes.begin(); if (live && dt > 0) for (const r of this.rides) { if (r.kind === 'car' && (!r.idle || r.b.speed > .5) && r.v.near < 220) { this.wheels(r, (r as CarRide).car.w, dt); for (const h of (r as CarRide).hits) if (h.v > 1.6) this.hit(h.x, h.y, h.z, h.v, r.b.vx, r.b.vy, r.b.vz); } else if (r.kind === 'plane' && !(r as PlaneRide).still && r.v.visible) this.plane(r as PlaneRide, dt); } this.plumes.end(live ? dt : 0); this.rib.update(live ? dt : 0);
+    this.discs.begin(); for (const r of this.rides) if (r.kind === 'plane' && r.v.visible && (r as PlaneRide).prop) { const q = (r as PlaneRide).prop!, rpm = (r as PlaneRide).p.e[0].rpm, k = sstep(480, 900, rpm); if (k < .02) continue; const R = r.b.R; r.v.toWorld([q.P.x, q.P.y, q.P.z], TA); TB.set(-R[2], -R[5], -R[8]); this.discs.add(TA, TB, q.r, 2, q.a * .21, k, .13); } this.discs.end();
     this.contact.update(); this.marks.update(); this.smoke.update(live ? dt : 0); const G = this.V.glow, L = this.sp; for (let i = L.length - 1; i >= 0; i--) { const p = L[i]; if (live) { p.t += dt; p.vy -= 9.8 * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt; if (p.y < p.gy) { p.y = p.gy; p.vy *= -.35; } } if (p.t > p.L) { L[i] = L[L.length - 1]; L.pop(); continue; } const f = 1 - p.t / p.L; this.late.push(p.x - cam.x, p.y - cam.y, p.z - cam.z, f); } void G;
   }
   /** glow points are collected again every frame by the vehicles, so sparks wait for that moment */

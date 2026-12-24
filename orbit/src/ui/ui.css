@@ -487,6 +487,8 @@ position:fixed;inset:0;z-index:5;color:var(--bone);font:500 calc(14px*var(--k))/
 .ctr{position:absolute;left:50%;top:50%;width:calc(300px*var(--k));height:calc(300px*var(--k));margin:calc(-150px*var(--k)) 0 0 calc(-150px*var(--k))}
 .ctr canvas{width:100%;height:100%;display:block}
 /* the green instruments of the first game */
+.fl.gls .tp canvas,.hdg.gls{visibility:hidden}
+.fl.gls.grn .tp{display:none}
 .fl.grn .tp{width:calc(88px*var(--k));height:calc(246px*var(--k))}
 .fl.grn .tp :is(b,small){display:none}
 .fl.grn .tp.sp{left:calc(50% - 184px*var(--k))}
