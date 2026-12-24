@@ -131,7 +131,7 @@ export class Sound {
     // the shock wave, heard by anyone watching from outside
     if (p.mach >= 1 && s.mach < 1 && s.mach > .8 && !inside) this.shot('sonic', { gain: .9 }); s.mach = p.mach;
     // warnings are inside the helmet
-    const w = this.live() ? r.warn : ''; s.wt += dt; this.h('st', t === 'prop' ? 'stall_horn' : 'tone_over', this.cab, w === '실속' ? (t === 'prop' ? .55 : .4) : 0, 1, .012); this.h('pu', 'tone_warn', this.cab, w === '기수 올려' ? .6 : 0, 1, .012); this.h('ov', 'tone_over', this.cab, w === '과속' || w === '기어 과속' ? .35 : 0, .84, .012); if (w && w !== s.warn && !/실속|기수|과속/.test(w)) this.shot('ui_warn', { inside: true, gain: .9 }); if (w === '엔진 화재' && s.wt > 1.6) { s.wt = 0; this.shot('ui_warn', { inside: true, gain: .8 }); } s.warn = w;
+    const w = this.live() ? r.warn : ''; s.wt += dt; this.h('st', t === 'prop' ? 'stall_horn' : 'tone_over', this.cab, w === 'STALL' ? (t === 'prop' ? .55 : .4) : 0, 1, .012); this.h('pu', 'tone_warn', this.cab, w === 'PULL UP' ? .6 : 0, 1, .012); this.h('ov', 'tone_over', this.cab, w === 'OVERSPEED' || w === 'GEAR SPEED' ? .35 : 0, .84, .012); if (w && w !== s.warn && !/STALL|PULL|SPEED/.test(w)) this.shot('ui_warn', { inside: true, gain: .9 }); if (w === 'ENGINE FIRE' && s.wt > 1.6) { s.wt = 0; this.shot('ui_warn', { inside: true, gain: .8 }); } s.warn = w;
   }
   // ------------------------------------------------------------------ the place
   private place(dt: number, r: Ride) {

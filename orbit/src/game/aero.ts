@@ -63,3 +63,7 @@ export class Strips {
   }
 }
 const side = (k: string, s: number, S: Strips) => k === 'w' ? (s > 0 ? S.gr : S.gl) : S.gt;
+/** The air speed indicator is a pressure gauge that was marked at sea level. ias: speed that carries the same load at sea level (what the wings feel), mach, o: air around. Gives what the needle shows, which runs ahead at high Mach numbers. */
+export function needle(ias: number, mach: number, o: Air): number {
+  if (mach < .3) return ias; const a0 = 340.294, q = (M: number) => M <= 1 ? Math.pow(1 + .2 * M * M, 3.5) - 1 : 166.92158 * Math.pow(M, 7) / Math.pow(7 * M * M - 1, 2.5) - 1, x = q(mach) * o.s * (o.a / a0) ** 2; let c = Math.sqrt(5 * (Math.pow(x + 1, 2 / 7) - 1)); if (c > 1) for (let i = 0; i < 9; i++) c = .881285 * Math.sqrt((x + 1) * Math.pow(1 - 1 / (7 * c * c), 2.5)); return c * a0;
+}

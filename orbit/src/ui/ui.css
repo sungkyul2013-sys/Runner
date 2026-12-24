@@ -464,6 +464,9 @@ position:fixed;inset:0;z-index:5;color:var(--bone);font:500 calc(14px*var(--k))/
 .fl{position:absolute;inset:0}
 .tp{position:absolute;top:calc(42% - 105px*var(--k));width:calc(74px*var(--k));height:calc(210px*var(--k))}
 .tp canvas{width:100%;height:100%;display:block}
+.tp b,.tp small.x{white-space:nowrap;transition:transform .28s var(--ease)}
+.tp.sp :is(b,small.x){transform-origin:100% 50%}
+.tp.al :is(b,small.x){transform-origin:0 50%}
 .tp b{position:absolute;top:50%;font:800 calc(31px*var(--k))/1 Sai,sans-serif;font-variant-numeric:tabular-nums;margin-top:calc(-16px*var(--k))}
 .tp small{position:absolute;font:600 calc(11px*var(--k))/1 Sai,Pre,sans-serif;letter-spacing:.08em;color:var(--ash);white-space:nowrap}
 .tp small.x{letter-spacing:.02em;font-size:calc(13px*var(--k));color:var(--bone);font-variant-numeric:tabular-nums}
@@ -474,9 +477,12 @@ position:fixed;inset:0;z-index:5;color:var(--bone);font:500 calc(14px*var(--k))/
 .tp.sp small{right:calc(17px*var(--k))}
 .tp.al small{left:calc(17px*var(--k))}
 .tp .u{top:calc(50% - 30px*var(--k))}
-.tp .x1{top:calc(50% + 19px*var(--k))}
+.tp .x1{top:calc(50% + 18px*var(--k))}
 .tp .x2{top:calc(100% + 5px*var(--k))}
-.tp .x3{top:calc(100% + 21px*var(--k))}
+.tp .x3{top:calc(100% + 21px*var(--k));letter-spacing:.02em;font-size:calc(13px*var(--k));color:var(--bone)}
+.tp small.x4{top:calc(100% + 38px*var(--k))}
+.tp small.x5{top:calc(100% + 53px*var(--k))}
+.tp small:is(.x4,.x5){font-size:calc(12px*var(--k));color:var(--ash)}
 .tp .bad{color:var(--v)}
 .hud.land .tp{left:auto;right:auto;height:calc(176px*var(--k));top:calc(50% - 98px*var(--k))}
 .hud.land .tp.sp{left:calc(50% - 236px*var(--k))}
@@ -489,14 +495,14 @@ position:fixed;inset:0;z-index:5;color:var(--bone);font:500 calc(14px*var(--k))/
 /* the green instruments of the first game */
 .fl.gls .tp canvas,.hdg.gls{visibility:hidden}
 .fl.gls.grn .tp{display:none}
-.fl.grn .tp{width:calc(88px*var(--k));height:calc(246px*var(--k))}
+.fl.grn .tp{width:calc(88px*var(--k));height:calc(262px*var(--k))}
 .fl.grn .tp :is(b,small){display:none}
 .fl.grn .tp.sp{left:calc(50% - 184px*var(--k))}
 .fl.grn .tp.al{right:calc(50% - 184px*var(--k))}
-.hud.land .fl.grn .tp{height:calc(212px*var(--k));top:calc(47% - 98px*var(--k))}
+.hud.land .fl.grn .tp{height:calc(228px*var(--k));top:calc(47% - 98px*var(--k))}
 .hud.land .fl.grn .tp.sp{left:calc(50% - 224px*var(--k))}
 .hud.land .fl.grn .tp.al{right:calc(50% - 224px*var(--k))}
-.hud.wide .fl.grn .tp{height:calc(286px*var(--k))}
+.hud.wide .fl.grn .tp{height:calc(302px*var(--k))}
 .hud.wide .fl.grn .tp.sp{left:calc(50% - 344px*var(--k))}
 .hud.wide .fl.grn .tp.al{right:calc(50% - 344px*var(--k))}
 .adi{position:absolute;left:50%;bottom:calc(var(--b) - 2px*var(--k));width:calc(76px*var(--k));height:calc(76px*var(--k));margin-left:calc(-38px*var(--k))}

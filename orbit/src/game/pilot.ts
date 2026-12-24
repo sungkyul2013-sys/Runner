@@ -54,6 +54,6 @@ export class Judge {
 }
 /** the one thing the pilot has to know now, most urgent first */
 export function warning(p: Plane, ground: number): string {
-  if (p.wreck) return ''; const b = p.b, vs = b.vy, s = p.s; if (p.burning) return '엔진 화재'; if (!p.wow && vs < -12 && b.py - s.cg[1] - ground < -vs * 4.2 && !(p.gearDn && p.agl < 25)) return '기수 올려'; if (p.stall > .55 && !p.wow && p.V > 15) return '실속'; if (p.ias > s.vmo * 1.02 || p.mach > s.mmo * 1.02) return '과속'; if (!s.fixed && p.gear > .05 && p.ias > s.vle * (p.gearDn ? 1.03 : 1.2)) return '기어 과속'; if (!s.fixed && !p.gearDn && p.agl < 130 && p.ias < s.vref * 1.35 && vs < -1) return '기어 내려'; if (p.fuel < s.fmax * .06) return p.fuel <= 0 ? '연료 없음' : '연료 부족'; if (!p.wow && p.e.some((e) => e.dead)) return '엔진 정지'; return '';
+  if (p.wreck) return ''; const b = p.b, vs = b.vy, s = p.s; if (p.burning) return 'ENGINE FIRE'; if (!p.wow && vs < -12 && b.py - s.cg[1] - ground < -vs * 4.2 && !(p.gearDn && p.agl < 25)) return 'PULL UP'; if (p.stall > .55 && !p.wow && p.V > 15) return 'STALL'; if (p.ias > s.vmo * 1.02 || p.mach > s.mmo * 1.02) return 'OVERSPEED'; if (!s.fixed && p.gear > .05 && p.ias > s.vle * (p.gearDn ? 1.03 : 1.2)) return 'GEAR SPEED'; if (!s.fixed && !p.gearDn && p.agl < 130 && p.ias < s.vref * 1.35 && vs < -1) return 'GEAR'; if (p.fuel < s.fmax * .06) return p.fuel <= 0 ? 'NO FUEL' : 'FUEL LOW'; if (!p.wow && p.e.some((e) => e.dead)) return 'ENGINE OUT'; return '';
 }
 void sstep;

@@ -54,7 +54,7 @@ export class PlaneRide implements Ride {
     const c = i.fly(), p = this.p, s = this.s, S = this.set, st = this.st, easy = S.law === 'easy'; p.law = S.law; this.t += dt; if (this.hand > 0) this.hand -= dt;
     const f = (k: number, want: number) => { if (c.analog) { const w = Math.sign(want) * Math.abs(want) ** 1.3 * S.sens; st[k] += (clamp(w, -1, 1) - st[k]) * Math.min(1, dt / .04); } else { const r = Math.abs(want) < Math.abs(st[k]) || want * st[k] < 0 ? 5.5 : 2.6; st[k] += clamp(want * Math.min(1, S.sens) - st[k], -r * dt, r * dt); } if (Math.abs(st[k]) < .004 && !want) st[k] = 0; return st[k]; }; const P = f(0, c.pitch), R = f(1, c.roll), Y = f(2, c.yaw);
     if (c.set >= 0) this.lev += clamp(c.set - this.lev, -2.4 * dt, 2.4 * dt); else if (c.power) this.lev = clamp(this.lev + c.power * dt * .55, 0, 1);
-    const A = this.pilot; if (A.mode !== 'off') { if (Math.abs(P) > .3 || Math.abs(R) > .3 || Math.abs(Y) > .5) { A.off(); this.say('자동 조종 해제', true); this.lev = p.thr; } else if ((c.set >= 0 || c.power) && A.mode === 'land') { A.off(); this.say('자동 착륙 해제', true); } }
+    const A = this.pilot; if (A.mode !== 'off') { if (Math.abs(P) > .3 || Math.abs(R) > .3 || Math.abs(Y) > .5) { A.off(); this.say('AUTOPILOT OFF', true); this.lev = p.thr; } else if ((c.set >= 0 || c.power) && A.mode === 'land') { A.off(); this.say('AUTOLAND OFF', true); } }
     const bk = this.brk = Math.max(i.touch.brk, p.wow && i.keys.has('Space') ? 1 : 0); if (A.mode !== 'off') { p.stick.p = p.stick.r = p.stick.y = 0; p.brake = 0; p.park = false; A.step(dt); this.lev = p.thr; }
     else {
       let q = P; const over = Math.max(p.ias / s.vmo, p.mach / s.mmo); if (S.law !== 'real' && s.cls !== 'jet') { this.lim = clamp(this.lim + (1.002 - over) * dt * (over > 1 ? 9 : 2.5), 0, 1); if (over > 1.01) q = Math.max(q, clamp((over - 1.01) * 5, 0, .5)); } else this.lim = 1;
@@ -64,21 +64,21 @@ export class PlaneRide implements Ride {
   }
   /** gear and flaps by themselves, unless the player has just moved them */
   private helper(_dt: number) {
-    const p = this.p, s = this.s, b = this.b; if (this.hand > 0) return; if (!s.fixed && p.gearDn && !p.wow && p.agl > (s.cls === 'jet' ? 9 : 28) && b.vy > 2 && p.ias > s.vs * 1.15) { p.gearDn = false; this.say('기어 올림'); } if (p.flapI && !p.wow && b.vy > 0 && p.agl > 90 && p.ias > s.vs * 1.5) { p.flapI--; this.hand = 1.5; }
-    const e = this.near; if (e && !p.wow) { const r = Pilot.rel(p, e), on = r.s > -200 && r.s < 9000 && Math.abs(r.d) < .6 && Math.abs(r.l) < 700 + r.s * .3 && r.y < 900 && b.vy < 1; if (on && this.lev < .7) { if (!s.fixed && !p.gearDn && p.ias < s.vle * .95 && r.s < 6500) { p.gearDn = true; this.say('기어 내림'); } const n = s.flaps.length - 1, w = p.ias < s.vref * 1.25 ? n : p.ias < s.vref * 1.6 ? Math.min(n, 1 + (n >> 1)) : p.flapI; if (w > p.flapI && p.ias < s.vfe * .95) { p.flapI++; this.hand = 1.2; } } }
+    const p = this.p, s = this.s, b = this.b; if (this.hand > 0) return; if (!s.fixed && p.gearDn && !p.wow && p.agl > (s.cls === 'jet' ? 9 : 28) && b.vy > 2 && p.ias > s.vs * 1.15) { p.gearDn = false; this.say('GEAR UP'); } if (p.flapI && !p.wow && b.vy > 0 && p.agl > 90 && p.ias > s.vs * 1.5) { p.flapI--; this.hand = 1.5; }
+    const e = this.near; if (e && !p.wow) { const r = Pilot.rel(p, e), on = r.s > -200 && r.s < 9000 && Math.abs(r.d) < .6 && Math.abs(r.l) < 700 + r.s * .3 && r.y < 900 && b.vy < 1; if (on && this.lev < .7) { if (!s.fixed && !p.gearDn && p.ias < s.vle * .95 && r.s < 6500) { p.gearDn = true; this.say('GEAR DOWN'); } const n = s.flaps.length - 1, w = p.ias < s.vref * 1.25 ? n : p.ias < s.vref * 1.6 ? Math.min(n, 1 + (n >> 1)) : p.flapI; if (w > p.flapI && p.ias < s.vfe * .95) { p.flapI++; this.hand = 1.2; } } }
   }
   private closest(): End | null { const p = this.p; let b = 1e12, r: End | null = null; for (const e of this.ends()) { const q = Pilot.rel(p, e), d = Math.hypot(q.s, q.l); if (q.s < -e.len * .6 || d > 40000) continue; const c = d * (1 + Math.abs(q.d) * 1.2) + Math.abs(q.l); if (c < b) { b = c; r = e; } } return r; }
   /** buttons */
   act(a: string): string | null {
     const p = this.p, s = this.s; this.hand = 45; switch (a) {
-      case 'gear': if (s.fixed) return '고정식 랜딩기어예요'; if (p.wow && p.gearDn) return '지상에서는 접을 수 없어요'; p.gearDn = !p.gearDn; return p.gearDn ? '기어 내림' : '기어 올림';
-      case 'flap': case 'flapD': case 'flapU': { const n = s.flaps.length; if (n < 2) return '플랩이 없는 기체예요'; p.flapI = a === 'flap' ? (p.flapI + 1) % n : clamp(p.flapI + (a === 'flapD' ? 1 : -1), 0, n - 1); return `플랩 ${this.flapName()}`; }
-      case 'sbrk': if (!s.bd && !s.spoil) return '스피드 브레이크가 없어요'; p.sb = !p.sb; return p.sb ? '스피드 브레이크 펼침' : '스피드 브레이크 접음'; case 'hook': if (!s.hook) return null; p.hookDn = !p.hookDn; return p.hookDn ? '후크 내림' : '후크 올림';
-      case 'level': p.level = !p.level; return p.level ? '자동 수평 켬' : '자동 수평 끔'; case 'lights': this.lights = this.lights ? 0 : 1; return this.lights ? '등화 켬' : '등화 끔'; case 'ab': this.lev = this.lev > .95 ? .8 : 1; return null; case 'pbrk': p.park = !p.park; return null;
-      case 'ap': { const A = this.pilot; if (A.mode !== 'off') { A.off(); this.lev = p.thr; return '자동 조종 끔'; } if (p.wow) return '이륙한 뒤에 켤 수 있어요'; A.hold(); return '자동 조종: 고도·방향·속도 유지'; }
-      case 'land': { const A = this.pilot; if (A.mode === 'land') { A.off(); this.lev = p.thr; return '자동 착륙 끔'; } if (p.wow) return '이륙한 뒤에 쓸 수 있어요'; const e = A.pick(this.ends()); if (!e) return '내릴 수 있는 활주로가 없어요'; A.land(e); return `자동 착륙: ${e.name} 활주로`; } } return null;
+      case 'gear': if (s.fixed) return 'FIXED GEAR'; if (p.wow && p.gearDn) return 'GEAR LOCKED ON GROUND'; p.gearDn = !p.gearDn; return p.gearDn ? 'GEAR DOWN' : 'GEAR UP';
+      case 'flap': case 'flapD': case 'flapU': { const n = s.flaps.length; if (n < 2) return 'NO FLAPS'; p.flapI = a === 'flap' ? (p.flapI + 1) % n : clamp(p.flapI + (a === 'flapD' ? 1 : -1), 0, n - 1); return `FLAPS ${this.flapName()}`; }
+      case 'sbrk': if (!s.bd && !s.spoil) return 'NO SPEED BRAKE'; p.sb = !p.sb; return p.sb ? 'SPEED BRAKE OUT' : 'SPEED BRAKE IN'; case 'hook': if (!s.hook) return null; p.hookDn = !p.hookDn; return p.hookDn ? 'HOOK DOWN' : 'HOOK UP';
+      case 'level': p.level = !p.level; return p.level ? 'AUTO LEVEL ON' : 'AUTO LEVEL OFF'; case 'lights': this.lights = this.lights ? 0 : 1; return this.lights ? 'NAV LIGHTS ON' : 'NAV LIGHTS OFF'; case 'ab': this.lev = this.lev > .95 ? .8 : 1; return null; case 'pbrk': p.park = !p.park; return null;
+      case 'ap': { const A = this.pilot; if (A.mode !== 'off') { A.off(); this.lev = p.thr; return 'AUTOPILOT OFF'; } if (p.wow) return 'AUTOPILOT: AFTER TAKE-OFF'; A.hold(); return 'AUTOPILOT · ALT HDG SPD'; }
+      case 'land': { const A = this.pilot; if (A.mode === 'land') { A.off(); this.lev = p.thr; return 'AUTOLAND OFF'; } if (p.wow) return 'AUTOLAND: AFTER TAKE-OFF'; const e = A.pick(this.ends()); if (!e) return 'NO RUNWAY IN REACH'; A.land(e); return `AUTOLAND · RWY ${e.name}`; } } return null;
   }
-  flapName() { const p = this.p, n = this.s.flaps.length; return p.flapI === 0 ? '올림' : p.flapI === n - 1 && n > 2 ? '완전' : n === 2 ? '내림' : String(p.flapI); }
+  flapName() { const p = this.p, n = this.s.flaps.length; return p.flapI === 0 ? 'UP' : p.flapI === n - 1 && n > 2 ? 'FULL' : n === 2 ? 'DOWN' : String(p.flapI); }
   // ---------------------------------------------------------------- physics
   step(h: number, W: WorldGround) { this.save(); const p = this.p; if (this.idle) { p.thr = 0; p.park = true; p.stick.p = p.stick.r = p.stick.y = 0; p.want = null; } p.step(h, W); if (p.agl < 640 && !this.still) strike(this, W); }
   /** once per picture: referee, warnings, wreck, fuel at the stand */
