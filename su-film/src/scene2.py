@@ -13,12 +13,14 @@ ss, rad = S.ss, math.radians
 BIG = '--' in sys.argv and json.loads(sys.argv[sys.argv.index('--') + 1]).get('w', 960) > 1000      # finals use the 8k skies
 
 
-SUNAZ = dict(autumn_field_puresky=144, belfast_sunset_puresky=142, citrus_orchard_road_puresky=151, evening_road_01_puresky=143, farm_sunset=143, grasslands_sunset=144, harvest=144, hay_bales=144, hilly_terrain_01_puresky=144, industrial_sunset_puresky=144, kloofendal_overcast_puresky=147, kloppenheim_06_puresky=142, table_mountain_1_puresky=131, the_sky_is_on_fire=120)      # where each photographed sun stands
+SUNAZ = dict(autumn_field_puresky=-36, belfast_sunset_puresky=-38, citrus_orchard_road_puresky=-29, evening_road_01_puresky=-37, farm_sunset=-37, grasslands_sunset=-36, harvest=-36, hay_bales=-36, hilly_terrain_01_puresky=-36, industrial_sunset_puresky=-36, kloofendal_overcast_puresky=-33, kloppenheim_06_puresky=-38, table_mountain_1_puresky=-49, the_sky_is_on_fire=-60)      # compass angle of each photographed sun before turning (measured by rendering the sky as a panorama)
 
 
-def hdri(sc, name, strength=1., turn=0., folder=A + '/polyhaven/hdri', low=None, sat=1., tint=(1, 1, 1)):
-    """A photographed sky. turn: degrees about the vertical."""
-    L = [q for q in sorted(os.listdir(folder)) if any(q.startswith(name + e) for e in ('_1k', '_8k', '_puresky_1k', '_puresky_8k')) or q.startswith(name) and name.endswith('k')]; f = f'{folder}/{L[-1 if BIG else 0]}'; w = bpy.data.worlds.new('sky'); w.use_nodes = True; t = w.node_tree; t.nodes.clear(); g = G(t); out = t.nodes.new('ShaderNodeOutputWorld'); tc = g.new('TexCoord'); mp = g.new('Mapping'); g.set(mp, 'Vector', tc.outputs['Generated']); mp.inputs['Rotation'].default_value = (0, 0, rad(turn)); im = bpy.data.images.load(f, check_existing=True); n = g.new('TexEnvironment', {'image': im}); g.set(n, 'Vector', mp.outputs[0]); hs = g.new('HueSaturation', Saturation=sat); g.set(hs, 'Color', n.outputs[0]); c = g.mix(1., hs.outputs[0], (*tint, 1), 'MULTIPLY'); b = g.new('Background', Strength=strength); g.set(b, 'Color', c); t.links.new(b.outputs[0], out.inputs[0]); w.cycles.sampling_method = 'MANUAL'; w.cycles.sample_map_resolution = 1024; sc.world = w; return w
+def hdri(sc, name, strength=1., turn=0., folder=A + '/polyhaven/hdri', low=None, sat=1., tint=(1, 1, 1), tilt=None):
+    """A photographed sky. turn: degrees about the vertical. tilt: (degrees, compass angle) raises that side of the horizon."""
+    L = [q for q in sorted(os.listdir(folder)) if any(q.startswith(name + e) for e in ('_1k', '_8k', '_puresky_1k', '_puresky_8k')) or q.startswith(name) and name.endswith('k')]; f = f'{folder}/{L[-1 if BIG else 0]}'; w = bpy.data.worlds.new('sky'); w.use_nodes = True; t = w.node_tree; t.nodes.clear(); g = G(t); out = t.nodes.new('ShaderNodeOutputWorld'); tc = g.new('TexCoord'); mp = g.new('Mapping'); g.set(mp, 'Vector', tc.outputs['Generated'])
+    if tilt: vr = g.new('VectorRotate', {'rotation_type': 'AXIS_ANGLE'}); g.set(vr, 'Vector', tc.outputs['Generated']); vr.inputs['Axis'].default_value = (-math.sin(rad(tilt[1])), math.cos(rad(tilt[1])), 0.); vr.inputs['Angle'].default_value = rad(tilt[0]); g.set(mp, 'Vector', vr.outputs[0])
+    mp.inputs['Rotation'].default_value = (0, 0, rad(turn)); im = bpy.data.images.load(f, check_existing=True); n = g.new('TexEnvironment', {'image': im}); g.set(n, 'Vector', mp.outputs[0]); hs = g.new('HueSaturation', Saturation=sat); g.set(hs, 'Color', n.outputs[0]); c = g.mix(1., hs.outputs[0], (*tint, 1), 'MULTIPLY'); b = g.new('Background', Strength=strength); g.set(b, 'Color', c); t.links.new(b.outputs[0], out.inputs[0]); w.cycles.sampling_method = 'MANUAL'; w.cycles.sample_map_resolution = 1024; sc.world = w; return w
 
 
 class Set:

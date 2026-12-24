@@ -24,7 +24,7 @@ def brows(F, base, canon, rng, density=1.75, thick=1.22, long=1.0):
     P = np.concatenate(P); return P, rng.uniform(.030, .050, len(P))
 
 
-def lashes(F, base, rng, n_up=105, n_lo=62, wet=.55, scale=.92):
+def lashes(F, base, rng, n_up=118, n_lo=62, wet=.55, scale=1.0, shut=True):
     """Upper and lower lashes from the rims of the lids as they are now; wet ones stick together in points."""
     g = dict(zip(base['names'], base['groups'])); t = base['tile'] == 1001; Q = base['quads'][t]; e = set()
     for i in range(4): a, b = Q[:, i], Q[:, (i + 1) % 4]; e |= set(map(tuple, np.sort(np.c_[a, b], 1).tolist()))
@@ -37,12 +37,12 @@ def lashes(F, base, rng, n_up=105, n_lo=62, wet=.55, scale=.92):
         for v in lp: w = [x for x in nb[v] if x not in lp]; ot[v] = max(w, key=lambda x: np.linalg.norm(R0[x] - c)) if w else v
         for nm, ch, n, l0 in (('up', up, n_up, (4.6, 7.6, 8.2, 6.6)), ('lo', lo, n_lo, (2.2, 3.2, 4.2, 3.6))):
             u = np.sort(np.clip((np.arange(n) + rng.uniform(-.5, .5, n)) / n, 0, 1)) * (.93 if nm == 'up' else .84) + (.05 if nm == 'up' else .12); ln = np.interp(u, [0, .35, .72, 1], l0) * rng.uniform(.52, 1.14, n) * scale; cl = np.round(u * (n / 3.1) + rng.uniform(-.45, .45, n)); j = rng.normal(0, 1, (n, 4)); tt = np.linspace(0, 1, len(ch)); f = lambda P_: CubicSpline(tt, P_)(u); I, O = V[np.array(ch)], V[np.array([ot[v] for v in ch])]; inn, ou = f(I), f(O); root = inn + (ou - inn) * (.45 + .45 * rng.uniform(0, 1, n))[:, None]; tang = nrm(CubicSpline(tt, I)(u, 1)); r = nrm(root - c); top = nrm(np.cross(r, tang)); top *= np.sign(top[:, 1:2] + 1e-9); lat = tang * np.sign((tang[:, 0] * sg)[:, None] + 1e-9); spl = (u - .38)[:, None] + .055 * j[:, 2:3]; K = 9; P = [root * 1000]
-            for i in range(1, K): w = i / (K - 1); d = r * (.80 - .25 * w) + top * (-.62 + .28 * w) + lat * (spl + .10 * j[:, :1]) if nm == 'lo' else r * (.96 - .22 * w) + top * (-.42 + 1.02 * w + .07 * j[:, 1:2]) + lat * (spl * (1.05 + .35 * w) + .10 * j[:, :1]); P.append(P[-1] + nrm(d) * ln[:, None] / (K - 1))
+            for i in range(1, K): w = i / (K - 1); d = r * (.80 - .25 * w) + top * (-.62 + .28 * w) + lat * (spl + .10 * j[:, :1]) if nm == 'lo' else r * (.80 - .10 * w if shut else .96 - .22 * w) + top * ((-1.05 + .80 * w if shut else -.42 + 1.02 * w) + .07 * j[:, 1:2]) + lat * (spl * (1.05 + .35 * w) + .10 * j[:, :1]); P.append(P[-1] + nrm(d) * ln[:, None] / (K - 1))
             P = np.stack(P, 1)
             for q in np.unique(cl):
                 m = cl == q
                 if m.sum() > 1: P[m] += (P[m].mean(0, keepdims=True) - P[m]) * (wet * np.linspace(0, 1, K) ** 1.3)[None, :, None]
-            out.append(P); rad.append(rng.uniform(.036, .052, n) * (1. if nm == 'up' else .8))
+            out.append(P); rad.append(rng.uniform(.046, .064, n) * (1. if nm == 'up' else .7))
     return np.concatenate(out), np.concatenate(rad)
 
 
@@ -79,4 +79,4 @@ class Marks:
 
     def smear(s, at, along, size=(.030, .011), k=1., seed=0):
         """Mud wiped across the skin by the back of a hand: broken streaks along one direction."""
-        import fields as Fd; o = s.S[s.t.query(at)[1]]; n = s.N[s.t.query(at)[1]]; a = nrm(np.asarray(along, float) - n * (np.asarray(along, float) @ n)); b = np.cross(n, a); q = s.S - o; x, y, z = q @ a, q @ b, q @ n; e = np.exp(-(np.abs(x) / size[0]) ** 3 - (np.abs(y + .16 * x) / size[1]) ** 3) * (np.abs(z) < .03) * (s.N @ n > .1); f = lambda sx, sy, o_, sd: Fd.fbm(np.c_[x / sx, y / sy, 0 * x].astype(np.float32), 1., o_, sd); return k * e * np.clip(1.15 + 1.5 * f(.030, .0016, 3, seed) + 1.1 * f(.006, .003, 3, seed + 1), 0, 1.6)
+        import fields as Fd; o = s.S[s.t.query(at)[1]]; n = s.N[s.t.query(at)[1]]; a = nrm(np.asarray(along, float) - n * (np.asarray(along, float) @ n)); b = np.cross(n, a); q = s.S - o; x, y, z = q @ a, q @ b, q @ n; e = np.exp(-(np.abs(x) / size[0]) ** 3 - (np.abs(y + .16 * x) / size[1]) ** 3) * (np.abs(z) < .03) * (s.N @ n > .1); f = lambda sx, sy, o_, sd: Fd.fbm(np.c_[x / sx, y / sy, 0 * x].astype(np.float32), 1., o_, sd); return k * e * np.clip(.80 + .75 * f(.036, .0042, 3, seed) + .95 * f(.012, .007, 4, seed + 1) + .38 * f(.007, .0010, 2, seed + 2), 0, 1.5)

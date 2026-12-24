@@ -66,7 +66,7 @@ class War(Set):
     def __init__(s, c): super().__init__(c); s.hill = war.Hill(s.sh, **c.get('hill', {})); s.log('hill')
     def daylight(s, c, sky='belfast_sunset_puresky'):
         """Photographed sky with its own sun turned to where the scene's sun stands."""
-        su = c.get('sun'); k = c.get('sky', sky); hdri(s.sc, k, c.get('sky_e', .8), c.get('turn', SUNAZ.get(k, 0) - su[0] if su else 0.), tint=tuple(c.get('sky_tint', [1, 1, 1]))); su and T.sun(s.sc, *su)
+        su = c.get('sun'); k = c.get('sky', sky); hdri(s.sc, k, c.get('sky_e', .8), c.get('turn', SUNAZ.get(k, 0) - su[0] if su else 0.), tint=tuple(c.get('sky_tint', [1, 1, 1])), tilt=(c['sky_tilt'], su[0] if su else 0.) if c.get('sky_tilt') else None); su and T.sun(s.sc, *su)
     def H(s, x, y): return float(s.hill.z(np.array([float(x)], np.float32), np.array([float(y)], np.float32))[0])
     def terrain(s, eye, hd, half, r0, r1, da, alt, name='hill', near=1.):
         X, Y, st = S.fan(eye, hd, half, r0, r1, da, alt); h = s.hill; Z = h.z(X, Y); o = S.surface(name, X, Y, Z, hillside(near), h.attrs(X, Y)); a = o.data.attributes.new('at', 'FLOAT_VECTOR', 'POINT'); a.data.foreach_set('vector', np.stack([X, Y, np.zeros_like(X)], -1).astype(np.float32).ravel()); s.log('terrain', X.size); return o
