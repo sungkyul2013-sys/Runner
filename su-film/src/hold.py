@@ -111,12 +111,15 @@ class Hold(hug.Solver):
             for f, a in zip(hug.FING, x[3 + 3 * len(hug.JOINTS) + 4 * i:][:4]):
                 for k, w in ((1, .85), (2, 1.), (3, .6)): R[f'{sd}_hand_{f}_{k}'] = R0[f'{sd}_hand_{f}_{k}'] @ rot(np.array([.70, 0, .71 * (1 if sd == 'left' else -1)]), np.degrees(a) * w + 1e-6)
         return legs(s.p, R, root, who, s.c), root
+    def shell(s, k):
+        """A steel helmet stands off the skull: metres added along the normal of every point it covers."""
+        h = s.c.get('helmet', {}).get(k); y = s.p.V[:, 1] - s.p.V[s.p.isHead][:, 1].max(); return np.zeros(len(y)) if not h else np.where(s.p.isHead, h * np.clip((y + .128) / .012, 0, 1), 0.)
     def solve(s, B, rounds=3, log=print, press=.018):
-        p = s.p; B = {k: (anat(p, *B[k])[0], B[k][1]) for k in B}; J = hug.JOINTS; nq = 3 + 3 * len(J) + 8; X = {k: np.zeros(nq) for k in B}; P = {k: s.build(k, *B[k], X[k]) for k in B}; CL = dict(hand=.011, forearm=.021, upper=.017, trunk=.017, head=.010, leg=.012); W = dict(hand=1 / .0012, forearm=1 / .0015, upper=1 / .002, trunk=1 / .002, head=1 / .002, leg=1 / .004); sig0 = np.radians([*s.c['torso'], *s.c['neck']] + [7, 16, 16, 16] * 2) / s.c['stiff']; sig = np.r_[[.03, .02, .03], np.repeat(sig0, 3), np.full(8, np.radians(18))]
+        p = s.p; B = {k: (anat(p, *B[k])[0], B[k][1]) for k in B}; J = hug.JOINTS; nq = 3 + 3 * len(J) + 8; X = {k: np.zeros(nq) for k in B}; P = {k: s.build(k, *B[k], X[k]) for k in B}; CL = dict(hand=.011, forearm=.021, upper=.017, trunk=.017, head=.010, leg=.012); CL.update(s.c.get('room', {})); W = dict(hand=1 / .0012, forearm=1 / .0015, upper=1 / .002, trunk=1 / .002, head=1 / .002, leg=1 / .004); sig0 = np.radians([*s.c['torso'], *s.c['neck']] + [7, 16, 16, 16] * 2) / s.c['stiff']; sig = np.r_[[.03, .02, .03], np.repeat(sig0, 3), np.full(8, np.radians(18))]
         for r in range(rounds):
             if r and r == rounds - 1: B = {k: (anat(p, *P[k])[0], P[k][1]) for k in B}; X = {k: np.zeros(nq) for k in B}; P = {k: s.build(k, *B[k], X[k]) for k in B}
             for k, q in (('south', 'north'), ('north', 'south')):
-                t0 = time.time(); Vo, Go, oo = s.world(q, *P[q], sub=False); E = hug.Field(Vo, hm.normals(Vo, p.quads), s.LO, s.HI); Vm = s.world(k, *P[k], sub=False)[0]; tr = (s.part == 'trunk') | (s.part == 'leg'); own = hug.Field(Vm[tr], hm.normals(Vm, p.quads)[tr], s.LO, s.HI, .012); T = TURN if k == 'north' else np.eye(3); goal = {sd: (h[0] @ T, h[2] @ T) for sd, h in targets(p, P, s.c)[k].items()}
+                t0 = time.time(); Vo, Go, oo = s.world(q, *P[q], sub=False); Nq = hm.normals(Vo, p.quads); Vo = Vo + Nq * s.shell(q)[:, None]; E = hug.Field(Vo, Nq, s.LO, s.HI); Vm = s.world(k, *P[k], sub=False)[0]; tr = (s.part == 'trunk') | (s.part == 'leg'); own = hug.Field(Vm[tr], hm.normals(Vm, p.quads)[tr], s.LO, s.HI, .012); T = TURN if k == 'north' else np.eye(3); goal = {sd: (h[0] @ T, h[2] @ T) for sd, h in targets(p, P, s.c)[k].items()}
                 def res(x):
                     R, root = s.build(k, *B[k], x); V, G, o = s.world(k, R, root); d = E(V); out = [x / sig * .55]
                     for a, g in s.seg.items(): out.append(np.maximum(CL[a] - d[g], 0) * W[a] * .30)
@@ -124,6 +127,7 @@ class Hold(hug.Solver):
                     if s.c['aim'].get(k) is not None: out.append((a - s.c['aim'][k]) / 7.)
                     dh = d[s.seg['hand']]; L = V[s.seg['forearm']]; out.append(np.maximum(.018 - own(L), 0) / .004 * .25); out.append(np.maximum(.012 - own(V[s.seg['hand']][::3]), 0) / .004 * .2)
                     t = np.sort(d[s.seg['trunk']])[:60]; out.append(np.maximum(t - press, 0) / .010 * .5); fa = np.sort(d[s.seg['forearm']])[:40]; out.append(np.maximum(fa - .030, 0) / .02 * .3); t = np.sort(d[s.seg['head']])[:30]; out.append(np.maximum(t - .014, 0) / .010 * .4)
+                    if s.c.get('apart') and k == 'north': out.append([(o[p.j('head')][0] - oo[p.j('head')][0] + s.c['apart']) / .012, (o[p.j('head')][1] - oo[p.j('head')][1] - s.c.get('above', 0.)) / .015])
                     for sd in ('left', 'right'):
                         e = dh[s.palm[sd]] - CL['hand']; out.append(np.clip(e, 0, .05) / .008 * (9. / np.sqrt(len(e)))); a = o[p.j(sd + '_hand')]; out.append((a - goal[sd][0]) / .035); f = o[p.j(sd + '_hand_middle_1')] - a; f = f / np.linalg.norm(f); out.append((f - goal[sd][1]) / .24); h = a - o[p.j(sd + '_elbow')]; h = h / np.linalg.norm(h); out.append([max(np.arccos(np.clip(f @ h, -1, 1)) - np.radians(42), 0) / np.radians(5)])
                     for sd, sg in (('left', 1.), ('right', -1.)):          # the forearm turns only so far

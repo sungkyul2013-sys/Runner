@@ -1,0 +1,15 @@
+"""rehand.py in.npz out.npz who side '{"spot":[dx,dy],"f":[..],"el":[..],"th":.046,"curl":[..]}' [out.jpg]   lays one hand somewhere else on the other man; everything else stays as it is"""
+import os, sys, json, numpy as np; sys.path[:0] = ['/home/user/Runner/su-film/src', '/tmp/claude-0/s/673020358756/scratchpad/scripts']; import body, hold, hug, pair, headmesh as hm
+S = '/tmp/claude-0/s/673020358756/scratchpad/'; Q = json.load(open(S + 'paths.json')); p = body.Person(Q['body'], Q['h2b'], f"{Q['actors']}/son/base.npz"); c = hold.cfg(); H = np.load(sys.argv[1]); P = {k: ({n: r for n, r in zip(p.names, H[k + '_R'])}, H[k + '_root'].astype(float)) for k in ('south', 'north')}; k, sd = sys.argv[3:5]; q = json.loads(sys.argv[5]); s = hold.Hold(p, c)
+hs = c['hands'][k]; hs[sd] = (q.get('part', 'head'), *q['spot'], q['f'], q['el'], q.get('th', .040)); w, e, f, n = hold.targets(p, P, c)[k][sd]; f = f + n * q.get('lift', 0.); R = hold.place(p, dict(P[k][0]), P[k][1], sd, w, e, f / np.linalg.norm(f), n, local=False); P[k] = (R, P[k][1]); sg = 1 if sd == 'left' else -1
+if q.get('curl'):
+    for f_, a in zip(hug.FING, q['curl']):
+        for b, v in ((1, .8), (2, 1.), (3, .7)): J = p.J; t = R[f'{sd}_hand_{f_}_{b}']; R[f'{sd}_hand_{f_}_{b}'] = body.rot(np.array([.70, 0, .71 * sg]), a * v + 1e-6)
+W = {i: hold.world(p, i, *P[i]) for i in P}; own = np.array(p.names)[p.w.argmax(0)]; o = 'south' if k == 'north' else 'north'; E = hug.Field.exact(W[o][0], hm.normals(W[o][0], p.quads), W[k][0]) * 1000; arm = np.array([x.startswith(sd) and any(t in x for t in ('arm', 'elbow', 'hand')) for x in own]) & ~p.isHead
+for nm, m in (('hand', np.array(['hand' in x for x in own])), ('forearm', np.array(['elbow' in x for x in own])), ('upper', np.array([x.endswith('_arm') for x in own]))): g = arm & m; print(nm, 'deepest', round(float(max(0, -E[g].min())), 1), 'mm, nearest', round(float(E[g].min()), 1), 'median', round(float(np.median(E[g])), 1))
+G, oo = p.fk(*P[k]); a, b, w_ = (oo[p.j(sd + x)] for x in ('_arm', '_elbow', '_hand')); u, v = (b - a) / np.linalg.norm(b - a), (w_ - b) / np.linalg.norm(w_ - b); m = oo[p.j(sd + '_hand_middle_1')] - w_; m /= np.linalg.norm(m); print('elbow bent', round(float(np.degrees(np.arccos(u @ v)))), 'wrist bent', round(float(np.degrees(np.arccos(v @ m)))), 'elbow at', b.round(3), 'wrist', w_.round(3)); out = {}
+for i in P: out |= {i + '_R': np.array([P[i][0].get(n_, np.eye(3)) for n_ in p.names]), i + '_root': P[i][1], i + '_V': W[i][0], i + '_G': np.asarray(H[i + '_G']), i + '_o': W[i][1]}
+G_ = {i: p.fk(*P[i])[0] for i in P}; T = hold.TURN
+for i in P: out[i + '_G'] = (T.T @ G_[i]) if i == 'north' else G_[i]
+print('frames agree', np.abs(out['south_G'] - H['south_G']).max().round(4), np.abs(out['north_G'][p.j('hips')] - H['north_G'][p.j('hips')]).max().round(4)); np.savez(sys.argv[2], **out)
+if len(sys.argv) > 6: import pairview, cv2; I = pairview.look(out, ['222,8,.60,.10,.98,.04', '265,10,.60,.10,.98,.04', '180,10,.60,.10,.98,.04'], (560, 600)); cv2.imwrite(sys.argv[6], np.hstack(I), [1, 90])

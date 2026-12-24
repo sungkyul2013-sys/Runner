@@ -41,6 +41,11 @@ class Set:
         bpy.context.view_layer.update(); g = []
         for o, W in v.bt: X = np.empty(len(o.data.vertices) * 3); o.data.vertices.foreach_get('co', X); M = np.array(o.matrix_world); P = X.reshape(-1, 3) @ M[:3, :3].T + M[:3, 3]; q = P[P[:, 2] < P[:, 2].min() + .02]; h = s.sh.hill(q[:, 0], q[:, 1]) + (s.dent(q[:, 0], q[:, 1]) if getattr(s, 'dent', None) else 0); g.append(float((q[:, 2] - h).min()))
         dz = -min(g) - press; v.M.matrix_world = Matrix.Translation((0, 0, dz)) @ v.M.matrix_world; print('feet', [round(x, 3) for x in g], '-> moved', round(dz, 3), flush=True)
+    def rim(s, name, lamps):
+        """Lamps that only the man receives (a film set would hang black flags so they miss the ground): [azimuth, elevation, distance, w, h, W, colour] seen from him."""
+        v = s.men[name]; bpy.context.view_layer.update(); o0 = np.array(v.M.matrix_world.translation) * [1, 1, 0]; q = [o for o in bpy.data.objects if o.type in ('MESH', 'CURVES') and (o.parent == v.M or (o.parent and o.parent.parent == v.M))]; g = np.array([o.matrix_world.translation for o in q if o.name.startswith('cloak')])[0] if q else o0; co = bpy.data.collections.new('only_' + name); [co.objects.link(o) for o in q]; c = np.array([g[0], g[1], g[2] + 1.0])
+        for az, el, d, w, h, e, col in lamps: u = np.array([math.cos(rad(el)) * math.cos(rad(az)), math.cos(rad(el)) * math.sin(rad(az)), math.sin(rad(el))]); o = T.key(s.sc, c + u * d, c, w, h, e, tuple(col), 120, 'rim'); o.light_linking.receiver_collection = co; o.data.use_shadow = True
+        s.log('rim lamps on', len(q), 'parts of', name, 'at', c.round(2))
     def pose(s, name, f, swing=(0., 0.)): v = s.men[name]; f = int(np.clip(f, 0, len(v.X) - 1)); v.set(v.X[f], v.G[f], v.o[f], swing, f)
     def felt(s, n, eye, rmax, near=2.5, arc=None, k='a', **kw):
         if not hasattr(s, 'fm'): s.fm = S.fibre()
@@ -114,6 +119,7 @@ def open_land(c, **sh):
     if n: s.felt(n, eye if not c.get('above') else at, c.get('frmax', 40.), c.get('fnear', 2.2), None if c.get('above') else (hd, half), k=k)
     if c.get('crumbs'): S.crumbs(q, s.rng, c['crumbs'], at if c.get('above') else eye, c.get('frmax', 40.), s.fm, c.get('fnear', 2.2), k=k)
     for i, d in enumerate(men): v = s.man(d['take'], d['at'][0], d['at'][1], d.get('yaw', 90.), d.get('frame', 0), dz=d.get('dz', 0.), name=d.get('name', f'm{i}'), lantern=d.get('hand', 'left'), power=d.get('power', 1.), fuzz=d.get('nap', 0), clean=d.get('clean', bool(c.get('above'))), dust=None if not d.get('dust') else s.dusting(d['dust']))
+    for i, d in enumerate(men): s.rim(d.get('name', f'm{i}'), d['rim']) if d.get('rim') else None
     if c.get('under', True): s.beyond(c)
     s.skin_of(c)
     aim = (hd, half)
@@ -240,6 +246,7 @@ def canyon(c):
     X2, Y2 = np.meshgrid(np.linspace(-2.2, 2.2, 90), eye[1] + np.geomspace(.3, 116., 900)); lev = zf(Y2) + np.interp(half(Y2), r, cz) + .0; X2 = X2 + fx; S.surface('stream', X2.astype(np.float32), Y2.astype(np.float32), lev.astype(np.float32), S.liquid('inkstream', 'ink'), [('deep', np.full(X2.shape, .3))]); s.level = lambda y: float(zf(y) + np.interp(half(y), r, cz))
     if c.get('fuzz', 2600): s.felt(c.get('fuzz', 2600), eye, c.get('frmax', 34.), 2., (math.atan2(at[1] - eye[1], at[0] - eye[0]), fv * .62))
     for i, b in enumerate(c.get('men', [])): s.man(b['take'], fx + b['at'][0], b['at'][1], b.get('yaw', -90.), b.get('frame', 0), dz=b.get('dz', 0.), name=f'm{i}', lantern=b.get('hand', 'left'), power=b.get('power', 1.), fuzz=b.get('nap', 0), dust=None if not b.get('dust') else s.dusting(b['dust']))
+    for i, b in enumerate(c.get('men', [])): s.rim(f'm{i}', b['rim']) if b.get('rim') else None
     s.beyond(c)
     if c.get('sky'): hdri(s.sc, c['sky'], c.get('sky_e', 1.), turned(c), sat=c.get('sky_sat', 1.), tint=c.get('sky_tint', (1, 1, 1)))
     else: T.sky(s.sc, **c.get('grad', {}))
