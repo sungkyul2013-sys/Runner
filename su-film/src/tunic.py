@@ -56,7 +56,7 @@ class Tunic:
     BELT, W = 1.010, .017
 
     def __init__(s, p):
-        s.p = p; q = s.pat = pattern(); s.T, s.P, s.side = q['T'], q['P'], q['side']; d, r = q['ds'], .165; z = np.sqrt(np.clip(d * (2 * r - np.minimum(d, r)), 0, None)) * s.side; s.X0 = np.c_[s.P, z + .018]; kd = cKDTree(s.P); i, k = kd.query(s.P, k=70, distance_upper_bound=.052)[1], None; a = np.repeat(np.arange(len(s.P)), 70); b = i.ravel(); ok = b < len(s.P); a, b = a[ok], b[ok]; l = np.linalg.norm(s.P[a] - s.P[b], axis=1); ok = (b > a) & (l > .042) & (s.side[a] * s.side[b] >= 0); L = np.c_[a[ok], b[ok]]; rng = np.random.default_rng(0); s.long = L[rng.permutation(len(L))[:int(len(s.P) * 1.8)]]; s.UV = np.c_[s.P, s.side.astype(float)]
+        s.p = p; q = s.pat = pattern(); s.T, s.P, s.side = q['T'], q['P'], q['side']; d, r = q['ds'], .165; z = np.sqrt(np.clip(d * (2 * r - np.minimum(d, r)), 0, None)) * s.side; s.X0 = np.c_[s.P, z + .018]; kd = cKDTree(s.P); i, k = kd.query(s.P, k=70, distance_upper_bound=.052)[1], None; a = np.repeat(np.arange(len(s.P)), 70); b = i.ravel(); ok = b < len(s.P); a, b = a[ok], b[ok]; l = np.linalg.norm(s.P[a] - s.P[b], axis=1); ok = (b > a) & (l > .042) & (s.side[a] * s.side[b] >= 0); L = np.c_[a[ok], b[ok]]; rng = np.random.default_rng(0); s.long = L[rng.permutation(len(L))[:int(len(s.P) * 1.8)]]; s.UV = np.c_[s.P, s.side.astype(float)]; import scipy.sparse as sp; e = np.r_[s.T[:, [0, 1]], s.T[:, [1, 2]], s.T[:, [2, 0]]]; W = sp.coo_matrix((np.ones(2 * len(e)), (np.r_[e[:, 0], e[:, 1]], np.r_[e[:, 1], e[:, 0]])), (len(s.P),) * 2).tocsr(); W.data[:] = 1.; s.nbr = sp.diags(1 / np.asarray(W.sum(1)).ravel()) @ W
 
     def lengths(s, E, kind):
         a, b = s.P[E[:, 0]], s.P[E[:, 1]]; d = a - b; y = (a[:, 1] + b[:, 1]) / 2; k = 1 - .30 * np.exp(-((y - s.BELT) / s.W) ** 4) * (np.abs(a[:, 0]) < .33) - .10 * ss(1.475, 1.500, y) * (np.abs(a[:, 0]) < .13); L2 = (d[:, 0] * k) ** 2 + d[:, 1] ** 2; x = s.side[E[:, 0]] * s.side[E[:, 1]] < 0; da, db = s.pat['ds'][E[:, 0]], s.pat['ds'][E[:, 1]]; L = np.sqrt(L2 + np.where(x, 4 * da * db, 0)); return np.maximum(L, .001), np.ones(len(E), bool)
@@ -70,16 +70,31 @@ class Tunic:
         for t in ss(0, 1, np.linspace(0, 1, n)): q = {k: rodr(v * t + 1e-12) for k, v in w.items()}; q[p.names[0]] = Y @ rodr(w0 * t + 1e-12); out.append(p.fk(q, r0 * (1 - t) + r1 * t))
         return out, Y, r0
 
-    def run(s, G, o, pre=26, rest=26, sub=40, wind=None, floor=None, log=None):
+    def lid(s, cloak, G, o, gap=.012, reach=.26, cap=.012):
+        """The cloak lies over the coat: whatever would stand out through it is pressed back under. Sleeves that come out in front stay out."""
+        X, T = cloak; n = np.zeros_like(X); f = np.cross(X[T[:, 1]] - X[T[:, 0]], X[T[:, 2]] - X[T[:, 0]]); [np.add.at(n, T[:, k], f) for k in range(3)]; n = nrm(n); ax = o[s.p.j('spine_1')]; n = n * np.sign((n * ((X - ax) * [1, 0, 1])).sum(1).mean()); kd = cKDTree(X); C = s.caps(G, o)
+        def press(P):
+            best = np.full(len(P), 9.); w = np.zeros_like(P)
+            for c in C[:14]: a, b = c[:3], c[3:]; d = b - a; q = np.clip(((P - a) @ d) / max(d @ d, 1e-9), 0, 1); z = a + q[:, None] * d; l = np.linalg.norm(P - z, axis=1); k = l < best; best[k] = l[k]; w[k] = z[k]
+            d, i = kd.query(w, distance_upper_bound=.13); ok = np.isfinite(d); i = np.where(ok, i, 0); free = ok & (((w - X[i]) * n[i]).sum(1) > 0); d, i = kd.query(P, k=4, distance_upper_bound=reach); ok = np.isfinite(d[:, 0]) & ~free; i = np.where(np.isfinite(d), i, i[:, :1] * ok[:, None]); i = np.where(i < len(X), i, 0); v = P[:, None] - X[i]; h = (v * n[i]).sum(-1); lat = np.linalg.norm(v - h[..., None] * n[i], axis=-1)[:, 0]; h = np.median(h, 1); q = ok & (h > -gap) & (lat < .030 + .25 * np.abs(h)); f = np.where(q, h + gap, 0.)
+            # the push is shared with the cloth around it and never faster than a fold can move
+            g = f.copy()
+            for _ in range(14): g = np.maximum(.5 * g + .5 * np.asarray(s.nbr @ g), np.minimum(f, cap))
+            return P - n[i[:, 0]] * np.minimum(g, cap)[:, None] * ok[:, None], int(q.sum())
+        return press
+
+    def run(s, G, o, pre=26, rest=26, sub=40, wind=None, floor=None, log=None, cloak=None):
         ap, Y, r0 = s.approach(G[0], o[0], pre); J = s.p.J[0]; X = (s.X0 - J) @ Y.T + J + r0; seq = ap + [(G[0], o[0])] * rest + [(G[i], o[i]) for i in range(1, len(G))]; C = [s.caps(*q) for q in seq]; D = np.array([[c[2], c[3]] for c in CAPS]); c = drape.Cloth(X, s.T, s.UV, gsm=400., bend=((1, 1.6),), thick=.0045, long_=s.long, long_c=70., cut=s.lengths); fl = floor or (np.full((2, 2), 0.), -50., -50., 100.); W = None if wind is None else np.asarray(wind, float); out = []
         for k in range(10): c.frame(C[0], C[0], D, sub=sub, drag=3., floor=fl, selfc=False)
         for k in range(1, len(seq)):
+            if cloak is not None and k > pre * .6:
+                f = max(0, k - (pre + rest - 1)); w = s.lid((cloak[0][min(f, len(cloak[0]) - 1)].astype(float), cloak[1]), *seq[k])(c.X); c.X = w[0]
             c.frame(C[k - 1], C[k], D, sub=sub, drag=1.6 if k < pre + rest * .5 else .8, floor=fl, wind=W)
-            if k >= pre + rest - 1: out.append(c.X.copy())
+            if k >= pre + rest - 1: out.append(c.X.copy() if cloak is None else s.lid((cloak[0][min(k - (pre + rest - 1), len(cloak[0]) - 1)].astype(float), cloak[1]), *seq[k])(c.X)[0])
         return np.array(out, np.float32)
 
 
 if __name__ == '__main__':
-    paths, d = sys.argv[1:3]; P = json.load(open(paths)); p = body.Person(P['body'], P['h2b'], f"{P['actors']}/son/base.npz"); t = Tunic(p); print('coat', len(t.P), 'verts', len(t.T), 'tris', flush=True)
+    paths, d = sys.argv[1:3]; P = json.load(open(paths)); p = body.Person(P['body'], P['h2b'], f"{P['actors']}/son/base.npz"); t = Tunic(p); import inkman; M = inkman.Man(paths); nc = M.info['nc']; TC = M.T[:M.info['first']]; print('coat', len(t.P), 'verts', len(t.T), 'tris', flush=True)
     for k in sys.argv[3:]:
-        t0 = time.time(); z = np.load(f'{d}/{k}.npz'); X = t.run(z['G'].astype(float), z['o'].astype(float), wind={'gale': (-3.6, .3, -1.3), 'rise': (.5, .1, -1.6), 'cover': (.4, .1, -1.8), 'walk': (.4, 0, -.4)}.get(k.split('_')[0])); np.savez(f'{d}/{k}_tunic.npz', X=X); e = drape.edges_of(t.T); L = np.linalg.norm(X[-1][e[:, 0]] - X[-1][e[:, 1]], axis=1) / t.lengths(e, 'edge')[0]; print(k, X.shape, round(time.time() - t0, 1), 's   stretch 1/50/99%', np.percentile(L, [1, 50, 99]).round(3), X[-1].min(0).round(2), X[-1].max(0).round(2), flush=True)
+        t0 = time.time(); z = np.load(f'{d}/{k}.npz'); X = t.run(z['G'].astype(float), z['o'].astype(float), wind={'gale': (-1.1, .1, -.4), 'rise': (.2, .0, -.5), 'cover': (.1, .0, -.5), 'walk': (.3, 0, -.3)}.get(k.split('_')[0]), cloak=(z['X'][:, :nc], TC)); np.savez(f'{d}/{k}_tunic.npz', X=X); e = drape.edges_of(t.T); L = np.linalg.norm(X[-1][e[:, 0]] - X[-1][e[:, 1]], axis=1) / t.lengths(e, 'edge')[0]; print(k, X.shape, round(time.time() - t0, 1), 's   stretch 1/50/99%', np.percentile(L, [1, 50, 99]).round(3), X[-1].min(0).round(2), X[-1].max(0).round(2), flush=True)
