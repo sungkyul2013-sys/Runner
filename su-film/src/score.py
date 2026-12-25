@@ -6,6 +6,12 @@ SR = 48000; R = '/tmp/claude-0/s/673020358756/scratchpad/assets/'; N = {'C': 0, 
 midi = lambda n: (lambda m: N[m[1]] + 12 * (int(m[2]) + 1))(re.match(r'([A-G][s#]?)(-?\d)', n)); hz = lambda m: 440. * 2 ** ((m - 69) / 12)
 
 
+def bend(x, r):
+    """Play a recording r times as fast (cubic interpolation, high tones removed first when it is played up)."""
+    from scipy.ndimage import map_coordinates
+    x = sosfilt(butter(4, SR * .46 / r, fs=SR, output='sos'), x, axis=0) if r > 1.06 else x; t = np.arange(0, len(x) - 2, r)[None]; return np.stack([map_coordinates(x[:, c], t, order=3, mode='nearest') for c in (0, 1)], 1)
+
+
 def read(p): return np.frombuffer(subprocess.run(['ffmpeg', '-v', 'error', '-i', p, '-f', 'f32le', '-ac', '2', '-ar', str(SR), '-'], capture_output=True).stdout, np.float32).reshape(-1, 2).astype(np.float64)
 
 
@@ -45,7 +51,7 @@ class Inst:
             a, b = int(len(x) * .30), int(len(x) * .72); L, X = b - a, int((b - a) * .35); w = np.sin(np.linspace(0, np.pi / 2, X))[:, None]; y = x[:b].copy()
             while len(y) < need: y[-X:] = y[-X:] * w[::-1] + x[a - X:a] * w; y = np.concatenate([y, x[a:b]])
             x = y
-        x = x[:need]; y = resample(x, max(8, int(len(x) / r))); n = int((dur + release) * SR); y = y[:n]; t = np.arange(len(y)) / SR; e = np.clip(t / attack, 0, 1) ** .7 if attack > .03 else np.clip(t / attack, 0, 1); e = e * np.where(t > dur, np.cos(np.clip((t - dur) / release, 0, 1) * np.pi / 2) ** 2, 1.); y = y * e[:, None]
+        x = x[:need]; y = bend(x, r); n = int((dur + release) * SR); y = y[:n]; t = np.arange(len(y)) / SR; e = np.clip(t / attack, 0, 1) ** .7 if attack > .03 else np.clip(t / attack, 0, 1); e = e * np.where(t > dur, np.cos(np.clip((t - dur) / release, 0, 1) * np.pi / 2) ** 2, 1.); y = y * e[:, None]
         if bright: y = sosfilt(butter(2, min(bright, SR * .45), fs=SR, output='sos'), y, axis=0)
         return y * vel * s.gain
 
@@ -96,13 +102,13 @@ def theme(out):
     s.bow(vi, 1, 1, q('B5'), 9.5, .055, .2, voices=2, attack=3.5, release=3., bright=5000)
     # the letter: a sentence that falls and ends
     tune = [(3, 1, 'F#4', 1.5), (3, 2.5, 'G4', .5), (3, 3, 'F#4', 1), (3, 4, 'D4', 1), (4, 1, 'E4', 2), (4, 3, 'C#4', 2), (5, 1, 'D4', 1.5), (5, 2.5, 'E4', .5), (5, 3, 'D4', 1), (5, 4, 'B3', 1), (6, 1, 'A3', 3), (7, 1, 'B3', 1.5), (7, 2.5, 'C#4', .5), (7, 3, 'D4', 1), (7, 4, 'F#4', 1), (8, 1, 'E4', 3), (8, 4, 'D4', 1), (9, 1, 'C#4', 1.5), (9, 2.5, 'B3', .5), (9, 3, 'A#3', 1), (9, 4, 'C#4', 1), (10, 1, 'B3', 4)]
-    for b, t, n, d in tune: p(b, t, q(n), d + .3, .47 + (.05 if n in ('F#4', 'G4') else 0), .05, send=.38)
+    for b, t, n, d in tune: p(b, t, q(n), d + .3, .38 + (.05 if n in ('F#4', 'G4') else 0), .05, send=.38)
     left = {3: 'B2 F#3 B3 F#3', 4: 'A2 E3 A3 E3', 5: 'G2 D3 G3 D3', 6: 'F#2 D3 F#3 D3', 7: 'E2 B2 G3 B2', 8: 'A2 E3 G3 E3', 9: 'F#2 C#3 E3 C#3', 10: 'B1 F#2 B2 -'}
-    for b, l in left.items(): [p(b, 1 + j, q(n), 4 - j if j == 0 else 1.6, .30 - .03 * j, -.1, send=.35) for j, n in enumerate(l.split()) if n != '-']
+    for b, l in left.items(): [p(b, 1 + j, q(n), 4 - j if j == 0 else 1.6, .24 - .02 * j, -.1, send=.35) for j, n in enumerate(l.split()) if n != '-']
     for b, n in ((7, 'G2 E3'), (8, 'A2 E3'), (9, 'F#2 C#3'), (10, 'B2 F#3')): s.bow(ce, b, 1, q(n), 4.1, .10, .25, voices=2, attack=1.1, release=1.2, bright=2600)
     # a breath; then four notes, alone, and they do not close
     four = lambda b, o, v, last=5.: [p(b, 1 + j, q(n), d, v * (1. if j < 3 else 1.12), .04, send=.45) for j, (n, d) in enumerate(((f'F#{o}', 1.05), (f'F#{o}', 1.05), (f'E{o}', 1.05), (f'A{o}', last)))]
-    four(11, 4, .44); s.bow(ce, 11, 4, q('G2 D3 B3'), 5.4, .115, .2, voices=3, attack=2.2, release=1.4, bright=2400); s.bow(vi, 11, 4, q('F#4 D5'), 5.4, .075, -.3, voices=3, attack=2.6, release=1.4, bright=3800)
+    four(11, 4, .38); s.bow(ce, 11, 4, q('G2 D3 B3'), 5.4, .115, .2, voices=3, attack=2.2, release=1.4, bright=2400); s.bow(vi, 11, 4, q('F#4 D5'), 5.4, .075, -.3, voices=3, attack=2.6, release=1.4, bright=3800)
     # the same sentence in the light: it goes on
     ch = {13: ('D2', 'D3 A3 D4 F#4'), 14: ('C#2', 'C#3 A3 C#4 E4'), 15: ('B1', 'B2 F#3 B3 D4'), 16: ('F#2', 'F#3 A3 C#4 E4'), 17: ('G1', 'G2 D3 G3 B3'), 18: ('F#2', 'F#2 D3 A3 D4'), 19: ('E2', 'E3 B3 D4 G4'), 20: ('A1', 'A2 E3 A3 D4')}
     for b, (r, c) in ch.items(): c_ = q(c); p(b, 1, q(r), 4.2, .34, -.15); [p(b, 1 + j * .5, [c_[(0, 1, 2, 3, 2, 1, 2, 1)[j]]], 1.2, .27 + .03 * (j % 4 == 0), -.05, send=.35) for j in range(1, 8)]; s.bow(cb, b, 1, q(r), 4.15, .15, .1, voices=1, attack=.6, release=.7, bright=900); s.bow(vi, b, 1, [k for k in c_[1:] if k >= 55], 4.2, .062, -.35, voices=2, attack=1., release=1.1, bright=3600); s.piano(lambda n, v: ha, b, 1, [c_[0]], 3, .10, .4, send=.5)
@@ -111,11 +117,11 @@ def theme(out):
     # everyone: the four notes, higher each time
     big = [(21, ('F#5', 'F#5', 'E5', 'A5'), ('G1', 'G2 D3 B3 D4'), ('A1', 'A2 E3 C#4 E4')), (23, ('F#5', 'F#5', 'E5', 'B5'), ('B1', 'B2 F#3 B3 D4'), ('G1', 'G2 D3 B3 D4')), (25, ('F#5', 'F#5', 'G5', 'A5'), ('F#2', 'F#2 D3 A3 D4'), ('G1', 'G2 D3 B3 E4')), (27, ('F#5', 'E5', 'D5', 'E5'), ('E2', 'E2 B2 G3 D4'), ('A1', 'A2 E3 A3 C#4'))]
     for b, mel, c1, c2 in big:
-        v = {21: .20, 23: .24, 25: .28, 27: .22}[b]
+        v = {21: .26, 23: .33, 25: .41, 27: .30}[b]
         for j, n in enumerate(mel): d = 1.04 if j < 3 else 5.05; s.bow(vi, b, 1 + j, q(n), d, v, -.3, voices=4, attack=.16 if j < 3 else .3, release=.35 if j < 3 else .9, send=.55, bright=7500); s.bow(vi, b, 1 + j, [midi(n) - 12], d, v * .75, -.1, voices=3, attack=.18, release=.4, send=.5, bright=5200)
         for bb, (r, c) in ((b, c1), (b + 1, c2)): c_ = q(c); s.bow(cb, bb, 1, q(r), 4.15, .26, .15, voices=2, attack=.45, release=.7, bright=1100); s.bow(ce, bb, 1, c_[:3], 4.15, .15 + v * .25, .35, voices=3, attack=.6, release=.8, bright=3800); s.bow(ho, bb, 1, c_[2:], 4.1, .10 + v * .3, .05, voices=2, attack=.7, release=.9, send=.6, bright=2600); p(bb, 1, [midi(r), midi(r) + 12], 4.2, .52, -.1); [p(bb, 1 + j * .5, [c_[(0, 1, 2, 3, 3, 2, 1, 2)[j]] + (12 if j in (3, 4) else 0)], 1.1, .40, 0., send=.35) for j in range(1, 8)]; [s.piano(lambda n, w: ha, bb, 1 + j * .25, [k + 12], 2.5, .10, .45, send=.5) for j, k in enumerate(c_)]
     # and then one hand at the piano again. It waits.
-    four(29, 4, .40, 9.); p(29, 1, q('D2 A2 D3'), 3.4, .24, -.1, send=.45, roll=.05); p(29, 4, q('G1 D3 B3'), 9., .27, -.1, send=.5, roll=.07); s.bow(vi, 29, 4, q('D5 A5'), 9.5, .038, .2, voices=2, attack=3., release=4.5, bright=4200); s.bow(ce, 29, 4, q('G2 D3'), 8.5, .06, 0., voices=2, attack=2.6, release=4., bright=1800)
+    four(29, 4, .34, 9.); p(29, 1, q('D2 A2 D3'), 3.4, .24, -.1, send=.45, roll=.05); p(29, 4, q('G1 D3 B3'), 9., .27, -.1, send=.5, roll=.07); s.bow(vi, 29, 4, q('D5 A5'), 9.5, .038, .2, voices=2, attack=3., release=4.5, bright=4200); s.bow(ce, 29, 4, q('G2 D3'), 8.5, .06, 0., voices=2, attack=2.6, release=4., bright=1800)
     s.n = min(s.n, int((s.at(32, 1) + 5.5) * SR)); s.dry, s.wet = s.dry[:s.n], s.wet[:s.n]; s.master(out)
 
 

@@ -1,0 +1,3 @@
+#!/bin/bash
+# sideq.sh: small letter tests, one after the other, beside a close-up; each line of jobs/side.txt: out scene '{overrides}'. Waits while a master render (BIG) is on.
+S=/tmp/claude-0/s/673020358756/scratchpad; cd $S; while [ -s jobs/side.txt ]; do while pgrep -f "hugshot.sh M" >/dev/null || [ "$(awk "/MemAvailable/{print int(\$2/1024)}" /proc/meminfo)" -lt 5400 ]; do sleep 3; done; L="$(head -1 jobs/side.txt)"; sed -i 1d jobs/side.txt; read -r O N J <<< "$L"; echo "$(date -u +%T) $O"; LIM=12000000 scripts/light.sh nice -n -5 bash scripts/try.sh $O 860 18 2 $N "$J" > logs/try_$O.txt 2>&1; tail -1 logs/try_$O.txt | cut -c1-160; done; echo "$(date -u +%T) side end"

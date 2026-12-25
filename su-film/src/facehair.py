@@ -7,7 +7,7 @@ import headmesh as hm
 nrm = lambda v: v / np.maximum(np.linalg.norm(v, axis=-1, keepdims=True), 1e-12)
 
 
-def brows(F, base, canon, rng, density=1.75, thick=1.22, long=1.0, up=0.):
+def brows(F, base, canon, rng, density=1.75, thick=1.22, long=1.0, up=0., reach=1.):
     """F: finished face, head-model frame, metres. Returns strands (n, 8, 3) in millimetres and their radii."""
     t = base['tile'] == 1001; q = base['quads'][t]; A, q, u, _ = hm.subdivide(q, len(F), base['uv'][t]); S0 = A @ F * 1000; C = A @ canon * 1000; N0 = hm.normals(S0, q); fk = np.nonzero((N0[:, 2] > .12) & (S0[:, 2] > 55))[0]; ft = cKDTree(S0[fk][:, :2])
     def surf(xy): d, i = ft.query(xy, k=4); w = 1 / (d + .05); w /= w.sum(1, keepdims=True); return np.c_[xy, (S0[fk[i]][:, :, 2] * w).sum(1)], nrm((N0[fk[i]] * w[..., None]).sum(1))
@@ -16,7 +16,7 @@ def brows(F, base, canon, rng, density=1.75, thick=1.22, long=1.0, up=0.):
         at = bx.copy(); D = (S0[fk][bi] - C[fk][bi]).mean(1)[:, :2]; 
         if sg < 0: bj = cKDTree(C[fk][:, :2]).query(bx * [-1, 1], k=6)[1]; D = (S0[fk][bj] - C[fk][bj]).mean(1)[:, :2] * [-1, 1]
         at = at + D; L = np.r_[0, np.cumsum(np.linalg.norm(np.diff(at, axis=0), axis=1))]; L /= L[-1]; cx, cy = CubicSpline(L, at[:, 0]), CubicSpline(L, at[:, 1]); half = PchipInterpolator([0, .12, .45, .72, 1], np.array([2.6, 3.9, 3.7, 2.4, .7]) * thick)
-        n = int(430 * density); u = np.clip(rng.beta(1.12, 1.18, n), .003, .997); v = np.clip(rng.normal(0, .47, n), -1.15, 1.15); tx, ty = cx(u, 1), cy(u, 1); tl = np.hypot(tx, ty); tx, ty = tx / tl, ty / tl; x, y = cx(u) - ty * v * half(u), cy(u) + tx * v * half(u)
+        n = int(430 * density); u = np.clip(rng.beta(1.12, 1.18, n), .003, .997) * reach; v = np.clip(rng.normal(0, .47, n), -1.15, 1.15); tx, ty = cx(u, 1), cy(u, 1); tl = np.hypot(tx, ty); tx, ty = tx / tl, ty / tl; x, y = cx(u) - ty * v * half(u), cy(u) + tx * v * half(u)
         ang = np.interp(u, [0, .1, .25, .5, .8, 1], [78, 58, 34, 20, 6, -4]) - v * np.interp(u, [0, .2, .5, 1], [4, 16, 24, 10]) + rng.normal(0, 11, n) + rng.choice([0., 1.], n, p=[.93, .07]) * rng.normal(0, 26, n); ln = np.interp(u, [0, .1, .4, .75, 1], [5.2, 7.2, 8.6, 6.8, 4.2]) * rng.uniform(.46, 1.16, n) * long; a = np.radians(ang) + np.arctan2(ty, tx); bend = rng.normal(-.30, .22, n)
         K = 8; pts = [np.c_[x, y]]
         for k in range(1, K): aa = a + bend * (k / K) * 1.6; pts.append(pts[-1] + np.c_[np.cos(aa), np.sin(aa)] * (ln / (K - 1))[:, None])
@@ -67,7 +67,7 @@ def carry(P, F, Vh, base):
 
 def fuzz(F, base, rng, n=9000):
     """Peach fuzz: it is invisible face on and lights up along the edge of a cheek. Strands in mm."""
-    t = base['tile'] == 1001; q = base['quads'][t]; g = dict(zip(base['names'], base['groups'])); S = F * 1000; N = hm.normals(S, q); T = np.r_[q[:, [0, 1, 2]], q[:, [0, 2, 3]]]; R0 = base['V'] * 1000; bad = (g['mouth_sock'] + g['eye_sockets'] + g['ears'] + g['upper_lip'] + g['lower_lip']) > .2; ok = (R0[T].mean(1)[:, 2] > 25) & (R0[T].mean(1)[:, 1] > 185) & ~bad[T].any(1) & (N[T].mean(1)[:, 2] > -.3); T = T[ok]; ar = np.linalg.norm(np.cross(S[T[:, 1]] - S[T[:, 0]], S[T[:, 2]] - S[T[:, 0]]), axis=1); i = rng.choice(len(T), n, p=ar / ar.sum()); w = rng.dirichlet([1, 1, 1], n); P = (S[T[i]] * w[..., None]).sum(1); nn = nrm((N[T[i]] * w[..., None]).sum(1)); d = np.c_[np.sign(P[:, 0]) * .75, -np.ones(n), 0 * P[:, 0]]; hi = P[:, 1] > 318; d[hi] = np.c_[np.sign(P[hi, 0]) * .7, np.full(hi.sum(), .55), 0 * P[hi, 0]]; tg = nrm(d - nn * (d * nn).sum(1)[:, None] + rng.normal(0, .28, P.shape)); ln = rng.uniform(.7, 1.9, n) * (1 + 1.1 * np.clip((np.abs(P[:, 0]) - 40) / 18, 0, 1)); u = np.linspace(0, 1, 4); return P[:, None] + (tg[:, None] * u[None, :, None] * .93 + nn[:, None] * (.42 * u - .16 * u ** 2)[None, :, None]) * ln[:, None, None], rng.uniform(.0070, .0110, n)
+    t = base['tile'] == 1001; q = base['quads'][t]; g = dict(zip(base['names'], base['groups'])); S = F * 1000; N = hm.normals(S, q); T = np.r_[q[:, [0, 1, 2]], q[:, [0, 2, 3]]]; R0 = base['V'] * 1000; bad = (g['mouth_sock'] + g['eye_sockets'] + g['ears'] + g['upper_lip'] + g['lower_lip']) > .2; ok = (R0[T].mean(1)[:, 2] > 25) & (R0[T].mean(1)[:, 1] > 185) & ~bad[T].any(1) & (N[T].mean(1)[:, 2] > -.3); T = T[ok]; ar = np.linalg.norm(np.cross(S[T[:, 1]] - S[T[:, 0]], S[T[:, 2]] - S[T[:, 0]]), axis=1); i = rng.choice(len(T), n, p=ar / ar.sum()); w = rng.dirichlet([1, 1, 1], n); P = (S[T[i]] * w[..., None]).sum(1); nn = nrm((N[T[i]] * w[..., None]).sum(1)); d = np.c_[np.sign(P[:, 0]) * .75, -np.ones(n), 0 * P[:, 0]]; hi = P[:, 1] > 318; d[hi] = np.c_[np.sign(P[hi, 0]) * .7, np.full(hi.sum(), .55), 0 * P[hi, 0]]; tg = nrm(d - nn * (d * nn).sum(1)[:, None] + rng.normal(0, .28, P.shape)); ln = rng.uniform(.7, 1.9, n) * (1 + 1.1 * np.clip((np.abs(P[:, 0]) - 40) / 18, 0, 1)); u = np.linspace(0, 1, 4); return P[:, None] + (tg[:, None] * u[None, :, None] * .93 + nn[:, None] * (.42 * u - .16 * u ** 2)[None, :, None]) * ln[:, None, None], rng.uniform(.0045, .0078, n)
 
 
 class Marks:
