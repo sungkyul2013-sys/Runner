@@ -520,14 +520,12 @@ if len(C2):
     for a in (su[o2], sv[o2]): mm = vf[a] == 2; np.minimum.at(hh, a[mm], lim[mm])
 hh = np.maximum(hh, cut); t = -hh; upprop(t, su, sv, sd, ss, 600); hh = np.maximum(-t, cut); h = np.where(np.abs(hh-h) > 1e-6, hh, h)
 lo = np.where(vf == 1, lo, -1e9); relax(h, h.copy(), np.zeros(NV, bool), su, sv, sd, np.where(vf == 0, .25, .02), 30, np.where(vf == 1, np.minimum(lo, h), cut), np.where(vf == 2, h+.3, cap)); q = (vf == 0); w_ = np.argsort(-(h-gs)*q)[:4]; log('worst lift at', np.round(X[w_]).tolist(), np.round((h-gs)[w_], 1).tolist()); w_ = np.argsort((h-gs)*q)[:4]; log('worst cut at', np.round(X[w_]).tolist(), np.round((h-gs)[w_], 1).tolist()); log('lift pct', np.round(np.percentile((h-gs)[q], [.01, .1, 1, 50, 99, 99.9, 99.99]), 1))
+if os.environ.get('DUMP'): np.savez(os.environ['DUMP'], X=X, su=su, sv=sv, sd=sd, se=se, vf=vf, vc=vc, vl=vl, flag=flag, cls=cls, levl=levl, link=link, oneway=oneway, h=h, gs=gs, G=G, cap=cap, cut=cut, ss=ss, fixed=fixed, wat=wat, D=D, C1=C1, C2=C2, C3=C3, SB=SB, JOIN=JOIN, hwv=hwv, ok_=ok_, sl=sl, vlv=vlv, co=co, off=off, vid=vid, A_=A_, deg=deg, nn=nn, NV=NV); log('state written')
 def apart():
     """how far each road that passes over another still has to rise"""
     k3, o3, t3 = C3[:, 0].astype(int), C3[:, 1].astype(int), C3[:, 2]; cu = h[su[k1]]*(1-t1)+h[sv[k1]]*t1; un = h[su[o1]]*(1-e1)+h[sv[o1]]*e1; return k3, h[su[o3]]*(1-t3)+h[sv[o3]]*t3+5.5, np.clip(un+5.5-cu, 0, 26)
-for it in range(7):
-    h = level(h, 4.6, 'side by side %d' % it); k3, y3, add = apart(); n3 = int((h[k3] < y3-.3).sum())
-    for a in (su[k1], sv[k1]): mm = vf[a] == 1; np.maximum.at(h, a[mm], (h[a]+add)[mm])
-    np.maximum.at(h, k3, y3); h = np.minimum(h, np.maximum(cap, gs)); h2 = h.copy(); upprop(h2, su, sv, sd, np.maximum(ss, .09), 400); h = np.where(vf == 2, h, np.minimum(h2, np.maximum(cap, gs))); log('   apart again: crossings raised', int((add > .3).sum()), 'stacked raised', n3)
-h = level(h, 4.6, 'side by side, last'); k3, y3, add = apart(); log('   left: crossings too low', int((add > 1).sum()), 'stacked too low', int((h[k3] < y3-1).sum()), 'of', len(k3))
+from roads_settle import settle
+h = settle(dict(X=X, su=su, sv=sv, sd=sd, se=se, vf=vf, vc=vc, h=h, gs=gs, G=G, ok_=ok_, SB=SB, C1=C1, C2=C2, C3=C3, hwv=hwv, sl=sl, fixed=fixed, ss=ss, flag=flag, cls=cls, link=link), log)      # one surface, or one well above the other; no jumps
 log('heights done; lift max', float((h-gs)[vf == 0].max()), 'cut', float((h-gs)[vf == 0].min()))
 for nm, K_, up in (('over', C1, 1), ('under', C2, 0)):
     a_, ta, b_, tb = K_[:, 0].astype(int), K_[:, 1], K_[:, 2].astype(int), K_[:, 3]; top_ = h[su[a_]]*(1-ta)+h[sv[a_]]*ta; low = h[su[b_]]*(1-tb)+h[sv[b_]]*tb; cl = top_-low; xy = X[su[a_]]*(1-ta[:, None])+X[sv[a_]]*ta[:, None]; o = np.argsort(cl); log(nm, 'crossings', len(cl), 'clearance pct', np.round(np.percentile(cl, [.5, 1, 2, 5, 10, 50, 99]), 1).tolist(), 'below 4.2 m', int((cl < 4.2).sum()), 'really in the way', int((np.abs(cl) < 4.2).sum()), [(np.round(xy[i]).tolist(), round(float(cl[i]), 1), int(cls[se[a_[i]]]), int(cls[se[b_[i]]])) for i in np.nonzero(np.abs(cl) < 4.2)[0][::25]], [(np.round(xy[i]).tolist(), round(float(cl[i]), 1), int(cls[se[a_[i]]]), int(cls[se[b_[i]]])) for i in o[:12]])
