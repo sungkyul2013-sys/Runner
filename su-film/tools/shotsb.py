@@ -59,4 +59,4 @@ g_, a_, f_ = F['B13']; F['T6'] = (g_, {**a_, 'lead': .9, 'man': dict(take='gale_
 g_, a_, f_ = F['B15']; F['T7'] = (g_, {**a_, 'lift': 150.}, f_)
 
 if __name__ == '__main__':
-    n, w, q, th, o = sys.argv[1:6]; g, d, f = F[n]; o = json.loads(o); f = {**f, **o.pop('finish', {})}; print(g); print(json.dumps({**d, 'w': int(w), 'spp': int(q), 'threads': int(th), **o})); print(json.dumps(f))
+    n, w, q, th, o = sys.argv[1:6]; g, d, f = F[n]; o = json.loads(o); f = {**f, **o.pop('finish', {})}; o = {k: ({**d[k], **v} if isinstance(v, dict) and isinstance(d.get(k), dict) else v) for k, v in o.items()}; print(g); print(json.dumps({**d, 'w': int(w), 'spp': int(q), 'threads': int(th), **o})); print(json.dumps(f))

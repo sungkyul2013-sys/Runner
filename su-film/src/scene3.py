@@ -204,7 +204,7 @@ class Pit(War):
         return float(s.Q2[s.tree2.query([x, y])[1], 2])
     def litter(s, n=(60000, 15000, 1000, 70, 300, 170), seed=5, clear=(), look=None):
         """Everything loose: dust to clods as big as a head, stones, torn roots."""
-        import earth as E; r = np.random.default_rng(seed); P, N = s.P, s.N.astype(float); R = np.hypot(P[:, 0], P[:, 1]); d = np.linalg.norm(P - s.eye_, axis=1); ok = (d > .55).astype(float)
+        import earth as E; n = [max(int(q), 1) for q in n]; r = np.random.default_rng(seed); P, N = s.P, s.N.astype(float); R = np.hypot(P[:, 0], P[:, 1]); d = np.linalg.norm(P - s.eye_, axis=1); ok = (d > .55).astype(float)
         for a, b, c in clear: ok *= np.hypot(P[:, 0] - a, P[:, 1] - b) > c
         foot = np.exp(-((R - 1.05) / .42) ** 2); rim = np.exp(-((R - 2.55) / .55) ** 2); out_ = ss(2.9, 3.6, R); base = s.Aw * ok; patch = np.clip(.55 + 1.2 * E.fbm(P, .8, 3, 77), .08, 2.)
         def pick(m, f): f = np.maximum(f, 0); c = np.cumsum(f); return np.searchsorted(c, r.random(m) * c[-1])

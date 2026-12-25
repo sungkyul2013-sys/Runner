@@ -86,7 +86,7 @@ def earthwork(s, eye, at, lens, w, aspect, px=1.6, seed=5):
     def dress(P, N, u, t, least, floor):
         k = tr.K; z = P[:, 2]; a, b = fbm(P, .55, 4, 91), fbm(P, 2.1, 3, 92); rel = z / tr.depth
         if floor: Q, A_ = E.skin(P, N, seed + 3, wall='brown_mud_03', top='brown_mud_rocks_01', amp=(.030, .014), mix=ss(-.1, .7, a) * .8, k=.42, least=least, mid=.35, honest=True); A_['damp'] = np.clip(.95 - 5. * np.maximum(P[:, 2] - .02, 0) + .25 * a, .25, 1.15); A_['humus'] = .25 * ss(.1, .8, b); return Q, A_
-        lipu = np.minimum(np.abs(u - k[2]), np.abs(u - k[7])); outer = ss(k[2] + .25, k[1] - .1, u) + ss(k[7] - .25, k[8] + .1, u); foot = ss(.45, .0, rel); Q, A_ = E.skin(P, N, seed, wall=s.c.get('dug', 'excavated_soil_wall'), top=s.c.get('crust', 'brown_mud_dry'), amp=(.030 * rf, .012 * rf), mix=np.clip(outer + .95 * foot + .85 * ss(.15, .60, b), 0, 1), k=.05 + .50 * foot + .10 * np.clip(b, 0, 1), least=least, mid=.30, cut=np.array([0., 1., 0.]), cuts=s.c.get('spade', .8), honest=True, lean=np.stack([np.ones(len(P)), np.full(len(P), .35), .22 + .78 * np.clip(outer, 0, 1)], 1) if s.c.get('lean') else None); A_['humus'] = np.clip(ss(.80, .95, rel + .10 * a) * (1 - outer) * .85 + .25 * ss(.35, .9, b), 0, 1); A_['damp'] = np.clip(ss(.55, .0, rel + .16 * a) * .95 + .45 * ss(.25, .8, b) * (1 - outer), 0, 1.1); A_['soot'] = .45 * ss(.45, .95, a + .5 * b); return Q, A_
+        lipu = np.minimum(np.abs(u - k[2]), np.abs(u - k[7])); outer = ss(k[2] + .25, k[1] - .1, u) + ss(k[7] - .25, k[8] + .1, u); foot = ss(.45, .0, rel); Q, A_ = E.skin(P, N, seed, wall=s.c.get('dug', 'excavated_soil_wall'), top=s.c.get('crust', 'brown_mud_dry'), amp=(.030 * rf, .012 * rf), mix=np.clip(outer + .95 * foot + .85 * ss(.15, .60, b), 0, 1), k=.05 + .50 * foot + .10 * np.clip(b, 0, 1), least=least, mid=.30, cut=np.array([0., 1., 0.]), cuts=s.c.get('spade', .8), honest=True, lean=np.stack([np.ones(len(P)), np.full(len(P), .35), .22 + .78 * np.clip(outer, 0, 1)], 1) if s.c.get('lean') else None, squash=[1., s.c['squash'], 1.] if s.c.get('squash') else None); A_['humus'] = np.clip(ss(.80, .95, rel + .10 * a) * (1 - outer) * .85 + .25 * ss(.35, .9, b), 0, 1); A_['damp'] = np.clip(ss(.55, .0, rel + .16 * a) * .95 + .45 * ss(.25, .8, b) * (1 - outer), 0, 1.1); A_['soot'] = .45 * ss(.45, .95, a + .5 * b); return Q, A_
     cuts = [q for q in (-1.9, -1.35, -.8, -.25, .35, 1.0, 1.8, 2.8, 4.0, 5.4, 7.2) if q < s.tr.end + .1] + [s.tr.end + .4]; K = tr.K; regions = [(K[0], K[1] + .02, 0), (K[1], K[4] + .10, 0), (K[4], K[5], 1), (K[5] - .10, K[8], 0), (K[8] - .02, K[9], 0)]
     for t0, t1 in zip(cuts[:-1], cuts[1:]):
         for ua, ub, fl in regions:
@@ -256,6 +256,14 @@ def carpentry(s, seed=3):
     R0_ = s.c.get('revet', [.55, 1.85]); xr = lambda t, z: tr.wr + .11 * float(n1(np.array([t]), 1.9, 3)[0]) - .02 + .13 * z
     for z in (.30, .47, .645, .80, .97): W.board(w3(xr(R0_[0], z) + r.normal(0, .008), R0_[0] - r.uniform(0, .12), z), w3(xr(R0_[1], z) + r.normal(0, .008), R0_[1] + r.uniform(0, .16), z + r.normal(0, .012)), ac * -1, .150, .026, d=.012, bend=.006, chew=.006)
     for t in (R0_[0] + .15, R0_[1] - .12): W.board(w3(xr(t, 0) - .055, t, -.2), w3(xr(t, 1.2) - .07 + r.normal(0, .02), t + r.normal(0, .02), 1.27), ac * -1, .070, .066, d=.014, bend=.006)
+    # revetment on the left, beside the camera: rough boards held against the earth by driven stakes
+    rl = s.c.get('revetl')
+    if rl:
+        uu = np.linspace(tr.K[2], tr.K[3], 120); t0, t1 = rl.get('t', [-1.7, .80])
+        def xl(t, z): x_, z_ = tr.section(uu, np.full(120, float(t))); o = np.argsort(z_); return float(np.interp(z, z_[o], x_[o]))
+        lay = lambda ta, tb, z: float(np.percentile([xl(t, z + e_) for t in np.linspace(ta, tb, 9) for e_ in (-.05, 0., .05)], 88)) + .014; tm = (t0 + t1) / 2; top = 0.
+        for z in rl.get('z', [.55, .71, .87, 1.03, 1.17]): A_, B_ = lay(t0, tm, z), lay(tm, t1, z); top = max(top, z); W.board(w3(A_ + r.normal(0, .006), t0 - r.uniform(0, .1), z + r.normal(0, .006)), w3(B_ + r.normal(0, .006), t1 + r.uniform(-.10, .16), z + r.normal(0, .010)), ac, r.uniform(.140, .152), .026, d=.012, bend=.007, chew=.007)
+        for t in rl.get('posts', [t0 + .45, tm + .12, t1 - .14]): lo_, hi_ = lay(t - .1, t + .1, .60), lay(t - .1, t + .1, top); W.board(w3(max(lo_, hi_) + .058 + .02, t, .20), w3(max(lo_, hi_) + .052 - .015, t + r.normal(0, .02), top + r.uniform(.10, .17)), ac, .078, .070, d=.015, bend=.007, chew=.010)
     # the dugout
     e = tr.end; a, b, h = -.50, .42, 1.30
     for x in (a, b): W.board(w3(x, e - .02, -.2), w3(x + .01, e, h), ax * -1, .155, .150, d=.014, wear=.22, bend=.004)
