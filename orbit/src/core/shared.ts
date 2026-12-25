@@ -3,7 +3,7 @@ import * as THREE from 'three';
 export const U = {
   uSunDir: { value: new THREE.Vector3(.5, .5, .5).normalize() }, uSunE: { value: new THREE.Vector3(1, 1, 1) },
   /** the eight nearest street lamps: place from the camera and half size, colour times strength, how many */ uLp: { value: Array.from({ length: 8 }, () => new THREE.Vector4()) }, uLq: { value: Array.from({ length: 8 }, () => new THREE.Vector3()) }, uLn: { value: 0 },
-  /** the tunnel around the player's machine, see cvEnv: direction and offsets; along, half width, height, strength */ uCv: { value: new THREE.Vector4(1, 0, 0, 0) }, uCw: { value: new THREE.Vector4(0, 5, 5, 0) },
+  /** the tunnel around the player's machine, see cvEnv: direction and offsets; along, half width, height, strength */ uCv: { value: new THREE.Vector4(1, 0, 0, 0) }, uCw: { value: new THREE.Vector4(0, 5, 5, 0) }, /** which light surrounds the machine: 0 a tunnel, above that the stages of core/stage.ts */ uCk: { value: 0 },
   uCamW: { value: new THREE.Vector3() }, uCamAlt: { value: 2 }, uTime: { value: 0 }, uNight: { value: 0 }, uWet: { value: 0 }, /** showroom lights: floor centre relative to the camera, strength */ uStd: { value: new THREE.Vector4(0, 0, 0, 0) },
   uTrans: { value: null as THREE.Texture | null }, uSkyView: { value: null as THREE.Texture | null }, uAmbient: { value: null as THREE.Texture | null },
   uAP: { value: null as THREE.Texture | null }, uAPp: { value: new THREE.Vector4(100000, 0, 1, 0) }, uViewR: { value: new THREE.Matrix3() }, uProjT: { value: new THREE.Vector2(1, 1) },

@@ -1,3 +1,4 @@
+import { STAGE } from './stage';
 /** Shared GLSL. Everything is camera-relative: the camera sits at the origin, world offsets arrive as uniforms. */
 export const PREC = /* glsl */ `
 precision highp float; precision highp int; precision highp sampler2D; precision highp sampler3D; precision highp sampler2DArray; precision highp sampler2DShadow; precision highp usampler2D;
@@ -161,9 +162,12 @@ vec4 cityHit(vec3 p, vec3 r, vec3 sunC, float cl){
 }
 #ifdef MACHINE
 /** The player's machine inside a tunnel. uCv: direction of the road, way of the eye off its middle line, height of the road; uCw: where along it the eye is, half width, height of the vault, how dark it is outside the lamps' reach */
-uniform vec4 uCv, uCw; float gCv = 0.;
-vec3 cvAmb(vec3 n, vec3 p){ float al = dot(p.xz,uCv.xy)+uCw.x; return vec3(1.,.95,.87)*(.5+.26*n.y-.16*max(n.y+.25,0.)*cos(al*1.256637)); }
+float hash12(vec2 p); float vnoise(vec2 p);
+` + STAGE + /* glsl */ `
+float gCv = 0.;
+vec3 cvAmb(vec3 n, vec3 p){ if (uCk > .5) return stAmb(n,p); float al = dot(p.xz,uCv.xy)+uCw.x; return vec3(1.,.95,.87)*(.5+.26*n.y-.16*max(n.y+.25,0.)*cos(al*1.256637)); }
 vec3 cvEnv(vec3 r, float ro, vec3 p){
+  if (uCk > .5) return stEnv(r,ro,p);
   vec2 R = vec2(-uCv.y,uCv.x); float la = dot(p.xz,R)+uCv.z, lr = dot(r.xz,R), al = dot(p.xz,uCv.xy)+uCw.x, ar = dot(r.xz,uCv.xy), y = p.y-uCv.w, W = uCw.y, H = uCw.z*.93;
   float tc = r.y > 1e-3 ? max(H-y,.1)/r.y : r.y < -1e-3 ? max(y,0.)/-r.y : 1e3, tw = abs(lr) > 1e-3 ? max(((lr>0.?W:-W)-la)/lr,0.) : 1e3, t = min(min(tc,tw),80.);
   if (tc < tw) { if (r.y < 0.) return vec3(.055); float x = abs(la+lr*t)-.72*W, z = abs(fract((al+ar*t)*.2)-.5)*5., b = .03+ro*ro*t*.8+t*.004; float k = smoothstep(.17+b,max(.17-b,0.),abs(x))*mix(smoothstep(.72+b,max(.72-b,0.),z), .29, smoothstep(.8,2.4,b))*.17/(.17+b*.55); return vec3(.13)+vec3(1.,.95,.87)*9.*k*smoothstep(80.,45.,t); }

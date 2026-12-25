@@ -8,6 +8,7 @@ export class Shadows {
     if (s === this.size) return; this.rt?.dispose(); this.size = s; const dt = new THREE.DepthTexture(s * 2, s * 2, THREE.UnsignedInt248Type); dt.format = THREE.DepthStencilFormat; dt.compareFunction = THREE.LessEqualCompare; dt.minFilter = dt.magFilter = THREE.LinearFilter;
     this.rt = new THREE.WebGLRenderTarget(s * 2, s * 2, { format: THREE.RedFormat, type: THREE.UnsignedByteType, depthTexture: dt, stencilBuffer: true }); U.uShadow.value = dt; U.uShadowS.value.set(this.far[0], this.far[1], this.far[2], 1 / (s * 2)); this.n = 0;
   }
+  /** all of them anew with the next picture */ again() { this.n = 0; }
   update(r: THREE.WebGLRenderer, sun: THREE.Vector3, fwd: THREE.Vector3, before: (c: number, cam: THREE.OrthographicCamera, R: number) => void) {
     const k = this.n++, H = this.hero; const list = !this.on ? [] : k < 3 ? (H.on ? [0, 1, 2, 3] : [0, 1, 2]) : H.on ? (k % 8 === 7 ? [2, 3] : k % 2 ? [1, 3] : [0, 3]) : k % 2 ? [0, 1] : k % 8 === 0 ? [0, 2] : [0]; const S = this.size, up = Math.abs(sun.y) > .98 ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 1, 0);
     for (const c of list) {

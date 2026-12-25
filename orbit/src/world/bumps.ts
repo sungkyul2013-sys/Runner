@@ -74,7 +74,7 @@ void main(){
 }`;
 export class Bumps {
   private h = this.pool(MAXH, 3, 16); private f = this.pool(MAXF, 1, 1); private O = { x: 0, z: 0 }; private at = [1e9, 1e9]; private dirty = true; private tick = 0; on = true;
-  constructor(private e: Engine) { e.onUpdate.push((dt) => this.update(dt)); e.city.onChunk.push(() => { this.dirty = true; }); }
+  constructor(private e: Engine) { e.onWorld.push((dt) => this.update(dt)); e.city.onChunk.push(() => { this.dirty = true; }); }
   private pool(max: number, nx: number, nz: number) {
     const g = new THREE.InstancedBufferGeometry(), p: number[] = [], ix: number[] = []; for (let j = 0; j <= nz; j++) for (let i = 0; i <= nx; i++) { const x = nx === 3 ? [-.5, -.44, .44, .5][i] : i - .5; p.push(x, 0, j / nz - .5); if (i < nx && j < nz) { const a = j * (nx + 1) + i, b = a + nx + 1; ix.push(a, b, a + 1, a + 1, b, b + 1); } } g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setIndex(ix);
     const a = new Float32Array(max * NF), b = new THREE.InstancedInterleavedBuffer(a, NF); b.setUsage(THREE.DynamicDrawUsage); for (const [k, q] of [['iP', 0], ['iQ', 4], ['iR', 8]] as [string, number][]) g.setAttribute(k, new THREE.InterleavedBufferAttribute(b, 4, q)); g.instanceCount = 0;

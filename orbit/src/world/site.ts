@@ -211,7 +211,7 @@ export class Sites {
   list: Site[] = []; extra: ((fr: THREE.Frustum, sp: THREE.Sphere) => void)[] = []; mats: { site: THREE.ShaderMaterial; paint: THREE.ShaderMaterial }; private fr = new THREE.Frustum(); private sp = new THREE.Sphere(); private M = new THREE.Matrix4(); private pxh = { value: 800 };
   constructor(private e: Engine) {
     const site = new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: SV, fragmentShader: SF, uniforms: { ...U }, side: THREE.DoubleSide }), paint = new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: PVS, fragmentShader: PFS, uniforms: { ...U, uGl: UGL, uPxH: this.pxh }, side: THREE.DoubleSide, transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor }); this.mats = { site, paint };
-    e.onUpdate.push(() => { this.pxh.value = e.h; this.fr.setFromProjectionMatrix(this.M.multiplyMatrices(e.camera.projectionMatrix, e.camera.matrixWorldInverse)); for (const s of this.list) s.view(this.fr, this.sp); for (const f of this.extra) f(this.fr, this.sp); });
+    e.onWorld.push(() => { this.pxh.value = e.h; this.fr.setFromProjectionMatrix(this.M.multiplyMatrices(e.camera.projectionMatrix, e.camera.matrixWorldInverse)); for (const s of this.list) s.view(this.fr, this.sp); for (const f of this.extra) f(this.fr, this.sp); });
   }
   add(s: Site) { this.list.push(s); s.build(this.e, this.mats); return s; }
   query(x: number, z: number, y: number, o: Hit, normal = true): boolean { let r = false; for (const s of this.list) if (s.has(x, z) && s.query(x, z, y, o, normal)) { r = true; break; } return r; }

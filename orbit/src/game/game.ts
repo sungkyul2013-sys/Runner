@@ -48,9 +48,10 @@ export class Game {
     const a = (cam.x - c!.b.px) * k.dx + (cam.z - c!.b.pz) * k.dz, o = k.off - (cam.x - c!.b.px) * k.dz + (cam.z - c!.b.pz) * k.dx; U.uCv.value.set(k.dx, k.dz, o, k.y - cam.y); U.uCw.value.set((k.s + a) % 100, k.w, k.h, this.deep);
   }
   /** 0 none, 1 a real shutter of a sixtieth of a second */ blur = 1;
+  /** a car on a stage whose road runs away under it, and how fast */ reel: CarRide | null = null; reelV = 0;
   private film(c: Ride | null) {
-    const e = this.e; e.shutter = this.director || this.paused || !c ? 0 : this.blur * this.slow / 60; e.wheels.length = 0; if (!e.shutter || !c || c.kind !== 'car' || this.rig.view === 'cockpit') return; const v = c.v, k = (c as CarRide).car, W = v.m.p.x?.wheels as number[][]; if (!W) return; let w = .1;
-    for (let i = 0; i < 4 && i < v.hubs.length; i++) { const E = v.hubs[i].elements, R = W[i]?.[3] || .33; w = Math.max(w, (W[i]?.[4] || .22) / 2 + .012); FP[0] = E[12]; FP[1] = E[13]; FP[2] = E[14]; v.toWorld(FP, FV); FA.set(E[0], E[1], E[2]).applyQuaternion(v.q); e.wheels.push({ x: FV.x, y: FV.y, z: FV.z, ax: FA.x, ay: FA.y, az: FA.z, R: R * 1.004, w: k.w[i].w }); } e.wheelW = w;
+    const e = this.e, show = this.director ? this.reel : null; if (show) c = show; e.shutter = show ? this.blur / 60 : this.director || this.paused || !c ? 0 : this.blur * this.slow / 60; e.wheels.length = 0; if (!e.shutter || !c || c.kind !== 'car' || this.rig.view === 'cockpit') return; const v = c.v, k = (c as CarRide).car, W = v.m.p.x?.wheels as number[][]; if (!W) return; let w = .1;
+    for (let i = 0; i < 4 && i < v.hubs.length; i++) { const E = v.hubs[i].elements, R = W[i]?.[3] || .33; w = Math.max(w, (W[i]?.[4] || .22) / 2 + .012); FP[0] = E[12]; FP[1] = E[13]; FP[2] = E[14]; v.toWorld(FP, FV); FA.set(E[0], E[1], E[2]).applyQuaternion(v.q); e.wheels.push({ x: FV.x, y: FV.y, z: FV.z, ax: FA.x, ay: FA.y, az: FA.z, R: R * 1.004, w: show ? this.reelV / R : k.w[i].w }); } e.wheelW = w;
   }
   /** the usual time from picture to picture, s */ dtA = .016;
   frame(dt: number) { this.dtA += (dt - this.dtA) * .08; this.tick(dt); if (!this.blind || this.peek > 0) { this.peek--; this.e.render(dt); } }

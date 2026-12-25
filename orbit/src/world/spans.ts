@@ -15,7 +15,7 @@ const FS = LIT + `in vec3 vP, vR; flat in vec3 vN; flat in float vC; layout(loca
 const SEC = 8192;
 export class Spans {
   private list: { x: number; z: number; m: THREE.Mesh }[] = []; private fr = new THREE.Frustum(); private M = new THREE.Matrix4(); private box = new THREE.Box3(); private inn = { value: 400 };
-  constructor(private e: Engine) { void this.load(); e.onUpdate.push(() => this.update()); }
+  constructor(private e: Engine) { void this.load(); e.onWorld.push(() => this.update()); }
   private async load() {
     try {
       const a = await fetchPack(new URL(BASE + 'spans.json', location.href).href), n = new DataView(a.buffer, a.byteOffset).getUint32(0, true), raw = inflateSync(a.subarray(16)), f = new Float32Array(raw.buffer.slice(raw.byteOffset, raw.byteOffset + n * 32)), by = new Map<string, number[]>();

@@ -134,13 +134,13 @@ void main(){
 const HFRAG = `precision highp float; in vec3 vP; uniform float uBase; out vec4 o; void main(){ o = vec4(vP.y-uBase, -9999., 0., 1.); }`;
 const DFRAG = `precision mediump float; out vec4 o; void main(){ o = vec4(1.); }`;
 // ------------------------------------------------------------------ roads
-const ROADV = PREC + CURVE + /* glsl */ `
+export const ROADV = PREC + CURVE + /* glsl */ `
 in vec4 aA; in vec4 aB; uniform float uCamAlt; out vec3 vP; out vec3 vR; out vec4 vA; flat out vec4 vB;
 void main(){
   vP = modelMatrix[3].xyz+position; vR = curve(vP,uCamAlt); vA = vec4(aA.xy/64., aA.zw/16.); vB = aB; float d = length(vP);
   vec4 c = projectionMatrix*viewMatrix*vec4(vR,1.); float k = .0006+aB.z*.00022+.005*smoothstep(120.,1500.,d); vec4 q = projectionMatrix*viewMatrix*vec4(vR*(1.-k),1.); c.z = q.z/q.w*c.w; gl_Position = c;
 }`;
-const ROADF = LIT + /* glsl */ `
+export const ROADF = LIT + /* glsl */ `
 in vec3 vP; in vec3 vR; in vec4 vA; flat in vec4 vB; layout(location=0) out vec4 o;
 const float LT[7] = float[7](4.,4.,4.,2.,2.,2.,1.); const float LO[7] = float[7](2.,2.,2.,2.,1.,1.,1.); const float LW[7] = float[7](3.5,3.4,3.3,3.25,3.1,2.7,4.4);
 float ln(float x, float c, float w, float f){ return saturate((w*.5+f*.5-abs(x-c))/f)*min(1.,w/f*1.2); }

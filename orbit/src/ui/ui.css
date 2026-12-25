@@ -176,6 +176,8 @@ position:fixed;inset:0;z-index:5;color:var(--bone);font:500 calc(14px*var(--k))/
 @media (max-height:520px) and (min-aspect-ratio:1/1){.mw{min-height:calc(86px*var(--k))}.mw .wd{font-size:min(calc(62px*var(--k)),calc(360px*var(--k)/(var(--n)*.47)))}.go{height:calc(56px*var(--k));margin-top:calc(11px*var(--k));margin-bottom:calc(9px*var(--k))}.title .lw{font-size:calc(38px*var(--k))}.words button{height:calc(46px*var(--k))}.words b{font-size:calc(33px*var(--k));line-height:calc(46px*var(--k))}.cats button{height:calc(38px*var(--k))}.tk{margin-top:calc(8px*var(--k))}}
 
 /* ---------------------------------------------------------------- through the cloud, between the deck and the road */
+.blink{position:absolute;inset:0;z-index:7;background:var(--ink);pointer-events:none;animation:blink .42s ease-out both}
+@keyframes blink{0%,18%{opacity:1}to{opacity:0}}
 .vap{position:absolute;inset:0;overflow:hidden;opacity:0;visibility:hidden;pointer-events:none;background:linear-gradient(180deg,#6F8498,#8FA2B2 46%,#5E7182)}
 .vap.on{visibility:visible}
 .vap i{position:absolute;inset:-30%;opacity:0;background:radial-gradient(28% 20% at 26% 34%,rgba(236,242,247,.62),transparent 74%),radial-gradient(34% 24% at 74% 62%,rgba(226,234,241,.5),transparent 72%),radial-gradient(24% 30% at 58% 20%,rgba(72,92,112,.5),transparent 74%),radial-gradient(30% 22% at 34% 80%,rgba(70,88,106,.46),transparent 72%),radial-gradient(20% 14% at 84% 26%,rgba(244,248,251,.5),transparent 76%)}
@@ -286,7 +288,7 @@ position:fixed;inset:0;z-index:5;color:var(--bone);font:500 calc(14px*var(--k))/
 @media (max-height:520px) and (min-aspect-ratio:1/1){.whr{--ft:calc(70px*var(--k) + var(--b)*.6)}.whr header{gap:calc(18px*var(--k));padding-bottom:calc(24px*var(--k))}.whr header .gt b{font-size:calc(25px*var(--k))}.whr header .gt small{display:none}.whr header .rg{gap:calc(18px*var(--k))}.wh b{font-size:calc(15.5px*var(--k))}.wh.on b{font-size:calc(19px*var(--k))}.wh small{font-size:calc(11.5px*var(--k))}.whm{height:calc(52px*var(--k));width:calc(318px*var(--k));grid-template-columns:calc(92px*var(--k)) minmax(0,1fr) auto}.whm img{width:calc(98px*var(--k));height:calc(58px*var(--k))}.whm b{font-size:calc(23px*var(--k))}.whr .whg{height:calc(50px*var(--k));width:calc(168px*var(--k))}.whr footer{padding-bottom:calc(var(--b)*.6)}.whx button{padding-bottom:calc(8px*var(--k))}.whx button>.ic{display:none}}
 
 /* ---------------------------------------------------------------- back from elsewhere: the world stands still, two words and four pictures */
-.pau{position:absolute;inset:0;z-index:5;pointer-events:auto;display:flex;flex-direction:column;justify-content:space-between;padding:var(--t) var(--r) var(--b) var(--l);background:linear-gradient(180deg,rgba(11,14,20,.66),rgba(11,14,20,.06) 34%,rgba(11,14,20,.12) 46%,rgba(11,14,20,.9) 82%,#0B0E14);transition:opacity .22s}
+.pau{position:absolute;inset:0;z-index:5;pointer-events:auto;display:flex;flex-direction:column;justify-content:space-between;padding:var(--t) var(--r) var(--b) var(--l);background:linear-gradient(180deg,rgba(11,14,20,.84),rgba(11,14,20,.5) 17%,rgba(11,14,20,.17) 36%,rgba(11,14,20,.26) 48%,rgba(11,14,20,.72) 63%,rgba(11,14,20,.95) 80%,#0B0E14 92%);transition:opacity .22s}
 .pau.off{opacity:0;pointer-events:none;visibility:hidden;transition:opacity .22s,visibility 0s .22s}
 .pau.off *{pointer-events:none!important}
 .pt small{display:flex;align-items:center;gap:calc(9px*var(--k));font-weight:700;font-size:calc(13px*var(--k));text-shadow:var(--sh)}
@@ -908,6 +910,11 @@ kbd{font:800 calc(12.5px*var(--k))/calc(21px*var(--k)) Sai,sans-serif;min-width:
 .looks b{font-weight:700;font-size:calc(13.5px*var(--k))}
 .looks.n3{grid-template-columns:repeat(3,1fr);gap:calc(11px*var(--k))}
 .looks.n3 button{grid-template-columns:1fr;align-content:start}
+.looks.rs{grid-template-columns:repeat(auto-fill,minmax(calc(150px*var(--k)),1fr))}
+.looks.rs button{grid-template-columns:1fr;gap:calc(1px*var(--k))}
+.looks .ph{aspect-ratio:16/9;background:#141A24}
+.looks .ph img{display:block;width:100%;height:100%;object-fit:cover;transform:skewX(6deg) scale(1.14)}
+.looks.rs b{font:800 calc(17px*var(--k))/1.05 Sai,sans-serif;letter-spacing:.02em}
 .looks .cv{display:grid;place-items:center;aspect-ratio:132/74;background:linear-gradient(180deg,#2F5E8E,#8FB4CC 58%,#4C5F4A 60%,#26332A)}
 .looks .cv canvas{max-width:88%;max-height:86%;transform:skewX(6deg)}
 .looks small{font-size:calc(11.5px*var(--k));color:var(--dim)}
