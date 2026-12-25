@@ -21,7 +21,7 @@ export type Tune = Record<string, number>;
 const COMP = Object.keys(TYRES), D = Math.PI / 180, RPM = 30 / Math.PI;
 export const compName = (i: number) => TYRES[COMP[i]].n;
 export function stock(s: CarSpec): Tune { const t: Tune = {}; for (const d of TUNES) t[d.k] = d.d; t.comp = COMP.indexOf(s.tyre); t.pf = t.pr = s.press; t.cf = +(s.camber[0] / D).toFixed(1); t.cr = +(s.camber[1] / D).toFixed(1); t.tf = +(s.toe[0] / D).toFixed(2); t.tr = +(s.toe[1] / D).toFixed(2); t.bb = Math.round(s.bias * 100); t.df = Math.round(s.lock[0] * 100); t.dr = Math.round(s.lock[1] * 100); t.dc = Math.round((s.drv === 0 ? 1 : s.drv === 1 ? 0 : s.split) * 100); return t; }
-export interface Assist { abs: number; tc: number; esc: number; steer: number; auto: boolean; /** drift mode: wheels follow the slide, wheelspin and angle are kept in hand */ drift?: boolean }
+export interface Assist { abs: number; tc: number; esc: number; steer: number; auto: boolean; /** drift mode: wheels follow the slide, wheelspin and angle are kept in hand */ drift?: boolean; /** limited-slip differentials at work; false = open */ lsd?: boolean }
 const gq: Ground = { y: 0, nx: 0, ny: 1, nz: 0, s: 0, w: 0 };
 export class Car {
   b = new Body(); w: Wheel[] = []; tune: Tune; thr = 0; brk = 0; st = 0; hb = 0; clutchIn = 0; /** all-wheel holding brake, 0..1 */ hold = 0; as: Assist = { abs: 1, tc: 1, esc: 1, steer: 1, auto: true };
@@ -100,7 +100,7 @@ export class Car {
     this.we = Math.max(this.on ? 20 : 0, this.we + (Te - Tc) / s.Ie * h); const Td = Tc * r * (Tc * r * V >= 0 ? s.eff : 1 / s.eff);
     // differentials: input split, plus friction that ties the outputs together
     let Tf = Td * sp, Tr = Td * (1 - sp); if (s.drv === 2 && s.lock[2] > 0 && !this.as.drift) { const c = clamp((wR - wF) * .4 / (h * ((a(0) + a(1)) / 4 + (a(2) + a(3)) / 4)), -1, 1) * 0 + clamp((wR - wF) * .25 / (h * (a(0) + a(1) + a(2) + a(3)) / 4), -1e5, 1e5), m = 60 + s.lock[2] * (Math.abs(Td) * .75 + 500); const q = clamp(c, -m, m); Tf += q; Tr -= q; }
-    const ax = (i: number, T: number, lk: number) => { const l = w[i], k = w[i + 1], m = 25 + lk * (Math.abs(T) * .6 + 260), q = clamp((l.w - k.w) * .3 / (h * (1 / l.I + 1 / k.I)), -m, m); return [T / 2 - q, T / 2 + q]; }; const [t0, t1] = ax(0, Tf, s.drv === 1 ? 0 : t.df / 100), [t2, t3] = ax(2, Tr, s.drv === 0 ? 0 : Math.max(this.as.drift ? .8 : 0, t.dr / 100));
+    const ax = (i: number, T: number, lk: number) => { const l = w[i], k = w[i + 1], m = 25 + lk * (Math.abs(T) * .6 + 260), q = clamp((l.w - k.w) * .3 / (h * (1 / l.I + 1 / k.I)), -m, m); return [T / 2 - q, T / 2 + q]; }; const ls = this.as.lsd !== false, [t0, t1] = ax(0, Tf, s.drv === 1 || !ls ? 0 : t.df > 2 || s.drv !== 0 ? t.df / 100 : .35), [t2, t3] = ax(2, Tr, s.drv === 0 || !ls ? 0 : Math.max(this.as.drift ? .8 : 0, t.dr > 2 ? t.dr / 100 : .35));
     const bf = brk * this.brT * t.bb / 200, br = brk * this.brT * (1 - t.bb / 100) / 2, hb = this.hb * this.brT * .42; const bl = this.bl; this.absOn = bf > bl[0] || bf > bl[1] || br > bl[2] || br > bl[3]; const bt = this.bt; w[0].spin(t0, Math.min(bf + this.eb[0] * this.brT * .3, bl[0]) + Math.min(bt[0], Math.abs(t0) * 1.02), h); w[1].spin(t1, Math.min(bf + this.eb[1] * this.brT * .3, bl[1]) + Math.min(bt[1], Math.abs(t1) * 1.02), h); w[2].spin(t2, Math.min(br + this.eb[2] * this.brT * .22, bl[2]) + hb + Math.min(bt[2], Math.abs(t2) * 1.02), h); w[3].spin(t3, Math.min(br + this.eb[3] * this.brT * .22, bl[3]) + hb + Math.min(bt[3], Math.abs(t3) * 1.02), h);
   }
 }

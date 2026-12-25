@@ -38,11 +38,11 @@ export class Pilot {
 /** what an examiner would write down about a landing */
 export interface Score { grade: string; score: number; fpm: number; kt: number; ref: number; off: number; zone: number; g: number; bank: number; bounces: number; roll: number; field: string; name: string; on: boolean; hurt: boolean; x: number; z: number }
 export class Judge {
-  private s: Score | null = null; private t = 0; private air = 0; last: Score | null = null;
+  private s: Score | null = null; private t = 0; private air = 0; last: Score | null = null; /** a touch only counts after a real flight, not after being set down */ flown: () => boolean = () => true;
   constructor(private p: Plane, private ends: () => End[]) { p.onTouch = () => this.touch(); }
   reset() { this.s = null; this.t = 0; }
   private touch() {
-    const p = this.p, T = p.touch!; if (this.s) { this.s.bounces++; this.s.fpm = Math.max(this.s.fpm, T.vs * FPM); this.air = 0; return; } let b = 1e9, e: End | null = null, r: Rel | null = null; for (const q of this.ends()) { const k = Pilot.rel(p, q); if (k.s > 400 || k.s < -q.len - 60 || Math.abs(k.l) > 400) continue; const c = Math.abs(k.l) + Math.abs(k.d) * 900; if (c < b) { b = c; e = q; r = k; } }
+    const p = this.p, T = p.touch!; if (!this.s && !this.flown()) return; if (this.s) { this.s.bounces++; this.s.fpm = Math.max(this.s.fpm, T.vs * FPM); this.air = 0; return; } let b = 1e9, e: End | null = null, r: Rel | null = null; for (const q of this.ends()) { const k = Pilot.rel(p, q); if (k.s > 400 || k.s < -q.len - 60 || Math.abs(k.l) > 400) continue; const c = Math.abs(k.l) + Math.abs(k.d) * 900; if (c < b) { b = c; e = q; r = k; } }
     this.s = { grade: '', score: 0, fpm: T.vs * FPM, kt: T.v * KT, ref: p.s.vref * KT, off: r ? r.l : 0, zone: r ? -r.s : 0, g: T.g, bank: T.b / D2R, bounces: 0, roll: 0, field: e?.field || '', name: e?.name || '', on: !!e && Math.abs(r!.l) < e.w / 2 + 3 && r!.s < 25, hurt: false, x: T.x, z: T.z }; this.end = e; this.t = this.air = 0;
   }
   end: End | null = null;

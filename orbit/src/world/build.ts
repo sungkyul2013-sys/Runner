@@ -53,7 +53,7 @@ export function ear(p: ArrayLike<number>, o: number, n: number, out: number[], b
       out.push(base + v[(i - 1 + v.length) % v.length], base + v[(i + 1) % v.length], base + v[i]); v.splice(i, 1); ok = true; break; } if (!ok) break; }
   if (v.length === 3) out.push(base + v[0], base + v[2], base + v[1]);
 }
-export interface ChunkOut { box: Uint16Array; nBox: number; pP: Uint16Array; pI: Uint32Array; ob: Float32Array; po: Float32Array; pn: Uint16Array; rP: Float32Array; rA: Int16Array; rB: Uint8Array; rI: Uint32Array; rMain: number; eM: Float32Array; eP: Float32Array; pr: Float32Array; lo: number; hi: number }
+export interface ChunkOut { box: Uint16Array; nBox: number; pP: Uint16Array; pI: Uint32Array; ob: Float32Array; po: Float32Array; pn: Uint16Array; rP: Float32Array; rA: Int16Array; rB: Uint8Array; rI: Uint32Array; rMain: number; eM: Float32Array; eP: Float32Array; pr: Float32Array; lo: number; hi: number; /** what the roads really reach: x0, z0, x1, z1 inside and beyond the square */ bx: number[] }
 const C16 = (v: number) => v < 0 ? 0 : v > 65535 ? 65535 : v;
 const H8 = (v: number) => 2.2 * Math.exp(v * .0212);
 /** street heights spread over the lots beside them (12 m), so doors, kerbs and yards meet. Same rule as the terrain carver. */
@@ -156,7 +156,8 @@ export function buildChunk(C: Cell, k: number, h: Float32Array, veg: Uint8Array,
   const g = new HG(h), u = (x: number, z: number) => { const i = Math.min(63, Math.max(0, Math.floor(x / 16))), j = Math.min(63, Math.max(0, Math.floor(z / 16))); let s = 0; for (let b = -2; b <= 2; b += 2) for (let a = -2; a <= 2; a += 2) s += veg[Math.min(63, Math.max(0, j + b)) * 64 + Math.min(63, Math.max(0, i + a))]; return 1 - s / 9 / 255; };
   const mk = full ? new Mask(C, k, g) : null, o = { ...buildings(C, k, g, false, mk), ...(full ? roads(C, k, g, u, false, mk) : C.byCh[k].some((i) => C.edges[i].f === 1) ? roads(C, k, g, u, true) : EMPTY) } as ChunkOut;
   // the box the chunk is culled by has to hold its roads too: a pass road or a high bridge has no house beside it
-  for (let i = 2; i < o.eP.length; i += 4) { const y = o.eP[i]; if (y - 14 < o.lo) o.lo = y - 14; if (y + 12 > o.hi) o.hi = y + 12; } return o;
+  for (let i = 2; i < o.eP.length; i += 4) { const y = o.eP[i]; if (y - 14 < o.lo) o.lo = y - 14; if (y + 12 > o.hi) o.hi = y + 12; }
+  /* and to the sides: a road belongs to the square its middle lies in, and may run on for hundreds of metres */ const bx = [0, 0, CH, CH], P = o.rP; for (let i = 0; i < P.length; i += 3) { const x = P[i], z = P[i + 2]; if (x < bx[0]) bx[0] = x; if (z < bx[1]) bx[1] = z; if (x > bx[2]) bx[2] = x; if (z > bx[3]) bx[3] = z; } o.bx = bx; return o;
 }
 export const CELLS = new Map<string, Cell>();
 /** one file per cell: ["roads","buildings"], either may be empty */
