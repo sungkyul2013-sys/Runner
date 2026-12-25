@@ -54,7 +54,7 @@ a_, f_ = shots.F['08']; F['T4'] = ('scene2', {**a_, 'suns': [[152, 19], [205, 14
 # T5 the camera sinks from the red lake to its edge, and the edge is the horizon of the evening
 g_, a_, f_ = F['B12']; F['T5a'] = (g_, {**a_, 'eye': [-3.4, -15.5, 15.], 'at': [.3, .8, 0.], 'lens': 26, 'fnear': 6., 'frmax': 40, 'fstop': 4.}, f_); F['T5b'] = (g_, {**a_, 'eye': [-2.3, -8.6, 4.4], 'at': [.25, .5, .6], 'lens': 28, 'fnear': 3., 'frmax': 24, 'fstop': 2.8}, f_)
 # T6 from the hand to the man on the full stop in one move
-g_, a_, f_ = F['B13']; F['T6'] = (g_, {**a_, 'lead': .9, 'man': dict(take='gale_0', at=[.1, 0.], yaw=12, frame=35, power=.35), 'push': .5, 'step': .00010}, f_)
+g_, a_, f_ = F['B13']; F['T6'] = (g_, {**a_, 'lead': .9, 'man': dict(take='gale_0', at=[.00012, 0.], yaw=12, frame=35, power=.35), 'push': .5, 'step': .00010}, f_)
 # T7 the sheet closes over the light: the upper half comes down, and what is left is the dark of the pocket (then B03 / A01)
 g_, a_, f_ = F['B15']; F['T7'] = (g_, {**a_, 'lift': 150.}, f_)
 

@@ -268,6 +268,7 @@ def carpentry(s, seed=3):
     e = tr.end; a, b, h = -.50, .42, 1.30
     for x in (a, b): W.board(w3(x, e - .02, -.2), w3(x + .01, e, h), ax * -1, .155, .150, d=.014, wear=.22, bend=.004)
     W.board(w3(-1.30, e - .015, h + .075), w3(1.42, e + .02, h + .085), ax * -1, .165, .160, d=.014, wear=.22, bend=.005)
+    W.board(w3(-1.40, e + .125, h + .185), w3(1.50, e + .130, h + .180), ax * -1, .25, .030, d=.013, bend=.004)                     # closes the chink between lintel and roof
     for x0, x1 in ((-1.42, a - .06), (b + .06, 1.55)):
         z = .10
         while z < h - .02: hgt = r.uniform(.135, .165); W.board(w3(x0, e + .055, z + hgt / 2), w3(x1, e + .05, z + hgt / 2 + r.normal(0, .006)), ax * -1, hgt - .006, .028, d=.013, bend=.004, chew=.004); z += hgt
