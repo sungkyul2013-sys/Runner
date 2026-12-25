@@ -1,6 +1,6 @@
 /** Gathers what the published page needs: node tools/pub.mjs DATA_DIR [--cells]. Roads and buildings of a cell become one file (--cells writes them into DATA_DIR), everything goes to orbit/dist/p, and the list of what changed since the last upload is printed in calls of at most 60 MB. */
 import { readdirSync, readFileSync, writeFileSync, mkdirSync, existsSync, statSync, copyFileSync, rmSync } from 'node:fs'; import { createHash } from 'node:crypto'; import { dirname, join } from 'node:path'; import { fileURLToPath } from 'node:url';
-const D = join(dirname(fileURLToPath(import.meta.url)), '..'), S = process.argv[2], P = join(D, 'dist/p'), LOG = join(D, 'dist/uploaded.json'); mkdirSync(P, { recursive: true });
+const D = join(dirname(fileURLToPath(import.meta.url)), '..'), S = process.argv[2], P = join(D, 'dist/p'), LOG = join(D, 'tools/uploaded.json'); mkdirSync(P, { recursive: true });
 /** not needed by the page yet */
 const SKIP = new Set(['v_xb70.json', 'v_heli.json', 'v_police.json', 'v_boat.json', 'v_ski.json', 'v_racer.json']);
 const all = readdirSync(S), str = (f) => { const t = readFileSync(join(S, f), 'utf8'); return t.slice(t.indexOf('"') + 1, t.lastIndexOf('"')); };
