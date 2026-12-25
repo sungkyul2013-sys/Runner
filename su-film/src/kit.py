@@ -112,10 +112,26 @@ def brace_path(s, sg, J_, H):
     P = taut(P, N, H); P = over(P, N, J_, lift=lf); P = P + N * press(P, N, H, .0016)[:, None]; P = over(P, N, J_, lift=.0006, rounds=1); P = np.c_[tuple(np.convolve(np.r_[[P[0, j]] * 3, P[:, j], [P[-1, j]] * 3], np.array([1, 3, 6, 7, 6, 3, 1]) / 27., 'valid') for j in range(3))]; return P, calm(N, 4)
 
 
+def webstrap(s, name, C, N, width, thick, mat, H, cloth=None, cols=17):
+    """A woven strap that gives way under every single finger lying on it (each finger on top of the strap, never through it); the cloth beneath gives way with it."""
+    T = nrm(np.gradient(C, axis=0)); B = nrm(np.cross(T, N)); N = nrm(np.cross(B, T)); n = len(C); u = np.linspace(-1, 1, cols); G = C[:, None] + B[:, None] * (u * width / 2)[None, :, None]; top = thick / 2 * (1.12 - .10 * np.exp(-(u / .5) ** 2) - .9 * np.clip(np.abs(u) - .93, 0, 1) / .07); push = np.zeros((n, cols))
+    if len(H):
+        flat = G.reshape(-1, 3); Nf = np.repeat(N, cols, 0)
+        for i, L in enumerate(cKDTree(H).query_ball_point(flat + Nf * .002, .019)):
+            if L:
+                q = H[L] - flat[i]; h = q @ Nf[i]; k = np.linalg.norm(q - np.outer(h, Nf[i]), axis=1) < .0048
+                if k.any(): push.flat[i] = min(0., float(h[k].min()) - top[i % cols] - .0007)
+        from scipy.ndimage import gaussian_filter, minimum_filter; push = np.minimum(push, gaussian_filter(minimum_filter(push, (3, 3)), (2.2, 1.1))); print(name, 'gives way under the hand by up to', round(-push.min() * 1000, 1), 'mm', flush=True)
+    up, lo = G + N[:, None] * (top[None] + push)[..., None], G + N[:, None] * (push - top[None])[..., None]; V = np.concatenate([up, lo[:, ::-1]], 1); k = V.shape[1]; i = np.arange(n * k).reshape(n, k); j = np.roll(i, -1, 1); f = np.stack([i[:-1], j[:-1], j[1:], i[1:]], -1).reshape(-1, 4)[:, ::-1]; l = np.r_[0, np.cumsum(np.linalg.norm(np.diff(C, axis=0), axis=1))]; U = np.stack([np.repeat(l[:, None], k, 1), np.broadcast_to(np.r_[u, u[::-1]][None] * width / 2, (n, k))], -1).reshape(-1, 2); o = mesh_obj(name, Z(V.reshape(-1, 3)), f, mat, U[f].reshape(-1, 2)); set_attr(o, 'stitch', np.zeros(n * k))
+    if cloth is not None and len(H):
+        me = cloth.data; W = np.empty(len(me.vertices) * 3, np.float32); me.vertices.foreach_get('co', W); W = W.reshape(-1, 3).astype(float); Y = np.c_[W[:, 0], W[:, 2], -W[:, 1]]; a, b = G.reshape(-1, 3).min(0) - .02, G.reshape(-1, 3).max(0) + .02; I = np.nonzero(((Y > a) & (Y < b)).all(1))[0]; q, j_ = cKDTree(G.reshape(-1, 3)).query(Y[I], distance_upper_bound=.016); ok = np.isfinite(q); I, j_ = I[ok], j_[ok]; r = Y[I] - G.reshape(-1, 3)[j_]; h = (r * np.repeat(N, cols, 0)[j_]).sum(1); lat = np.linalg.norm(r - h[:, None] * np.repeat(N, cols, 0)[j_], axis=1); lim = push.ravel()[j_] - top[j_ % cols] - .0005; d = np.where((lat < .0035) & (push.ravel()[j_] < -.0002) & (h < .010), np.minimum(lim - h, 0.), 0.); Y[I] += np.repeat(N, cols, 0)[j_] * d[:, None]; W = np.c_[Y[:, 0], -Y[:, 2], Y[:, 1]].astype(np.float32); me.vertices.foreach_set('co', W.ravel()); me.update(); print(name, 'cloth beneath gives way', int((d < 0).sum()), 'points, most', round(-d.min() * 1000, 1), 'mm', flush=True)
+    return o
+
+
 def braces(s):
     """Straps from the belt over the shoulders, crossing low on the back; the hands that hold him lie on them."""
     y0 = uniform2.WEAR['south']['belt'] + .022; m = S2.webbing('brace', (.150, .135, .080), .0026, .25); H = hands_of(s); J_ = s.d[s.who + '_jacket_X'].astype(float)
-    for sg in (1, -1): P, N = brace_path(s, sg, J_, H); o = S2.ribbon(f'{s.who}_brace{sg}', P, N, .036, .0026, m); set_attr(o, 'low', np.full(len(o.data.vertices), .05)); s.o.append(o)
+    for sg in (1, -1): P, N = brace_path(s, sg, J_, H); o = webstrap(s, f'{s.who}_brace{sg}', P, N, .036, .0026, m, H, next((q for q in s.o if q.name.startswith(f'{s.who}_jacket')), None)); set_attr(o, 'low', np.full(len(o.data.vertices), .05)); s.o.append(o)
     s.brace_at = y0
 
 

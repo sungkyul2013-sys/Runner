@@ -48,16 +48,25 @@ def _stamp(H, B, S, cell, C, amp, ph):
 
 
 class Hill:
-    def __init__(s, sheet, box=(-150., 170., -110., 290.), cell=.125, seed=7, density=1., big=2.1):
+    def __init__(s, sheet, box=(-150., 170., -110., 290.), cell=.125, seed=7, density=1.55, big=2.1, expo=2.35, rmin=.62, rmax=3.6):
         """box: the part of the hill kept in detail."""
         s.sh, s.cell, s.box = sheet, cell, box; x0, x1, y0, y1 = box; nx, ny = int((x1 - x0) / cell), int((y1 - y0) / cell); rng = np.random.default_rng(seed); X, Y = np.meshgrid(x0 + cell * np.arange(nx, dtype=np.float32), y0 + cell * np.arange(ny, dtype=np.float32)); shp = (ny, nx); H = np.zeros(shp, np.float32) + noise(shp, cell, 11., 4, seed + 1) * .22 + noise(shp, cell, 2.2, 4, seed + 2) * .055; B, S = np.zeros(shp, np.float32), np.zeros(shp, np.float32)
-        area = (x1 - x0) * (y1 - y0); n = int(area / 11. * density); R = np.clip(.75 * (1 - rng.random(n)) ** (-1 / 1.9), .75, 6.2); cx, cy = rng.uniform(0, x1 - x0, n), rng.uniform(0, y1 - y0, n); dens = noise((ny // 40 + 2, nx // 40 + 2), 5., 60., 3, seed + 3); keep = dens[(cy / cell / 40).astype(int), (cx / cell / 40).astype(int)] > rng.uniform(-2.4, .8, n); R, cx, cy = R[keep], cx[keep], cy[keep]
+        area = (x1 - x0) * (y1 - y0); n = int(area / 11. * density); R = np.clip(rmin * (1 - rng.random(n)) ** (-1 / expo), rmin, rmax); cx, cy = rng.uniform(0, x1 - x0, n), rng.uniform(0, y1 - y0, n); dens = noise((ny // 40 + 2, nx // 40 + 2), 5., 60., 3, seed + 3); keep = dens[(cy / cell / 40).astype(int), (cx / cell / 40).astype(int)] > rng.uniform(-2.4, .8, n); R, cx, cy = R[keep], cx[keep], cy[keep]
         d = sheet.ink((cx + x0) / M * .8, (cy + y0) / M * .8) * M; q = d > -R * 1.15; R = np.where(q, np.minimum(R, 1.5), R); w = (np.hypot(cx + x0, cy + y0) > 7. + R) & ((d < -R - 1.6) | (rng.random(len(R)) < .22)); R, cx, cy = R[w], cx[w], cy[w]; fr = rng.random(len(R)) ** 1.5; C = np.c_[cx, cy, R, R * rng.uniform(.30, .50, len(R)) * (.35 + .65 * fr), R * rng.uniform(.07, .15, len(R)) * (.35 + .65 * fr), fr][np.argsort(fr)]
         dots = np.array([[(q[0] - sheet.o[0]) * M, -(q[1] - sheet.o[1]) * M] for q in sheet.dots[:, :2]]); s.dots = dots; own = [[x - x0, y - y0, 1.75, .95, .26, .8] for x, y in dots[:-1]]; C = np.r_[C, own, [[-x0, -y0, big, 1.42, .36, 1.]]]; K = 5; amp = rng.normal(0, 1, (len(C), K)) * .085 / np.arange(1, K + 1) ** .55; amp[-1] *= .7; _stamp(H, B, S, cell, C.astype(np.float64), amp, rng.uniform(0, 6.28, (len(C), K))); s.C = C
         # trenches: dug along the pen strokes, revetted, half fallen in
         d = sheet.ink(X / M * .8, Y / M * .8) * M
         for x, y in dots: k = np.hypot(X - x, Y - y); d = np.where(k < 3.4, np.minimum(d, k - 6.), d)
         d = d + .46 + noise(shp, cell, 5.5, 4, seed + 5) * .17; dep = 2.0 + .35 * noise(shp, cell, 18., 3, seed + 6); wall = ss(-.10, .42, d); bank = ((.27 + .30 * noise(shp, cell, 4.2, 4, seed + 7)).clip(.02) + (.13 * noise(shp, cell, .8, 3, seed + 9)).clip(-.05)) * np.exp(-((d + .95) / (.95 + .3 * noise(shp, cell, 7., 2, seed + 10))) ** 2) * (d < .1); H += bank - dep * wall; H += noise(shp, cell, .9, 3, seed + 8) * (.030 + .075 * np.exp(-((d + .8) / .8) ** 2)); s.H, s.B, s.S, s.d = H, B, S, d.astype(np.float32); s.dug = (ss(-2.6, -.5, d) * (1 - wall)).astype(np.float32); s.deep = wall
+    FOLD = (14.4, 144.4); RULE0, RULE = 253.2, 18.34
+    def track(s, x, y):
+        """The supply track: how much the ground is worn (0..1) and how deep the two ruts are. It runs exactly where the page was folded."""
+        x, y = np.asarray(x, np.float32), np.asarray(y, np.float32); out = np.zeros(np.shape(x), np.float32); rut = np.zeros(np.shape(x), np.float32)
+        for q, along, off in ((x, y, s.FOLD[0]), (y, x, s.FOLD[1])):
+            d = q - off; k = np.abs(d) < 6.
+            if not k.any(): continue
+            u, v = along[k], d[k] + .55 * fbm(along[k], 0 * along[k], 31., 3, 131) + .16 * fbm(along[k], 0 * along[k], 5., 2, 132); n = fbm(x[k], y[k], 1.7, 3, 133); m = 1 - ss(1.05, 1.95, np.abs(v) + .35 * n); r = np.exp(-((np.abs(v) - .74 - .08 * n) / .17) ** 2); out[k] = np.maximum(out[k], m * (.72 + .28 * r)); rut[k] = np.maximum(rut[k], r * m)
+        return out, rut
     def large(s, x, y):
         """The mountain itself: a bare spur with gullies, then ridge behind ridge."""
         x, y = np.asarray(x, np.float32), np.asarray(y, np.float32); r = np.hypot(x, y); u = x / 420.; top = 34. * np.exp(-(u * u)) + .0; along = -.055 * np.minimum(y, 0) * 0; spur = top - 46. * ss(250., 1050., np.abs(x) + .25 * np.maximum(-y, 0)) - 30. * ss(330., 900., y); g = fbm(x, y, 210., 5, 21, .48) * 9. * ss(60., 420., r) + fbm(x, y, 34., 3, 22) * 1.1 * ss(20., 140., r)
@@ -72,6 +81,6 @@ class Hill:
             s.T = [I[:n - w, :n - w] for I in (H, B, S)]
         n = s.T[0].shape[0]; u, v = np.mod(np.asarray(x) / .5, n).astype(np.float32), np.mod(np.asarray(y) / .5, n).astype(np.float32); return [cv2.remap(I, u, v, cv2.INTER_LINEAR, borderMode=cv2.BORDER_WRAP).reshape(np.shape(x)) for I in s.T]
     def z(s, x, y):
-        r = np.hypot(x, y); k = s.inside(x, y); h, b, c = s.rough(x, y); f = 1 - ss(700., 1500., r); return s.large(x, y) + s._r(s.H, x, y, cv2.INTER_CUBIC) * k + h * (1 - k) * f
+        r = np.hypot(x, y); k = s.inside(x, y); h, b, c = s.rough(x, y); f = 1 - ss(700., 1500., r); return s.large(x, y) + s._r(s.H, x, y, cv2.INTER_CUBIC) * k + h * (1 - k) * f - .10 * s.track(x, y)[1] * k
     def attrs(s, x, y):
-        k = s.inside(x, y); h, b, c = s.rough(x, y); r = np.hypot(x, y); f = 1 - ss(900., 1900., r); g = lambda I, J=0.: (s._r(I, x, y) * k + J * (1 - k)) * f; return [('bowl', g(s.B, b)), ('burnt', g(s.S, c)), ('dug', g(s.dug)), ('deep', g(s.deep)), ('green', ss(500., 1700., r))]
+        k = s.inside(x, y); h, b, c = s.rough(x, y); r = np.hypot(x, y); f = 1 - ss(900., 1900., r); g = lambda I, J=0.: (s._r(I, x, y) * k + J * (1 - k)) * f; return [('bowl', g(s.B, b)), ('burnt', g(s.S, c)), ('dug', g(s.dug)), ('deep', g(s.deep)), ('green', ss(500., 1700., r)), ('road', s.track(x, y)[0] * k)]

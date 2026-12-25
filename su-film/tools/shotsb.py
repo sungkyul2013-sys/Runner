@@ -29,11 +29,11 @@ F['B08'][1]['earth'] = dict(at=[2., 9., 9.], spread=[11., 7., 6.], n=170, grains
 # 5 the lie that grows out of the page
 F['B05'] = ('scene2', json.load(open('/tmp/claude-0/s/673020358756/scratchpad/work/pop1.json')), dict(exposure=.2, white=8, grain=.007))
 # 10 under the flare: from straight above, the shell hole and the trench that ran into it are the comma of the letter - the same outline, 2 m of hill for every mm
-F['B10'] = ('scene3', dict(shot='pit', above=1, pair='uni3/A3_3.npz', yaw=205, eye=[-.875, -4.26, 46.5], at=[-.875, -4.25, 0.], lens=50, R=19., gap=0,
+F['B10'] = ('scene3', dict(shot='pit', above=1, pair=None, stand=['../uni3/E1_12.npz', .12, -.42, 172], bags={'blown': 34, 'gone': .16}, lamps=[[-.34, -.62, .62, 26., [1., .50, .19], .05]], look={'k': .5}, eye=[-.875, -4.26, 46.5], at=[-.875, -4.25, 0.], lens=50, R=23., gap=0,
     tail=[[.30, -.5, 1.44, 1.32], [.57, -1.62, 1.39, 1.29], [.73, -2.77, 1.17, 1.16], [.74, -3.94, 1.20, 1.14], [.60, -5.06, .99, .98], [.30, -6.18, .91, .92], [-.14, -7.25, .83, .85], [-.72, -8.27, .63, .68], [-1.38, -9.21, .56, .62], [-2.12, -10.09, .42, .50], [-2.91, -10.9, .19, .26]],
-    litter=[0, 5000, 5200, 420, 1300, 0], sun=[152, 19, 11., [1., .97, .84], .35], sky=DUSK, sky_e=.05, sky_tint=[.55, .72, 1.15], water=.012,
+    litter=[0, 2500, 900, 46, 700, 0], sun=[152, 19, 12., [.97, 1., .90], .35], sky=DUSK, sky_e=.16, sky_tint=[.50, .70, 1.20], water=None,
     wire=[[-13.5, 1.0, .3], [-10.4, 2.0, 1.2], [-7.4, 1.4, 2.0], [-4.6, 2.2, .9]], trunks=[[6.6, .8, 2.6, .17, 1, 9], [10.4, -4.4, 3.6, .20, 2, -7], [-8.0, -5.2, 2.4, .15, 3, 14], [12.6, 1.4, 1.7, .14, 4, -12], [-13.2, -7.6, 3.1, .19, 5, 6]],
-    helmet=[1.35, .70, .02, 40, 152, 12]), dict(exposure=.4, white=8, grain=.009, vignette=.35))
+    helmet=[1.35, .70, .02, 40, 152, 12]), dict(exposure=.42, white=8, contrast=1.16, sat=.86, grain=.009, vignette=.55))
 # 11 one drop: seen at its true size
 F['B11'] = ('closeup', dict(shot='reading', man=dict(take='lift_70', at=[0., 0.], yaw=205, power=.35), drops=[dict(npz='D1/005.npz', at=[.0006, .0016], above=.0066)], macro=[.0042, -.0465, .0105], aim=[.0004, .0030, .0036], sharp=[0., 0., .0012], lens=92., fstop=9., sun=[118, 15, 6., LOW, .9], sky_e=.42, step=.00010), dict(exposure=.8, white=7))
 
@@ -43,7 +43,7 @@ a, f = shots.F['11']; F['B12'] = ('scene2', {**a, 'war': dict(trunks=[[-9.5, 17.
 # 15 the letter is folded away: the upper half comes over, the light goes out line by line
 F['B15'] = ('closeup', dict(shot='reading', lift=112., tau=40., halo=.12, sss=.25, through=.42, left=dict(who='south', y=.040), right=dict(who='south', y=.044), sun=[100, 9, 6., LOW, .9], sky_e=.40, dist=.40, rise=.060, lens=50., floor=-.5, look=[-.002, .040], fstop=4.), dict(exposure=.8, white=7))
 # T1 the hill turns over, tile by tile, and its other side is the letter (t = 0, 18, 52, 95, 240)
-F['T1'] = ('scene3', dict(shot='wave', above=280., at=[14., 38.], tile_m=3.2, front=36., t=52., sun=[122, 13, 9., [1., .64, .36], .8], sky=DUSK, sky_e=.42, lens=60, hop=5., stumps_n=260), dict(exposure=.7, white=8, grain=.007))
+F['T1'] = ('scene3', dict(shot='wave', above=280., at=[14., 38.], tile_m=3.2, front=36., t=52., sun=[122, 14, 9.5, [1., .80, .57], .8], sky=DUSK, sky_e=.50, lens=60, hop=6., stumps_n=260, ground={'scrub': 1., 'tone': [.96, .99, 1.]}, paper={'rule': [.16, .22, .40]}), dict(exposure=.72, white=8, contrast=1.08, grain=.007))
 # T3 the field folds itself up out of the sentence (popup.open = 0, .35, .7, 1)
 g_, a_, f_ = F['B05']; F['T3'] = (g_, a_, f_)
 
