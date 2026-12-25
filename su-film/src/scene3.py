@@ -294,4 +294,4 @@ if __name__ == '__main__':
     c = json.loads(sys.argv[sys.argv.index('--') + 1]); t0 = time.time(); s, pose = SHOTS[c['shot']](c); print('built', round(time.time() - t0, 1), 's', flush=True); vol = bool(c.get('smoke') or c.get('volume')); T.settings(s.sc, c.get('w', 960), c.get('spp', 48), c.get('thr', .02), c.get('aspect', 2.388), c.get('bounces', 5), volume=vol, threads=c.get('threads', 0))
     if vol: s.sc.cycles.volume_bounces = c.get('vb', 1)
     if 'border' in c: r = s.sc.render; r.use_border = r.use_crop_to_border = True; r.border_min_x, r.border_max_x, r.border_min_y, r.border_max_y = c['border']
-    for f in c.get('frames', [0]): pose(f); print('frame', f, round(T.shoot(s.sc, c['out'] % f), 1), 's', flush=True)
+    for f in c.get('frames', range(len(c['suns'])) if c.get('suns') else [0]): c.get('suns') and T.aim_sun(*c['suns'][f]); pose(f); print('frame', f, round(T.shoot(s.sc, c['out'] % f), 1), 's', flush=True)

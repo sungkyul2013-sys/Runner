@@ -25,6 +25,11 @@ def sun(sc, az, el, e, col=(1, .93, .84), size=1.2):
     l = bpy.data.lights.new('sun', 'SUN'); l.energy, l.color, l.angle = e, col, math.radians(size); o = bpy.data.objects.new('sun', l); a, h = math.radians(az), math.radians(el); d = Vector((math.cos(a) * math.cos(h), math.sin(a) * math.cos(h), math.sin(h))); o.rotation_euler = d.to_track_quat('Z', 'Y').to_euler(); sc.collection.objects.link(o); return o
 
 
+def aim_sun(az, el, e=None):
+    """The same light standing somewhere else: a flare on its way down, a day going by."""
+    o = bpy.data.objects['sun']; a, h = math.radians(az), math.radians(el); o.rotation_euler = Vector((math.cos(a) * math.cos(h), math.sin(a) * math.cos(h), math.sin(h))).to_track_quat('Z', 'Y').to_euler(); o.data.energy = o.data.energy if e is None else e
+
+
 def lamp(sc, loc, e, col=(1, .55, .22), r=.06, name='lamp'): l = bpy.data.lights.new(name, 'POINT'); l.energy, l.color, l.shadow_soft_size = e, col, r; o = bpy.data.objects.new(name, l); o.location = loc; sc.collection.objects.link(o); return o
 
 
