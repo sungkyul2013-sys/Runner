@@ -2,7 +2,7 @@
   python3 orbit/tools/keep.py save WORK          WORK/src -> orbit/source   (about 4 minutes on 4 cores)
   python3 orbit/tools/keep.py check WORK         compares what is stored with WORK/src
   python3 orbit/tools/keep.py load WORK          orbit/source, orbit/data, orbit/tools/dev -> WORK (src, out2, test scripts, sounds), then prints the next steps
-Heights are kept to 5 cm, coordinates to 1 mm, satellite pictures as WebP (about 2 % per value); everything else is exact."""
+Heights are kept to 5 cm, coordinates to 1 mm, satellite pictures as WebP (3 to 5 % per value); everything else is exact."""
 import sys, os, json, lzma, glob, re, shutil, time
 import numpy as np
 from multiprocessing import Pool
@@ -93,7 +93,7 @@ def load(work):
     names = sorted({n.split('.')[0] for n in ix if not n.startswith('cut_')})
     with Pool(3) as P: P.map(rebuild, [(ix, work+'/src', n) for n in names], chunksize=1)
     np.load(work+'/src/hgrid.npz')['H'].tofile(work+'/hgrid.bin')  # for the tests that run without a browser
-    for f in glob.glob(BOX+'/plain/*'): shutil.copy(f, work+('/out2/' if f.endswith('.idx') else '/src/')+os.path.basename(f))
+    for f in glob.glob(BOX+'/plain/*'): shutil.copy(f, work+('/out2/' if f.endswith('.idx') or os.path.basename(f).startswith('v_') else '/src/')+os.path.basename(f))
     for f in glob.glob(ORB+'/data/*')+glob.glob(ORB+'/assets/pictures/earth/*.webp'):
         n = os.path.basename(f); shutil.copy(f, f'{work}/out2/{n}')
         if re.match(r'c_\d+_\d+\.json$', n):  # the tools keep roads and buildings of a cell apart
@@ -104,7 +104,7 @@ def load(work):
         d = work+top[len(HERE+'/dev'):]; os.makedirs(d, exist_ok=True)
         for f in fs:
             if f.endswith('.pyc'): continue
-            t = open(f'{top}/{f}', errors='surrogateescape').read().replace(OLD, work).replace(OLD[:-2], os.path.dirname(work)); q = f'{d}/{f}'; open(q, 'w', errors='surrogateescape').write(t); os.chmod(q, 0o755)
+            t = open(f'{top}/{f}', errors='surrogateescape').read(); t = re.sub(re.escape(OLD[:-2])+r'(/n\b)?', lambda m: work if m.group(1) else os.path.dirname(work), t); q = f'{d}/{f}'; open(q, 'w', errors='surrogateescape').write(t); os.chmod(q, 0o755)
     os.makedirs(work+'/sk', exist_ok=True); os.makedirs(work+'/gen_out', exist_ok=True)
     for a, b in ((ORB+'/assets/models', work+'/sk/m'), (ORB+'/assets/own', work+'/own')):  # vehicle.mjs reads the models here
         if not os.path.lexists(b): os.symlink(a, b)
@@ -122,7 +122,7 @@ if __name__ == '__main__':
         json.dump(dict(sorted(ix.items())), open(BOX+'/index.json', 'w'), separators=(',', ':')); used = {f for m in ix.values() for f in m['parts']}
         for f in os.listdir(BOX):
             if re.search(r'\.\d+$', f) and f not in used: os.remove(f'{BOX}/{f}')
-        for f in glob.glob(src+'/*.json')+glob.glob(src+'/*.txt')+[src+'/seam_ends.npy']+glob.glob(work+'/out2/*.idx'): shutil.copy(f, BOX+'/plain/')
+        for f in glob.glob(src+'/*.json')+glob.glob(src+'/*.txt')+[src+'/seam_ends.npy']+glob.glob(work+'/out2/*.idx')+[f for f in glob.glob(work+'/out2/v_*.json') if not os.path.exists(ORB+'/data/'+os.path.basename(f))]: shutil.copy(f, BOX+'/plain/')
         print('all', round(sum(os.path.getsize(f) for f in glob.glob(BOX+'/**', recursive=True) if os.path.isfile(f))/1e6), 'MB')
     elif mode == 'check':
         ix = json.load(open(BOX+'/index.json'))
