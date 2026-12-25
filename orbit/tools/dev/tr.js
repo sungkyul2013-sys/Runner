@@ -1,0 +1,2 @@
+/* the way from the sky to the road and back, timed; pictures are taken by the caller */
+window.TRT=async(id)=>{const s=APP.show,t0=performance.now(),L=[];let f0=E.frame,last='';APP.choose(id);const lim=performance.now()+90000;let seen=false;while(performance.now()<lim){const m=s.mv,k=m?m.k+(m.lit?'L':''):'-';if(m)seen=true;if(k!==last){L.push([k,Math.round(performance.now()-t0),E.frame-f0]);last=k}if(seen&&!s.mv&&!s.busy)break;await new Promise(r=>setTimeout(r,8))}return JSON.stringify({id,scene:s.scene,kind:s.kind,ride:D_(),steps:L,ms:Math.round(performance.now()-t0)})};

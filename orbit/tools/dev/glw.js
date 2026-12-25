@@ -1,0 +1,3 @@
+/* who asks for a texture of no size: remembered with the way there */
+window.GLW=()=>{const g=E.r.getContext();if(!g.__w){g.__w=[];const f=g.texStorage3D.bind(g);g.texStorage3D=(...a)=>{if(!(a[3]>0&&a[4]>0&&a[5]>0))g.__w.push(a.slice(1).join(',')+' '+(new Error().stack||'').split('\n').slice(2,9).map(s=>s.trim().replace(/http\S+?:(\d+:\d+)\)?/,'$1')).join(' < '));return f(...a)};const t=g.texImage3D.bind(g);g.texImage3D=(...a)=>{if(a.length>=10&&!(a[3]>0&&a[4]>0&&a[5]>0))g.__w.push('img '+a.slice(1,9).join(','));return t(...a)}}return g.__w.length};
+window.GLS=()=>JSON.stringify(E.r.getContext().__w);

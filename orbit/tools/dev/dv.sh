@@ -1,0 +1,4 @@
+#!/bin/bash
+# dv.sh "car sec x,z" ... four at a time, each into its own file, then a short summary
+S=/tmp/claude-0/-home-user-Runner/2fda49e3-f685-5feb-9761-a14bd043c267/scratchpad/n; cd $S; export DATA=$S/out2; rm -f dv_*.txt; i=0; for a in "$@"; do i=$((i+1)); echo "$i|$a"; done | xargs -P 4 -I{} bash -c 'x="{}"; timeout 100 node --max-old-space-size=3000 -r ./wpre.cjs dive.cjs ${x#*|} > dv_${x%%|*}.txt 2>&1'
+for f in $(ls dv_*.txt | sort -V); do awk 'NR==1{print} / s  shore/{n++; for(i=1;i<=NF;i++){if($i=="jolt"){j=$(i+1); if(j>mj){mj=j;mt=$1}} if($i=="under"&&$(i+1)>mu){mu=$(i+1)} if($i=="lost"&&$(i+1)>0&&!lt){lt=$1} if($i=="on"&&$(i+1)==0&&!off){off=$1}} last=$0} END{print "   max jolt " mj " at " mt " s, most under " mu ", engine off at " off ", lost at " lt; print "   end:" last}' $f | cut -c1-210; grep -h "NaN\|ERR" $f | head -2; done

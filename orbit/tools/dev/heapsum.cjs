@@ -1,0 +1,8 @@
+// what fills a heap snapshot: by type+name, self size; and the biggest single things with one retainer chain
+const fs=require('fs'); const j=JSON.parse(fs.readFileSync(process.argv[2],'utf8')); const m=j.snapshot.meta, F=m.node_fields, nf=F.length, N=j.nodes, S=j.strings, T=m.node_types[0], ef=m.edge_fields.length, E=j.edges; const iT=F.indexOf('type'), iN=F.indexOf('name'), iS=F.indexOf('self_size'), iE=F.indexOf('edge_count'); const by=new Map(), big=[]; const n=N.length/nf; const ret=new Int32Array(n).fill(-1), re=new Int32Array(n); let e=0;
+for(let i=0;i<n;i++){ const c=N[i*nf+iE]; for(let q=0;q<c;q++,e++){ const to=E[e*ef+2]/nf; if(E[e*ef]!==6 /*weak*/ && ret[to]<0 && to!==i){ ret[to]=i; re[to]=e; } } }
+const nm=(i)=>T[N[i*nf+iT]]+':'+String(S[N[i*nf+iN]]).slice(0,40).replace(/\n/g,' ');
+for(let i=0;i<n;i++){ const s=N[i*nf+iS], k=nm(i).replace(/string:.*/,'string'); const o=by.get(k)||[0,0]; o[0]+=s; o[1]++; by.set(k,o); if(s>250000) big.push([s,i]); }
+console.log('total',(j.nodes.length/nf),[...by].reduce((a,b)=>a+b[1][0],0)/1048576|0,'MB'); for(const [k,v] of [...by].sort((a,b)=>b[1][0]-a[1][0]).slice(0,14)) console.log((v[0]/1048576).toFixed(1),'MB x',v[1],k);
+const ch=(i)=>{ const o=[]; for(let q=0;q<7&&i>=0;q++){ const a=re[i], ty=m.edge_types[0][E[a*ef]], w=ty==='element'||ty==='hidden'?'['+E[a*ef+1]+']':S[E[a*ef+1]]; o.push(nm(i).slice(0,26)+' <.'+String(w).slice(0,18)); i=ret[i]; } return o.join(' | '); };
+const g=new Map(); for(const [s,i] of big){ const c=ch(i).replace(/\[\d+\]/g,'[]'); const o=g.get(c)||[0,0]; o[0]+=s; o[1]++; g.set(c,o); } for(const [k,v] of [...g].sort((a,b)=>b[1][0]-a[1][0]).slice(0,+(process.argv[3]||22))) console.log((v[0]/1048576).toFixed(1),'x'+v[1],k.slice(0,330));

@@ -1,0 +1,2 @@
+// REV(id,hour): the car in reverse on the apron; BRK, TRN likewise
+window.PUT=async(id,hour,o)=>{await CARAT(id,-900,200,0,hour);const c=G.cur;c.control=()=>{Object.assign(c.raw,{thr:0,brk:0,hb:0,steer:0},o);c.car.thr=c.raw.thr;c.car.brk=c.raw.brk;c.car.st=c.raw.steer;};G.paused=false;for(let i=0;i<75;i++)G.tick(1/30);c.sync(1,0);const s=[id,'gear',c.car.gear,'v',c.b.fwd.toFixed(1),'lamp',[...c.v.lamp].join('')].join(' ');G.paused=true;return s};

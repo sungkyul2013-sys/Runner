@@ -1,0 +1,3 @@
+/* what tints the road by the car on the sky road: average colour of a small area of the picture */
+window.PX=async(L)=>{await FRZ(5);const c=document.querySelector('canvas'),k=c.width/innerWidth;E.render(0);const g=E.r.getContext(),o=[];for(const [x,y] of L){const b=new Uint8Array(4*36);g.readPixels(Math.round(x*k)-3,Math.round((innerHeight-y)*k)-3,6,6,g.RGBA,g.UNSIGNED_BYTE,b);let r=0,q=0,s=0;for(let i=0;i<36;i++){r+=b[i*4];q+=b[i*4+1];s+=b[i*4+2]}o.push([Math.round(r/36),Math.round(q/36),Math.round(s/36)])}return JSON.stringify(o)};
+window.KEYS=()=>JSON.stringify({u:Object.keys(APP.show.stage.u),st:E.stage,post:Object.keys(E.post),lamps:E.lamps.n,night:E.U?0:0});

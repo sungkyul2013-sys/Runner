@@ -1,0 +1,3 @@
+/* a real mouse press and release at the middle of a control, as the browser reports it: which events arrive where */
+window.EVL=()=>{window.__ev=[];for(const t of ['pointerdown','mousedown','pointerup','mouseup','click'])addEventListener(t,e=>{__ev.push(t[0]+t.slice(-2)+':'+((e.target.getAttribute&&e.target.getAttribute('aria-label'))||e.target.className?.baseVal||e.target.className||e.target.tagName))},true);return 1};
+window.EVS=()=>{const r=__ev.join(' ');__ev=[];return r+' || dock '+(document.querySelector('.dock').classList.contains('shut')?'shut':'open')+' state '+APP.state+' view '+G.rig.view};

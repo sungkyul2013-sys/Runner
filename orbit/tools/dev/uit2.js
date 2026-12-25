@@ -1,0 +1,4 @@
+/* what lies under the middle of every button of the top row */
+window.TOPB=()=>[...document.querySelectorAll('.hud .top button,.hud .top .opc,.hud .tog button')].map(e=>{const r=e.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2,t=document.elementFromPoint(x,y);return (e.getAttribute('aria-label')||e.textContent).slice(0,8)+':'+(e.contains(t)?'ok':'BLOCKED by '+(t&&(t.className||t.tagName)))+' '+Math.round(r.width)+'x'+Math.round(r.height)}).join(' | ');
+window.FLP=()=>{const p=G.cur.p,o=[];for(let i=0;i<6;i++){APP.doAct('flap');G.cur.act&&0;TK(2.2);o.push(p.flapI+'/'+p.c.f.toFixed(2)+'/'+document.querySelectorAll('.tog button')[1]?.textContent)}return o.join(' > ')};
+window.OFF=()=>{const a=document.querySelector('.act'),b=document.querySelector('.act2');return 'big '+(a.hidden?'-':a.textContent+(a.classList.contains('gone')?' gone':''))+' | tab '+(b.hidden?'-':b.textContent)};

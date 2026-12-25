@@ -1,0 +1,680 @@
+[
+{
+"id": "lf_zelkova",
+"prompt": "Real photograph of the four twigs in this drawing: Japanese zelkova with many small narrow serrated green leaves. Exactly the same twigs in the same places, the same thin branching stems, every single leaf at the same spot with the same small size and direction as drawn, wide empty gaps between the side shoots. Flat scan from straight above on plain pure white background, no shadows, soft even light, natural muted leaf colours, fine leaf veins, very detailed, sharp focus.",
+"w": 1024,
+"h": 1024,
+"seed": 7,
+"tile": "",
+"refs": [
+"guides/lf_zelkova.png"
+],
+"rs": [
+1024,
+1024
+]
+},
+{
+"id": "mansion_rail",
+"prompt": "Turn this layout drawing into a real photograph of a Japanese apartment building facade, keeping every window, door, pipe, line and object exactly where it is. Flat frontal architectural survey photo of the middle floors, all floors look alike, no perspective, no sky, no ground, soft overcast light, no hard shadows. White glazed ceramic wall tiles and painted concrete, black steel balcony railings, sliding glass doors with curtains, condenser units and laundry on the balconies, slab edges with faint water stains. Extremely detailed, natural colours, sharp focus.",
+"refs": [
+"guides/mansion_rail.png"
+],
+"rs": [
+768,
+768
+],
+"w": 1024,
+"h": 1024,
+"seed": 5,
+"tile": "xy"
+},
+{
+"id": "lf_cherry",
+"prompt": "Real photograph of the four twigs in this drawing: Japanese cherry in full bloom with pale pink five petal blossoms. Exactly the same twigs in the same places, the same thin branching stems, every single leaf at the same spot with the same small size and direction as drawn, wide empty gaps between the side shoots. Flat scan from straight above on plain deep blue background, no shadows, soft even light, natural muted leaf colours, fine leaf veins, very detailed, sharp focus.",
+"w": 1024,
+"h": 1024,
+"seed": 7,
+"tile": "",
+"refs": [
+"guides/lf_cherry.png"
+],
+"rs": [
+1024,
+1024
+]
+},
+{
+"id": "lf_camphor",
+"prompt": "Real photograph of the four twigs in this drawing: camphor tree with many small glossy oval leaves, dark and light green. Exactly the same twigs in the same places, the same thin branching stems, every single leaf at the same spot with the same small size and direction as drawn, wide empty gaps between the side shoots. Flat scan from straight above on plain pure white background, no shadows, soft even light, natural muted leaf colours, fine leaf veins, very detailed, sharp focus.",
+"w": 1024,
+"h": 1024,
+"seed": 7,
+"tile": "",
+"refs": [
+"guides/lf_camphor.png"
+],
+"rs": [
+1024,
+1024
+]
+},
+{
+"id": "lf_cedar",
+"prompt": "Real photograph of the four twigs in this drawing: Japanese cedar with dark green scaly needle foliage. Exactly the same twigs in the same places, the same thin branching stems, every single leaf at the same spot with the same small size and direction as drawn, wide empty gaps between the side shoots. Flat scan from straight above on plain pure white background, no shadows, soft even light, natural muted leaf colours, fine leaf veins, very detailed, sharp focus.",
+"w": 1024,
+"h": 1024,
+"seed": 7,
+"tile": "",
+"refs": [
+"guides/lf_cedar.png"
+],
+"rs": [
+1024,
+1024
+]
+},
+{
+"id": "mixed_kr",
+"prompt": "Turn this layout drawing into a real photograph of the upper floors of a busy commercial building in Seoul, keeping every sign board and window exactly where it is and keeping all the lettering on every sign exactly as drawn. Flat frontal photo, no perspective, no sky, soft overcast light. Real plastic and metal light-box signs with screws and dust, grey stone cladding with stains, aluminium windows with blinds, posters and ceiling lights behind the glass, cables and small condenser units. Extremely detailed, natural colours, sharp focus.",
+"refs": [
+"guides/mixed_kr.png"
+],
+"rs": [
+1024,
+1024
+],
+"w": 1024,
+"h": 1024,
+"seed": 5,
+"tile": "xy"
+},
+{
+"id": "lf_ginkgo",
+"prompt": "Real photograph of the four twigs in this drawing: ginkgo with fan shaped yellow-green autumn leaves. Exactly the same twigs in the same places, the same thin branching stems, every single leaf at the same spot with the same small size and direction as drawn, wide empty gaps between the side shoots. Flat scan from straight above on plain pure white background, no shadows, soft even light, natural muted leaf colours, fine leaf veins, very detailed, sharp focus.",
+"w": 1024,
+"h": 1024,
+"seed": 7,
+"tile": "",
+"refs": [
+"guides/lf_ginkgo.png"
+],
+"rs": [
+1024,
+1024
+]
+},
+{
+"id": "apartment_kr",
+"prompt": "Turn this layout drawing into a real photograph of a Korean apartment tower block facade, keeping every window, door, pipe, line and object exactly where it is. Flat frontal architectural survey photo of the middle floors, all floors look alike, no perspective, no sky, no ground, soft overcast light, no hard shadows. Off-white painted concrete with hairline cracks and faint stains, white window frames with glazed balconies, curtains, blinds and stored belongings behind the glass, condenser units, thin floor bands. Extremely detailed, natural colours, sharp focus.",
+"refs": [
+"guides/apartment_kr.png"
+],
+"rs": [
+768,
+768
+],
+"w": 1024,
+"h": 1024,
+"seed": 5,
+"tile": "xy"
+},
+{
+"id": "roofs_a",
+"prompt": "Turn this layout drawing into a real aerial drone photograph looking straight down at four separate flat rooftops of small Tokyo buildings, keeping every parapet, stair house, water tank, pipe and air conditioner exactly where it is. Perfect top-down view, no perspective, soft overcast light. Old waterproof membrane with stains, puddle marks and patches, concrete parapet caps, white condenser units with fans, metal pipes, cables, a round grey plastic water tank. Extremely detailed, natural colours, sharp focus.",
+"refs": [
+"guides/roofs_a.png"
+],
+"rs": [
+768,
+768
+],
+"w": 1024,
+"h": 1024,
+"seed": 5,
+"tile": ""
+},
+{
+"id": "mixed_old",
+"prompt": "Turn this layout drawing into a real photograph of an old narrow mixed-use commercial building facade in Tokyo, keeping every window, door, pipe, line and object exactly where it is. Flat frontal architectural survey photo of the middle floors, all floors look alike, no perspective, no sky, no ground, soft overcast light, no hard shadows. Stained grey painted concrete, silver and dark aluminium windows with coloured advertising film, blinds and posters behind the glass, rusty condenser units on brackets, pipes and cables. Extremely detailed, natural colours, sharp focus.",
+"refs": [
+"guides/mixed_old.png"
+],
+"rs": [
+768,
+768
+],
+"w": 1024,
+"h": 1024,
+"seed": 5,
+"tile": "xy"
+},
+{
+"id": "lf_maple",
+"prompt": "Real photograph of the four twigs in this drawing: Japanese maple with small bright red star shaped autumn leaves. Exactly the same twigs in the same places, the same thin branching stems, every single leaf at the same spot with the same small size and direction as drawn, wide empty gaps between the side shoots. Flat scan from straight above on plain pure white background, no shadows, soft even light, natural muted leaf colours, fine leaf veins, very detailed, sharp focus.",
+"w": 1024,
+"h": 1024,
+"seed": 7,
+"tile": "",
+"refs": [
+"guides/lf_maple.png"
+],
+"rs": [
+1024,
+1024
+]
+},
+{
+"id": "shops_b",
+"prompt": "Turn this layout drawing into a real photograph collage of sixteen different small Japanese street shop fronts, keeping every shop, door, window and shutter exactly where it is and keeping all the lettering on every sign board exactly as drawn. Flat frontal photo, no perspective, soft overcast light. Real plastic and metal light-box signs, weathered walls, cables, lit interiors with goods, counters, posters and people-free rooms visible through the glass, stickers on the doors. Extremely detailed, natural colours, sharp focus.",
+"refs": [
+"guides/shops_b.png"
+],
+"rs": [
+1024,
+1024
+],
+"w": 1024,
+"h": 1024,
+"seed": 5,
+"tile": "x"
+},
+{
+"id": "lf_oak",
+"prompt": "Real photograph of the four twigs in this drawing: Japanese oak with toothed oval green leaves. Exactly the same twigs in the same places, the same thin branching stems, every single leaf at the same spot with the same small size and direction as drawn, wide empty gaps between the side shoots. Flat scan from straight above on plain pure white background, no shadows, soft even light, natural muted leaf colours, fine leaf veins, very detailed, sharp focus.",
+"w": 1024,
+"h": 1024,
+"seed": 7,
+"tile": "",
+"refs": [
+"guides/lf_oak.png"
+],
+"rs": [
+1024,
+1024
+]
+},
+{
+"id": "lf_pine",
+"prompt": "Real photograph of the four twigs in this drawing: Japanese black pine with tufts of long dark green needles. Exactly the same twigs in the same places, the same thin branching stems, every single leaf at the same spot with the same small size and direction as drawn, wide empty gaps between the side shoots. Flat scan from straight above on plain pure white background, no shadows, soft even light, natural muted leaf colours, fine leaf veins, very detailed, sharp focus.",
+"w": 1024,
+"h": 1024,
+"seed": 7,
+"tile": "",
+"refs": [
+"guides/lf_pine.png"
+],
+"rs": [
+1024,
+1024
+]
+},
+{
+"id": "house_plaster",
+"prompt": "Turn this layout drawing into a real photograph of the walls of ordinary Japanese houses, keeping every window, door, pipe, line and object exactly where it is. Flat frontal architectural survey photo of the middle floors, all floors look alike, no perspective, no sky, no ground, soft overcast light, no hard shadows. Rough cream sprayed stucco with hairline cracks and rain streaks, dark bronze aluminium windows with frosted glass and curtains, small metal canopies, vent caps, a condenser unit, a grey downpipe. Extremely detailed, natural colours, sharp focus.",
+"refs": [
+"guides/house_plaster.png"
+],
+"rs": [
+768,
+768
+],
+"w": 1024,
+"h": 1024,
+"seed": 5,
+"tile": "xy"
+},
+{
+"id": "curtain_blue",
+"prompt": "Turn this layout drawing into a real photograph of a modern glass office tower facade, keeping every window, door, pipe, line and object exactly where it is. Flat frontal architectural survey photo of the middle floors, all floors look alike, no perspective, no sky, no ground, soft overcast light, no hard shadows. Blue-grey tinted glass, aluminium mullions, spandrel panels at each floor, faint office interiors with ceiling lights, blinds and desks behind the glass, no reflections of clouds or other buildings. Extremely detailed, natural colours, sharp focus.",
+"refs": [
+"guides/curtain_blue.png"
+],
+"rs": [
+768,
+768
+],
+"w": 1024,
+"h": 1024,
+"seed": 5,
+"tile": "xy"
+},
+{
+"id": "shops_k",
+"prompt": "Turn this layout drawing into a real photograph collage of sixteen different small Korean street shop fronts in Seoul, keeping every shop, door, window and shutter exactly where it is and keeping all the lettering on every sign board exactly as drawn. Flat frontal photo, no perspective, soft overcast light. Real plastic and metal light-box signs, weathered walls, cables, lit interiors with goods, counters, posters and people-free rooms visible through the glass, stickers on the doors. Extremely detailed, natural colours, sharp focus.",
+"refs": [
+"guides/shops_k.png"
+],
+"rs": [
+1024,
+1024
+],
+"w": 1024,
+"h": 1024,
+"seed": 5,
+"tile": "x"
+},
+{
+"id": "house_siding",
+"prompt": "Turn this layout drawing into a real photograph of the walls of ordinary Japanese houses, keeping every window, door, pipe, line and object exactly where it is. Flat frontal architectural survey photo of the middle floors, all floors look alike, no perspective, no sky, no ground, soft overcast light, no hard shadows. Beige fibre cement siding boards with subtle texture, silver aluminium sliding windows with frosted glass and lace curtains, small bathroom windows, vent caps, a white air conditioner condenser, a white downpipe, slight grime under the sills. Extremely detailed, natural colours, sharp focus.",
+"refs": [
+"guides/house_siding.png"
+],
+"rs": [
+768,
+768
+],
+"w": 1024,
+"h": 1024,
+"seed": 5,
+"tile": "xy"
+},
+{
+"id": "office_punched",
+"prompt": "Turn this layout drawing into a real photograph of a 1970s Tokyo office building facade, keeping every window, door, pipe, line and object exactly where it is. Flat frontal architectural survey photo of the middle floors, all floors look alike, no perspective, no sky, no ground, soft overcast light, no hard shadows. Weathered exposed concrete and grey stone panels with fine joints and faint rain streaks, dark bronze aluminium windows, some white roller blinds and office ceiling lights behind the glass. Extremely detailed, natural colours, sharp focus.",
+"refs": [
+"guides/office_punched.png"
+],
+"rs": [
+768,
+768
+],
+"w": 1024,
+"h": 1024,
+"seed": 5,
+"tile": "xy"
+},
+{
+"id": "shops_c",
+"prompt": "Turn this layout drawing into a real photograph collage of sixteen different small Japanese restaurant and bar fronts with fabric noren curtains, red paper lanterns and dark weathered wood, keeping every shop, door, window and shutter exactly where it is and keeping all the lettering on every sign board exactly as drawn. Flat frontal photo, no perspective, soft overcast light. Real plastic and metal light-box signs, weathered walls, cables, lit interiors with goods, counters, posters and people-free rooms visible through the glass, stickers on the doors. Extremely detailed, natural colours, sharp focus.",
+"refs": [
+"guides/shops_c.png"
+],
+"rs": [
+1024,
+1024
+],
+"w": 1024,
+"h": 1024,
+"seed": 5,
+"tile": "x"
+},
+{
+"id": "vend",
+"prompt": "Front view of four different modern Japanese drink vending machines standing side by side, filling the whole picture edge to edge, perfectly frontal, flat, no perspective. White, red, blue and black machines with lit display windows showing rows of colourful cans and bottles, small price buttons, coin slots and a pick-up flap at the bottom. Blank labels, no logos. Even light, extremely detailed photograph.",
+"w": 1024,
+"h": 1024,
+"seed": 11,
+"tile": ""
+},
+{
+"id": "villa_brick",
+"prompt": "Turn this layout drawing into a real photograph of a red brick Korean low-rise apartment house facade, keeping every window, door, pipe, line and object exactly where it is. Flat frontal architectural survey photo of the middle floors, all floors look alike, no perspective, no sky, no ground, soft overcast light, no hard shadows. Red clay bricks with light mortar joints, pale stone floor bands, white window frames with steel safety bars, frosted glass, condenser units, slight efflorescence and grime. Extremely detailed, natural colours, sharp focus.",
+"refs": [
+"guides/villa_brick.png"
+],
+"rs": [
+768,
+768
+],
+"w": 1024,
+"h": 1024,
+"seed": 5,
+"tile": "xy"
+},
+{
+"id": "roofs_c",
+"prompt": "Turn this layout drawing into a real aerial drone photograph looking straight down at four separate large flat rooftops of Tokyo office buildings, keeping every parapet, stair house, pipe and air conditioner exactly where it is. Perfect top-down view, no perspective, soft overcast light. Waterproof membrane with seams, stains and patches, concrete parapet caps, rows of grey cooling units with fans, ducts, pipes, cable trays, metal walkways. Extremely detailed, natural colours, sharp focus.",
+"refs": [
+"guides/roofs_c.png"
+],
+"rs": [
+768,
+768
+],
+"w": 1024,
+"h": 1024,
+"seed": 5,
+"tile": ""
+},
+{
+"id": "office_tile",
+"prompt": "Turn this layout drawing into a real photograph of a 1980s Tokyo office building facade, keeping every window, door, pipe, line and object exactly where it is. Flat frontal architectural survey photo of the middle floors, all floors look alike, no perspective, no sky, no ground, soft overcast light, no hard shadows. Glossy dark brown ceramic wall tiles with visible grout, recessed square windows with dark aluminium frames, blinds and office lights behind the glass, a few white condenser units, slight dirt streaks. Extremely detailed, natural colours, sharp focus.",
+"refs": [
+"guides/office_tile.png"
+],
+"rs": [
+768,
+768
+],
+"w": 1024,
+"h": 1024,
+"seed": 5,
+"tile": "xy"
+},
+{
+"id": "tower_dark",
+"prompt": "Turn this layout drawing into a real photograph of a dark glass skyscraper facade, keeping every window, door, pipe, line and object exactly where it is. Flat frontal architectural survey photo of the middle floors, all floors look alike, no perspective, no sky, no ground, soft overcast light, no hard shadows. Nearly black tinted glass with slim black mullions, floor bands, faint office interiors with ceiling lights and blinds behind the glass, no reflections of clouds or other buildings. Extremely detailed, natural colours, sharp focus.",
+"refs": [
+"guides/tower_dark.png"
+],
+"rs": [
+768,
+768
+],
+"w": 1024,
+"h": 1024,
+"seed": 5,
+"tile": "xy"
+},
+{
+"id": "ad_a",
+"prompt": "Four square advertising photographs in a two by two grid with no gaps: a cold drink can covered in water drops with citrus slices splashing on an orange background, a steaming bowl of ramen from above on dark wood, a luxury perfume bottle on pink silk, white wireless headphones floating on a teal background. No text, no letters, no logos anywhere. Studio advertising photography, vivid, extremely detailed.",
+"w": 1024,
+"h": 1024,
+"seed": 11,
+"tile": ""
+},
+{
+"id": "shops_a_n",
+"prompt": "The same photograph taken late at night: keep every object exactly where it is. Warm and cool lit shop interiors, illuminated plastic sign boards, closed shutters stay dark. The walls are almost black, all light comes from the shop interiors, lit windows and glowing sign boards.",
+"refs": [
+"out/t_shops.png"
+],
+"w": 1024,
+"h": 1024,
+"rs": [
+1024,
+1024
+],
+"seed": 5,
+"tile": "x"
+},
+{
+"id": "shops_c_n",
+"prompt": "The same photograph taken late at night: keep every object exactly where it is. Warm glowing restaurants, lit red paper lanterns, illuminated sign boards. The walls are almost black, all light comes from the shop interiors, lit windows and glowing sign boards.",
+"refs": [
+"out/shops_c.png"
+],
+"w": 1024,
+"h": 1024,
+"rs": [
+1024,
+1024
+],
+"seed": 5,
+"tile": "x"
+},
+{
+"id": "shops_k_n",
+"prompt": "The same photograph taken late at night: keep every object exactly where it is. Warm and cool lit shop interiors, illuminated plastic sign boards, closed shutters stay dark. The walls are almost black, all light comes from the shop interiors, lit windows and glowing sign boards.",
+"refs": [
+"out/shops_k.png"
+],
+"w": 1024,
+"h": 1024,
+"rs": [
+1024,
+1024
+],
+"seed": 5,
+"tile": "x"
+},
+{
+"id": "mixed_kr_n",
+"prompt": "The same photograph taken late at night: keep every object exactly where it is. Warm and cool lit shop interiors, illuminated plastic sign boards, closed shutters stay dark. The walls are almost black, all light comes from the shop interiors, lit windows and glowing sign boards.",
+"refs": [
+"out/mixed_kr.png"
+],
+"w": 1024,
+"h": 1024,
+"rs": [
+1024,
+1024
+],
+"seed": 5,
+"tile": "xy"
+},
+{
+"id": "shops_b_n",
+"prompt": "The same photograph taken late at night: keep every object exactly where it is. Warm and cool lit shop interiors, illuminated plastic sign boards, closed shutters stay dark. The walls are almost black, all light comes from the shop interiors, lit windows and glowing sign boards.",
+"refs": [
+"out/shops_b.png"
+],
+"w": 1024,
+"h": 1024,
+"rs": [
+1024,
+1024
+],
+"seed": 5,
+"tile": "x"
+},
+{
+"id": "side_blank",
+"prompt": "Turn this layout drawing into a real photograph of the blank side wall of an old concrete building, keeping every window, door, pipe, line and object exactly where it is. Flat frontal architectural survey photo of the middle floors, all floors look alike, no perspective, no sky, no ground, soft overcast light, no hard shadows. Weathered painted concrete with board marks, cracks, repairs and dark rain streaks, a few small windows with frosted glass, vent caps, grey drain pipes, a condenser unit. Extremely detailed, natural colours, sharp focus.",
+"refs": [
+"guides/side_blank.png"
+],
+"rs": [
+768,
+768
+],
+"w": 1024,
+"h": 1024,
+"seed": 5,
+"tile": "xy"
+},
+{
+"id": "mansion_brown",
+"prompt": "Turn this layout drawing into a real photograph of a 1980s Tokyo apartment building facade, keeping every window, door, pipe, line and object exactly where it is. Flat frontal architectural survey photo of the middle floors, all floors look alike, no perspective, no sky, no ground, soft overcast light, no hard shadows. Brown ceramic wall tiles on solid balcony parapets, concrete copings with water stains, recessed sliding glass doors with curtains, laundry and stored items on the balconies. Extremely detailed, natural colours, sharp focus.",
+"refs": [
+"guides/mansion_brown.png"
+],
+"rs": [
+768,
+768
+],
+"w": 1024,
+"h": 1024,
+"seed": 5,
+"tile": "xy"
+},
+{
+"id": "office_panel",
+"prompt": "Turn this layout drawing into a real photograph of a modern office building facade, keeping every window, door, pipe, line and object exactly where it is. Flat frontal architectural survey photo of the middle floors, all floors look alike, no perspective, no sky, no ground, soft overcast light, no hard shadows. Silver-white aluminium composite panels with thin dark joints, continuous strip windows with slim dark frames, white blinds partly lowered and office ceiling lights behind the glass. Extremely detailed, natural colours, sharp focus.",
+"refs": [
+"guides/office_panel.png"
+],
+"rs": [
+768,
+768
+],
+"w": 1024,
+"h": 1024,
+"seed": 5,
+"tile": "xy"
+},
+{
+"id": "roofs_b",
+"prompt": "Turn this layout drawing into a real aerial drone photograph looking straight down at four separate flat rooftops of small Tokyo buildings, keeping every parapet, stair house, water tank, pipe and air conditioner exactly where it is. Perfect top-down view, no perspective, soft overcast light. Old waterproof paint with stains, peeling and patches, concrete parapet caps, white condenser units with fans, potted plants, laundry poles, metal pipes, cables. Extremely detailed, natural colours, sharp focus.",
+"refs": [
+"guides/roofs_b.png"
+],
+"rs": [
+768,
+768
+],
+"w": 1024,
+"h": 1024,
+"seed": 5,
+"tile": ""
+},
+{
+"id": "curtain_fins",
+"prompt": "Turn this layout drawing into a real photograph of a contemporary office tower facade, keeping every window, door, pipe, line and object exactly where it is. Flat frontal architectural survey photo of the middle floors, all floors look alike, no perspective, no sky, no ground, soft overcast light, no hard shadows. Clear grey glass between slim vertical champagne-coloured aluminium fins, spandrel panels at each floor, office ceilings with linear lights and blinds behind the glass, no reflections of clouds or other buildings. Extremely detailed, natural colours, sharp focus.",
+"refs": [
+"guides/curtain_fins.png"
+],
+"rs": [
+768,
+768
+],
+"w": 1024,
+"h": 1024,
+"seed": 5,
+"tile": "xy"
+},
+{
+"id": "lobby",
+"prompt": "Turn this layout drawing into a real photograph of street level entrances of office buildings, keeping every window, door, pipe, line and object exactly where it is. Flat frontal architectural survey photo of the middle floors, no perspective, no sky, no ground, soft overcast light, no hard shadows. Polished and honed grey granite cladding with fine joints, large clear glass panes with brushed steel frames, automatic doors, metal canopies, lit lobby interiors with plants and reception desks behind the glass. Extremely detailed, natural colours, sharp focus.",
+"refs": [
+"guides/lobby.png"
+],
+"rs": [
+768,
+768
+],
+"w": 1024,
+"h": 1024,
+"seed": 5,
+"tile": "x"
+},
+{
+"id": "kawara",
+"prompt": "Seamless top-down photograph of a traditional Japanese house roof covered with dark silver-grey glazed ceramic kawara tiles in straight rows running down the picture, about sixteen rows and sixteen columns of tiles, perfectly regular, straight view from above, no perspective, even overcast light, slight weathering, dust and lichen, extremely detailed, sharp focus.",
+"w": 1024,
+"h": 1024,
+"seed": 7,
+"tile": "xy"
+},
+{
+"id": "slate",
+"prompt": "Seamless top-down photograph of a Japanese house roof covered with flat rectangular dark grey cement slate shingles in straight horizontal overlapping rows, about eighteen rows, perfectly regular, straight view from above, no perspective, even overcast light, weathered with slightly faded and mossy edges, extremely detailed, sharp focus.",
+"w": 1024,
+"h": 1024,
+"seed": 7,
+"tile": "xy"
+},
+{
+"id": "house_modern",
+"prompt": "Turn this layout drawing into a real photograph of modern Japanese houses and small apartment buildings, keeping every window, door, pipe, line and object exactly where it is. Flat frontal architectural survey photo of the middle floors, all floors look alike, no perspective, no sky, no ground, soft overcast light, no hard shadows. Light grey exposed concrete and white plaster, black aluminium windows with curtains, black steel balcony railings, strips of natural wood louvres, a white downpipe. Extremely detailed, natural colours, sharp focus.",
+"refs": [
+"guides/house_modern.png"
+],
+"rs": [
+768,
+768
+],
+"w": 1024,
+"h": 1024,
+"seed": 5,
+"tile": "xy"
+},
+{
+"id": "curtain_pale",
+"prompt": "Turn this layout drawing into a real photograph of a contemporary glass residential tower facade, keeping every window, door, pipe, line and object exactly where it is. Flat frontal architectural survey photo of the middle floors, all floors look alike, no perspective, no sky, no ground, soft overcast light, no hard shadows. Clear pale grey-green glass, white aluminium mullions, pale spandrel panels, curtains and lamps in the rooms behind the glass, no reflections of clouds or other buildings. Extremely detailed, natural colours, sharp focus.",
+"refs": [
+"guides/curtain_pale.png"
+],
+"rs": [
+768,
+768
+],
+"w": 1024,
+"h": 1024,
+"seed": 5,
+"tile": "xy"
+},
+{
+"id": "house_dark",
+"prompt": "Turn this layout drawing into a real photograph of the walls of new Japanese houses, keeping every window, door, pipe, line and object exactly where it is. Flat frontal architectural survey photo of the middle floors, all floors look alike, no perspective, no sky, no ground, soft overcast light, no hard shadows. Charcoal grey fibre cement siding with fine horizontal grooves, black aluminium windows with curtains and frosted glass, small vent caps, a condenser unit, a black downpipe. Extremely detailed, natural colours, sharp focus.",
+"refs": [
+"guides/house_dark.png"
+],
+"rs": [
+768,
+768
+],
+"w": 1024,
+"h": 1024,
+"seed": 5,
+"tile": "xy"
+},
+{
+"id": "side_tile",
+"prompt": "Turn this layout drawing into a real photograph of the side wall of a Japanese apartment building, keeping every window, door, pipe, line and object exactly where it is. Flat frontal architectural survey photo of the middle floors, all floors look alike, no perspective, no sky, no ground, soft overcast light, no hard shadows. Small cream ceramic mosaic wall tiles with grout lines, a few narrow frosted windows, vent caps, white drain pipes, faint rain streaks. Extremely detailed, natural colours, sharp focus.",
+"refs": [
+"guides/side_tile.png"
+],
+"rs": [
+768,
+768
+],
+"w": 1024,
+"h": 1024,
+"seed": 5,
+"tile": "xy"
+},
+{
+"id": "ad_b",
+"prompt": "Four square advertising photographs in a two by two grid with no gaps: a young woman with short black hair and glowing skin for a cosmetics campaign, a white sneaker exploding with coloured powder, a tropical volcanic island seen from an aeroplane window at sunrise, a tall white rocket lifting off at dusk with a bright flame. No text, no letters, no logos anywhere. Studio advertising photography, vivid, extremely detailed.",
+"w": 1024,
+"h": 1024,
+"seed": 11,
+"tile": ""
+},
+{
+"id": "seam",
+"prompt": "Seamless top-down photograph of a standing seam metal house roof, vertical raised seams at equal spacing, about nine seams across the picture, matte steel sheets with slight dust, faded paint and faint rust streaks, straight view from above, no perspective, even overcast light, extremely detailed, sharp focus.",
+"w": 1024,
+"h": 1024,
+"seed": 7,
+"tile": "xy"
+},
+{
+"id": "lobby_n",
+"prompt": "The same photograph taken late at night: keep every object exactly where it is. Softly lit lobby interiors behind the glass, small downlights under the canopies. The walls are almost black, all light comes from the shop interiors, lit windows and glowing sign boards.",
+"refs": [
+"out/lobby.png"
+],
+"w": 1024,
+"h": 1024,
+"rs": [
+1024,
+1024
+],
+"seed": 5,
+"tile": "x"
+},
+{
+"id": "school",
+"prompt": "Turn this layout drawing into a real photograph of a Japanese public school building facade, keeping every window, door, pipe, line and object exactly where it is. Flat frontal architectural survey photo of the middle floors, all floors look alike, no perspective, no sky, no ground, soft overcast light, no hard shadows. Cream painted concrete frame with floor bands and pilasters, wide aluminium windows with curtains and classroom ceilings behind the glass, water stains. Extremely detailed, natural colours, sharp focus.",
+"refs": [
+"guides/school.png"
+],
+"rs": [
+768,
+768
+],
+"w": 1024,
+"h": 1024,
+"seed": 5,
+"tile": "xy"
+},
+{
+"id": "warehouse",
+"prompt": "Turn this layout drawing into a real photograph of an industrial warehouse wall, keeping every window, door, pipe, line and object exactly where it is. Flat frontal architectural survey photo of the middle floors, no perspective, no sky, no ground, soft overcast light, no hard shadows. Ribbed pale blue-grey steel cladding with slight rust streaks and dents, screws and seams, high strip windows, steel roller shutters at the bottom row. Extremely detailed, natural colours, sharp focus.",
+"refs": [
+"guides/warehouse.png"
+],
+"rs": [
+768,
+768
+],
+"w": 1024,
+"h": 1024,
+"seed": 5,
+"tile": "xy"
+}
+]

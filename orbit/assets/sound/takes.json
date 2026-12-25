@@ -1,0 +1,266 @@
+{
+ "BxOdXIycPx1CVeVHOVEc": {
+  "prompt": "Fighter jet afterburner at full power, close, deep crackling roar, constant",
+  "dur": 8,
+  "model": "eleven_text_to_sound_v3",
+  "credits": 26.666666666666668
+ },
+ "DDipiDlkpxXmIm9zYaGI": {
+  "prompt": "Car tires screeching on asphalt in a long continuous drift, constant high squeal, close",
+  "dur": 6,
+  "model": "eleven_text_to_sound_v3",
+  "credits": 20
+ },
+ "wLw7f9PjjJE0zlVVXGxG": {
+  "prompt": "Missile leaving its launch rail, sharp ignition crack, then a violent tearing whoosh fading into the distance",
+  "dur": 4,
+  "model": "eleven_text_to_sound_v3",
+  "credits": 13.333333333333334
+ },
+ "6UReKrIW8AbeOVIwN2bN": {
+  "prompt": "Fighter jet engine at full dry thrust, loud steady roar with a hard turbine howl, constant, close",
+  "dur": 8,
+  "model": "eleven_text_to_sound_v3",
+  "credits": 26.666666666666668
+ },
+ "zdYnI1dw0Xt3dPcpQMh0": {
+  "prompt": "Fighter jet engine idling on the ground, high thin turbine whine over a steady low rush of air, constant, close",
+  "dur": 8,
+  "model": "eleven_text_to_sound_v3",
+  "credits": 26.666666666666668
+ },
+ "T0p9TgnTVGshFjcyuFcz": {
+  "prompt": "Small propeller aircraft at cruise power, steady piston engine drone with propeller beat, constant",
+  "dur": 8,
+  "model": "eleven_text_to_sound_v3",
+  "credits": 26.666666666666668
+ },
+ "NQudq8jj2ny0OoMEZslN": {
+  "prompt": "Rotary aircraft cannon firing, very fast ripping buzz of shells, continuous burst, close, dry",
+  "dur": 2,
+  "model": "eleven_text_to_sound_v3",
+  "credits": 6.666666666666667
+ },
+ "w5rpqsz1nAE1DXv0lqcD": {
+  "prompt": "Huge aerial bomb blast, deep boom, falling debris",
+  "dur": 10,
+  "model": "eleven_text_to_sound_v3",
+  "credits": 16.666666666666664
+ },
+ "85kzGiFC7UPQOcjEtTg2": {
+  "prompt": "Small propeller aircraft engine idling slowly, uneven four-cylinder putter, constant, close",
+  "dur": 6,
+  "model": "eleven_text_to_sound_v3",
+  "credits": 20
+ },
+ "mDqHHCToVxklY19KKXkh": {
+  "prompt": "Airliner turbofan at climb power, deep fan drone with a buzz-saw tone, constant, from the front cabin",
+  "dur": 8,
+  "model": "eleven_text_to_sound_v3",
+  "credits": 26.666666666666668
+ },
+ "c4TiVPaaySbqaAj2FvBw": {
+  "prompt": "Inside a fighter cockpit in steady flight, soft pressurised air hiss over a low engine rumble, constant",
+  "dur": 8,
+  "model": "eleven_text_to_sound_v3",
+  "credits": 26.666666666666668
+ },
+ "JyEH4BJzhycUFddGvXyF": {
+  "prompt": "Fast air rushing past an aircraft canopy, smooth broadband wind noise, constant, no whistle",
+  "dur": 8,
+  "model": "eleven_text_to_sound_v3",
+  "credits": 26.666666666666668
+ },
+ "uVjbNNHGFRu7FeQidZDr": {
+  "prompt": "Sonic boom, sharp double crack followed by a deep rolling thump across open land",
+  "dur": 3.48,
+  "model": "eleven_text_to_sound_v3",
+  "credits": 11.666666666666666
+ },
+ "ZEjKfe9j78WRPlQSeeEi": {
+  "prompt": "Fighter jet passing very low and fast overhead, sudden tearing roar with falling pitch, long rumbling tail",
+  "dur": 7,
+  "model": "eleven_text_to_sound_v3",
+  "credits": 23.333333333333332
+ },
+ "VGYmwolCVgu3KoHwwdF2": {
+  "prompt": "Aircraft landing gear moving, steady hydraulic pump whine with air rumble, heard from the cockpit, constant",
+  "dur": 4,
+  "model": "eleven_text_to_sound_v3",
+  "credits": 13.333333333333334
+ },
+ "AMtWpon5MQuzxQEIhWeS": {
+  "prompt": "Heavy landing gear locking into place, two solid metal clunks, inside an aircraft",
+  "dur": 1.2,
+  "model": "eleven_text_to_sound_v3",
+  "credits": 4
+ },
+ "AGrQ7oTGenncjTNq33Yl": {
+  "prompt": "Aircraft wing flap motor running, steady electric whirr, heard inside the cabin, constant",
+  "dur": 3,
+  "model": "eleven_text_to_sound_v3",
+  "credits": 10
+ },
+ "kJjckcZEF0V1DIHQzbuR": {
+  "prompt": "Aircraft tires touching a runway, single short sharp rubber chirp with a soft thump",
+  "dur": 1,
+  "model": "eleven_text_to_sound_v3",
+  "credits": 3.3333333333333335
+ },
+ "k2fBrUPkF7rZLceeetXg": {
+  "prompt": "Aircraft rolling fast on a concrete runway, deep wheel rumble with regular joint thuds, constant, inside",
+  "dur": 6,
+  "model": "eleven_text_to_sound_v3",
+  "credits": 20
+ },
+ "ZEzNhSFZ6nioaQv3Vc9s": {
+  "prompt": "Airframe shuddering in a stall, rapid low buffeting thumps and rattling panels, constant, inside a cockpit",
+  "dur": 4,
+  "model": "eleven_text_to_sound_v3",
+  "credits": 13.333333333333334
+ },
+ "yOLsvOZFR0pVgkJwco47": {
+  "prompt": "Car tires rolling on smooth asphalt at highway speed, low steady road hum, inside the car, constant",
+  "dur": 6,
+  "model": "eleven_text_to_sound_v3",
+  "credits": 20
+ },
+ "TLSBLJCxdPVYmIhBk0fG": {
+  "prompt": "Car tires driving fast on loose gravel, crunching stones and pebbles hitting the underbody, constant",
+  "dur": 6,
+  "model": "eleven_text_to_sound_v3",
+  "credits": 20
+ },
+ "JkqMPSrLa6WRtzvr8oFN": {
+  "prompt": "Metal bodywork scraping along concrete, harsh continuous grinding screech, close, constant",
+  "dur": 4,
+  "model": "eleven_text_to_sound_v3",
+  "credits": 13.333333333333334
+ },
+ "2h4wzyZgMwqsBtS6Zen0": {
+  "prompt": "Car suspension hitting a bump, single dull heavy thump, inside the car, dry",
+  "dur": 0.6802494331065759,
+  "model": "eleven_text_to_sound_v3",
+  "credits": 2.333333333333333
+ },
+ "TGhtdN3eywc4aNfhF0rl": {
+  "prompt": "Racing gearbox shifting, one short mechanical clack, close, dry",
+  "dur": 0.48,
+  "model": "eleven_text_to_sound_v3",
+  "credits": 1.6666666666666667
+ },
+ "9E5X69PQvToT9eMMSh6Q": {
+  "prompt": "Turbocharger blow-off valve, quick fluttering release of compressed air, close",
+  "dur": 1,
+  "model": "eleven_text_to_sound_v3",
+  "credits": 3.3333333333333335
+ },
+ "8l2uKMBpjMVRPbmiJWPk": {
+  "prompt": "Sports car exhaust crackling on overrun, irregular sharp pops and bangs, close behind",
+  "dur": 1.6,
+  "model": "eleven_text_to_sound_v3",
+  "credits": 5.333333333333334
+ },
+ "j6prPVh7AinMiSF40qnN": {
+  "prompt": "Luxury car horn, full two-tone chord held steadily, outdoors, constant",
+  "dur": 1.48,
+  "model": "eleven_text_to_sound_v3",
+  "credits": 5
+ },
+ "RYDLdwF36Hdc7YzLhsWU": {
+  "prompt": "Sports car engine starting, brief starter motor whirr, then a loud bark settling into idle",
+  "dur": 2.56,
+  "model": "eleven_text_to_sound_v3",
+  "credits": 8.666666666666668
+ },
+ "QNCuU0xSLJjYgJhRgnYf": {
+  "prompt": "Heavy luxury car door closing, deep soft solid thud with a small latch click",
+  "dur": 1,
+  "model": "eleven_text_to_sound_v3",
+  "credits": 3.3333333333333335
+ },
+ "55Yi4rX4M9PI91bygJyB": {
+  "prompt": "Violent car crash into a concrete wall, crushing metal and bursting glass, close, short",
+  "dur": 3,
+  "model": "eleven_text_to_sound_v3",
+  "credits": 10
+ },
+ "LSZDbQQzSIwEJtC5MrKc": {
+  "prompt": "Car bumper hitting a metal guard rail, medium hard clang with crunching plastic, short",
+  "dur": 1.6,
+  "model": "eleven_text_to_sound_v3",
+  "credits": 5.333333333333334
+ },
+ "ComiNGALbtxIVtNFhhpW": {
+  "prompt": "Light car body knock, single hollow plastic and sheet metal bump, dry",
+  "dur": 0.6802494331065759,
+  "model": "eleven_text_to_sound_v3",
+  "credits": 2.333333333333333
+ },
+ "wSdIGXdJ93RiCcF9nnHh": {
+  "prompt": "Car window shattering, bright sharp burst and small pieces scattering on asphalt",
+  "dur": 1.6,
+  "model": "eleven_text_to_sound_v3",
+  "credits": 5.333333333333334
+ },
+ "4XsX3xFK2I8NmBTPPhYI": {
+  "prompt": "Large heavy object plunging into the sea, huge deep splash with falling spray",
+  "dur": 3.48,
+  "model": "eleven_text_to_sound_v3",
+  "credits": 11.666666666666666
+ },
+ "d8Xq6g0ldLCXnwC7oYyf": {
+  "prompt": "Aircraft fuel explosion, sudden massive fireball blast, deep punch then a long roaring tail, close",
+  "dur": 6,
+  "model": "eleven_text_to_sound_v3",
+  "credits": 20
+ },
+ "wCJQ8UnR7FZlYkWiiyJa": {
+  "prompt": "Distant heavy explosion several kilometres away, muffled low thud rolling and echoing",
+  "dur": 5,
+  "model": "eleven_text_to_sound_v3",
+  "credits": 16.666666666666664
+ },
+ "SV44TCIsuyTRBWqkqtZe": {
+  "prompt": "Busy city street ambience, distant traffic hum, far horns, no voices, constant",
+  "dur": 10,
+  "model": "eleven_text_to_sound_v3",
+  "credits": 33.33333333333333
+ },
+ "SQFiME5T6NtiBB7vlFoB": {
+  "prompt": "Gentle sea waves washing on a shore, soft steady surf, a few distant gulls",
+  "dur": 10,
+  "model": "eleven_text_to_sound_v3",
+  "credits": 33.33333333333333
+ },
+ "yqt2V6Znllc39KZhOFgl": {
+  "prompt": "Quiet mountain forest in daytime, light breeze in leaves, small birds chirping here and there",
+  "dur": 10,
+  "model": "eleven_text_to_sound_v3",
+  "credits": 33.33333333333333
+ },
+ "CyWzmXrRdWFhAnKqjgAa": {
+  "prompt": "Large fuel fire burning, deep fluttering roar with crackling, constant, close",
+  "dur": 6,
+  "model": "eleven_text_to_sound_v3",
+  "credits": 20
+ },
+ "xU7ekfUxbmftntJMfdgC": {
+  "prompt": "Main menu theme for a modern flying and driving game. Instrumental, no vocals. Cinematic electronic in E minor at 104 bpm: wide warm analog pads, a muted plucked arpeggio that keeps moving, deep round",
+  "dur": 60,
+  "model": "eleven_music_v2_5",
+  "credits": 900
+ },
+ "OXGjLlCssjgbLSDEij4G": {
+  "prompt": "Songbirds singing loudly in a mountain forest, clear bright chirps and trills from several sides, rustling leaves, daytime, close recording",
+  "dur": 10,
+  "model": "eleven_text_to_sound_v3",
+  "credits": 33.33333333333333
+ },
+ "hcBvM1i2xXhGcUeoDyTO": {
+  "prompt": "Crickets and night insects chirping steadily in a warm field at night, clear, constant, no voices",
+  "dur": 8,
+  "model": "eleven_text_to_sound_v3",
+  "credits": 26.666666666666668
+ }
+}

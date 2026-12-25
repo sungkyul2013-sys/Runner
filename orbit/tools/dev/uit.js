@@ -1,0 +1,5 @@
+/* helpers for the interface pictures */
+window.CLK=(s,i=0)=>{const e=[...document.querySelectorAll(s)][i]; if(!e) return 'no '+s; e.click(); return 1;};
+window.SCR=(s,y)=>{const e=document.querySelector(s); if(!e) return 'no'; e.scrollTop=y; return e.scrollHeight+'/'+e.clientHeight;};
+window.FRM=(n,dt=.05)=>{for(let i=0;i<n;i++){G.frame(dt)}};
+window.OVR=()=>{const o=[];const vis=[...document.querySelectorAll('.hud button,.hud .fl .tp,.hud .gauge,.hud .mini,.hud .act,.hud .opc,.tc>*')].filter(e=>{const r=e.getBoundingClientRect();return r.width>4&&r.height>4&&getComputedStyle(e).visibility!=='hidden'&&!e.closest('.shut')&&!e.hidden});for(let i=0;i<vis.length;i++)for(let j=i+1;j<vis.length;j++){if(vis[i].contains(vis[j])||vis[j].contains(vis[i]))continue;const a=vis[i].getBoundingClientRect(),b=vis[j].getBoundingClientRect();const x=Math.min(a.right,b.right)-Math.max(a.left,b.left),y=Math.min(a.bottom,b.bottom)-Math.max(a.top,b.top);if(x>5&&y>5)o.push((vis[i].className||vis[i].tagName)+' × '+(vis[j].className||vis[j].tagName)+' '+Math.round(x)+'x'+Math.round(y))}return o.slice(0,14).join(' | ')};
