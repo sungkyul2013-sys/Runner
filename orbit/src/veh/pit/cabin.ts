@@ -9,15 +9,15 @@ import { type Live, type Look, Shop } from './parts';
 const VS = PREC + /* glsl */ `
 in vec4 aC; in vec4 aM; uniform mat4 uB; out vec3 vP; out vec3 vN; out vec2 vT; out vec4 vC; out vec4 vM; out vec3 vO;
 void main(){ vO = position; vP = (uB*vec4(position,1.)).xyz; vN = mat3(uB)*normal; vT = uv; vC = aC; vM = aM; gl_Position = projectionMatrix*viewMatrix*vec4(vP,1.); }`;
-const HEAD = LIT + /* glsl */ `
+const HEAD = '#define MACHINE\n' + LIT + /* glsl */ `
 in vec3 vP; in vec3 vN; in vec2 vT; in vec4 vC; in vec4 vM; in vec3 vO; layout(location=0) out vec4 o; uniform mat4 uB; uniform highp sampler2DArray uArt, uLive; uniform vec4 uLv[6]; uniform vec3 uGlow; uniform vec4 uPit;
 vec3 facing(vec3 N, vec3 v){ vec3 g = cross(dFdx(vP),dFdy(vP)); if (dot(g,v) < 0.) g = -g; if (dot(N,g) < 0.) N = -N; return N; }
 /** what a pane or a gloss mirrors: only the part of the sky that comes in through the canopy */
-vec3 pane(vec3 N, vec3 v, float ro){ vec3 r = reflect(-v,N); float up = dot(r,uB[1].xyz), bk = dot(r,uB[2].xyz); return envMap(r,ro)*smoothstep(.02,.42,up-.25*max(bk,0.)); }
+vec3 pane(vec3 N, vec3 v, float ro){ vec3 r = reflect(-v,N); float up = dot(r,uB[1].xyz), bk = dot(r,uB[2].xyz); return mix(envMap(r,ro), cvEnv(r,ro,vP), uCw.w)*smoothstep(.02,.42,up-.25*max(bk,0.)); }
 `;
 const FS = HEAD + /* glsl */ `
 void main(){
-  float dist = length(vP); vec3 v = -vP/max(dist,1e-4), N = facing(normalize(vN),v); int k = int(vM.z+.5); float px = length(fwidth(vO)); vec3 q = vO;
+  gCv = uCw.w; float dist = length(vP); vec3 v = -vP/max(dist,1e-4), N = facing(normalize(vN),v); int k = int(vM.z+.5); float px = length(fwidth(vO)); vec3 q = vO;
   Surf s; s.alb = vC.rgb*vC.rgb; s.rough = vM.x/255.; s.metal = vM.y/255.; s.spec = .5; s.emit = vec3(0.); s.ao = vC.a; float coat = 0., cr = .06;
   if (k == 1 || k == 6) { vec3 t = texture(uArt, vec3(vT,0.)).rgb; s.alb = t; float a = max(t.r,max(t.g,t.b)), b = min(t.r,min(t.g,t.b)); s.rough = clamp(s.rough*(.86+.3*vnoise(q.xy*46.+q.z*31.)),.05,1.); if (k == 1) s.emit = uGlow*smoothstep(.26,.62,a)*smoothstep(.5,.2,(a-b)/max(a,.01))*uPit.z; }
   else if (k == 0) { float n = vnoise(q.xz*38.+q.y*27.); s.rough = clamp(s.rough*(.86+.3*n),.04,1.); s.alb *= .94+.12*n; }
@@ -26,7 +26,7 @@ void main(){
   else if (k == 2) { vec3 t = texture(uLive, vec3(vT,0.)).rgb; s.alb = vec3(.004); s.rough = .34; s.spec = .1; coat = .8; cr = .05; s.emit = (t+vec3(.0012,.0016,.002))*uPit.x; }
   else if (k == 5) { vec3 t = texture(uLive, vec3(vT,0.)).rgb; s.alb = t; s.rough = .7; coat = .8; cr = .04; s.emit = t*(uGlow*.55+.12)*uPit.z*smoothstep(.02,.2,max(t.r,max(t.g,t.b))); }
   else if (k == 4) { int i = int(vM.w+.5); float l = uLv[i>>2][i&3]; vec3 c = s.alb; s.alb = vec3(.02)+c*.03; coat = 1.; cr = .12; s.rough = .4; s.emit = c*l*uPit.w; }
-  s.n = N; gN = N; float sh = sunShadow(vP,N)*smoothstep(.015,.15,dot(N,uSunDir)); s.emit += s.alb*uPit.y*(.45+.55*max(dot(N,uB[2].xyz*.6+uB[1].xyz*.5),0.))*(.4+.6*vC.a); /* light thrown about inside the cabin reaches what faces away from the windows */ s.emit += s.alb*ambientCube(uB[1].xyz)*(.05+.1*max(-dot(N,uB[1].xyz),0.))*(.35+.65*vC.a);
+  s.n = N; gN = N; float sh = sunShadow(vP,N)*smoothstep(.015,.15,dot(N,uSunDir)); s.emit += s.alb*uPit.y*(.45+.55*max(dot(N,uB[2].xyz*.6+uB[1].xyz*.5),0.))*(.4+.6*vC.a); /* light thrown about inside the cabin reaches what faces away from the windows */ s.emit += s.alb*mix(ambientCube(uB[1].xyz), cvAmb(uB[1].xyz,vP), uCw.w)*(.05+.1*max(-dot(N,uB[1].xyz),0.))*(.35+.65*vC.a);
   bool mir = s.metal > .8 && s.rough < .12; if (mir) { vec3 r = reflect(-v,N); gRefl = vec4(envMap(r,.03)*(r.y < 0. ? .8 : 1.),1.); }
   vec3 c = shade(s,vP,v,sh); if (coat > .01) { float F = (.04+.96*p5(1.-max(dot(N,v),0.)))*coat; c = mix(c-s.emit, pane(N,v,cr), F)+s.emit; }
   o = vec4(c, -encD(vP));

@@ -1,5 +1,6 @@
 import { halfW } from './build';
 import type { Cell, Edge, HG } from './build';
+import { leads } from './sunk';
 /** Where a road runs: its centre line with heights and cross slope. Even grades like a built road, carried on through every crossing, and one shared plane wherever streets meet, so that no surface ends in a step. */
 export interface Line { x: number[]; z: number[]; y: number[]; /** metres up per metre to the right */ k: number[]; /** direction of travel at both ends: a road that carries on has the same there */ t: [number, number, number, number] }
 /** over how many metres a road of each class evens out the land below it */
@@ -22,6 +23,8 @@ function net(C: Cell): Net {
   for (const A of at.values()) { if (A.length < 2) continue; const D = A.map(dir), P: number[][] = []; for (let i = 0; i < A.length; i++) for (let j = i + 1; j < A.length; j++) { const c = -(D[i][0] * D[j][0] + D[i][1] * D[j][1]), a = C.edges[A[i] >> 1], b = C.edges[A[j] >> 1]; if (c > .64 && a.f !== 2 && b.f !== 2) P.push([(1 - c) * 3 + Math.abs(rank(a) - rank(b)) * .35, i, j]); } P.sort((a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2]); const used = new Set<number>(); for (const [, i, j] of P) if (!used.has(i) && !used.has(j)) { used.add(i).add(j); mate[A[i]] = A[j]; mate[A[j]] = A[i]; } }
   const N = { at, mate, bend: new Map() }; nets.set(C, N); return N;
 }
+/** all roads that end where this arm (edge * 2 + end) ends, itself included */
+export const arms = (C: Cell, m: number): number[] => { const e = C.edges[m >> 1], i = m & 1 ? e.x.length - 1 : 0; return net(C).at.get(kkey(e.x[i], e.z[i])) ?? []; };
 /** how much of a road on either side of a corner goes into its curve. h: what is there, s: sine of half the turn */
 const DEV = [3, 3, 2.2, 1.9, 1.5, 1, .8], reach = (h: number, s: number, hw: number, c: number) => s < .002 ? Math.min(h, 1) : Math.min(h, Math.max(2 * DEV[c] / s, (hw + 2.5) * s / Math.sqrt(Math.max(1e-4, 1 - s * s))));
 export function bendAt(C: Cell, m: number): Bend {
@@ -59,14 +62,14 @@ export function knot(C: Cell, m: number, g: HG, ox: number, oz: number): Knot | 
 export function line(e: Edge, ox: number, oz: number, g: HG, C: Cell): Line {
   const MM = memo(g).l, had = MM.get(e.id); if (had) return had; const n = e.x.length, X: number[] = [], Z: number[] = [], Y: number[] = [], px = (i: number) => e.x[i] - ox, pz = (i: number) => e.z[i] - oz, main = e.c <= 4, pf = prof(C, e, g, ox, oz), hw = halfW(e.c, e.one, e.link);
   // straight where the map line is straight, and one even curve round each of its corners
-  const ln = new Float64Array(n - 1), ux = new Float64Array(n - 1), uz = new Float64Array(n - 1), at0 = new Float64Array(n), D = new Float64Array(n), E = [bendAt(C, e.id * 2), bendAt(C, e.id * 2 + 1)], far0 = E.map((b, q) => Math.hypot(b.x - e.x[q ? n - 1 : 0], b.z - e.z[q ? n - 1 : 0])), tn = E.map((b, q) => b.t.get(e.id * 2 + q)), step = main ? 7 : 6;
+  const ln = new Float64Array(n - 1), ux = new Float64Array(n - 1), uz = new Float64Array(n - 1), at0 = new Float64Array(n), D = new Float64Array(n), E = [bendAt(C, e.id * 2), bendAt(C, e.id * 2 + 1)], far0 = E.map((b, q) => Math.hypot(b.x - e.x[q ? n - 1 : 0], b.z - e.z[q ? n - 1 : 0])), tn = E.map((b, q) => b.t.get(e.id * 2 + q)), step = main ? 7 : 6, gap = e.f === 2 ? 14 : leads(C, e) ? 9 : e.y ? 24 : 12;
   for (let i = 0; i < n - 1; i++) { const x = px(i + 1) - px(i), z = pz(i + 1) - pz(i), l = Math.hypot(x, z) || 1e-6; ln[i] = l; ux[i] = x / l; uz[i] = z / l; at0[i + 1] = at0[i] + l; } const run0 = at0[n - 1];
   for (let i = 1; i < n - 1; i++) { const s = Math.min(1, Math.hypot(ux[i] - ux[i - 1], uz[i] - uz[i - 1]) / 2); D[i] = s < .002 ? 0 : reach(Math.min(ln[i - 1], ln[i]) / 2, s, hw, e.c); } for (const q of [0, 1]) { const h = ln[q ? n - 2 : 0] / 2; D[q ? n - 1 : 0] = tn[q] ? Math.min(h, tn[q]![2]) : far0[q] > .02 ? Math.min(h, Math.max(6, far0[q] * 4)) : 0; }
   const add = (x: number, z: number, s: number) => { X.push(x); Z.push(z); Y.push(at(pf, s)); }, dir: Line['t'] = [ux[0], uz[0], ux[n - 2], uz[n - 2]]; if (tn[0]) { dir[0] = tn[0][0]; dir[1] = tn[0][1]; } if (tn[1]) { dir[2] = -tn[1][0]; dir[3] = -tn[1][1]; }
   /** the piece between a crossing and the straight road, points from the crossing outwards without the last */
   const sweep = (q: number) => { const v = q ? n - 1 : 0, i = q ? n - 2 : 0, d = D[v], sg = q ? -1 : 1, Px = E[q].x - ox, Pz = E[q].z - oz, ex = px(v) + sg * ux[i] * d, ez = pz(v) + sg * uz[i] * d, tx = q ? -dir[2] : dir[0], tz = q ? -dir[3] : dir[1], L = Math.hypot(ex - Px, ez - Pz) / 3, k = d < .4 ? 1 : Math.min(6, Math.max(1, Math.ceil(d / step), Math.ceil(Math.hypot(tx - sg * ux[i], tz - sg * uz[i]) / .09))), o: number[][] = []; for (let j = 0; j < k; j++) { const t = j / k, a = (1 - t) ** 3, b = 3 * t * (1 - t) ** 2, c = 3 * t * t * (1 - t), f = t ** 3; o.push([a * Px + b * (Px + tx * L) + c * (ex - sg * ux[i] * L) + f * ex, a * Pz + b * (Pz + tz * L) + c * (ez - sg * uz[i] * L) + f * ez, d * t]); } return o; };
   for (const [x, z, s] of sweep(0)) add(x, z, s);
-  for (let i = 0; i < n - 1; i++) { const a = D[i], w = ln[i] - a - D[i + 1], st = Math.max(1, Math.ceil(w / (e.y ? 24 : 12))); if (w > .05) for (let q = 0; q < st; q++) { const s = a + w * q / st; if (q || !i || !D[i]) add(px(i) + ux[i] * s, pz(i) + uz[i] * s, at0[i] + s); }
+  for (let i = 0; i < n - 1; i++) { const a = D[i], w = ln[i] - a - D[i + 1], st = Math.max(1, Math.ceil(w / gap)); if (w > .05) for (let q = 0; q < st; q++) { const s = a + w * q / st; if (q || !i || !D[i]) add(px(i) + ux[i] * s, pz(i) + uz[i] * s, at0[i] + s); }
     if (i === n - 2) { add(px(n - 1) - ux[i] * D[n - 1], pz(n - 1) - uz[i] * D[n - 1], run0 - D[n - 1]); break; } const d = D[i + 1]; if (d < .05) continue;
     const v = i + 1, k = Math.min(12, Math.max(2, Math.ceil(2 * d / step), Math.ceil(Math.hypot(ux[v] - ux[i], uz[v] - uz[i]) / .12))); for (let j = 0; j <= k; j++) { const t = j / k, p = (1 - t) ** 2 * d, r = t * t * d; add(px(v) - ux[i] * p + ux[v] * r, pz(v) - uz[i] * p + uz[v] * r, at0[v] + (2 * t - 1) * d); } }
   if (D[n - 1] > 1e-6) for (const [x, z, s] of sweep(1).reverse()) add(x, z, run0 - s);

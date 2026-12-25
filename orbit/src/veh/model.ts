@@ -55,7 +55,7 @@ vec3 mirrorOf(vec3 N, vec3 v, float ro, float sh, out vec3 sunS){
   vec3 r = reflect(-v,N); vec2 m = sunMask(vP); vec3 sunC = uSunE*transmittance((uCamAlt+vP.y)*.001, uSunDir.y); vec4 oc = skyOcc(vP+vec3(0.,1.,0.)); vec3 lb = bounce(sunC, oc.w, m.y);
   float near = dot(vP,vP); vec2 far = vP.xz+uCamW.xz+normalize(r.xz+1e-4)*26.; float sil = (vnoise(far*.19)*.65+vnoise(far*.61)*.35-.5)*(near < 2500. ? .3 : 0.)*(1.-ro), ew = .19*(ro+.22); // the edge between street and sky is a skyline of roofs and trees, and it moves past as the car drives
   vec3 e = mix(lb, envMap(r,ro)*mix(1.,.35+.65*m.y,.5), smoothstep(.29-ew,.29+ew,.5*oc.w+dot(oc.xyz,r)+sil)); if (near < (uTier > .5 ? 6400. : 220.)) { vec4 h = cityHit(vP+N*.4, r, sunC, m.y); e = mix(e, h.rgb, h.a*(1.-ro)); }
-  if (near < 900.) e += lampsIn(vP, r, ro);
+  if (near < 900.) e += lampsIn(vP, r, ro); if (gCv > 0.) { e = mix(e, cvEnv(r,ro,vP), gCv); sh *= 1.-gCv; }
   e += lamps(vP+r*3., vec3(0.,1.,0.))*.25*smoothstep(.2,-.5,r.y); float nl = max(dot(N,uSunDir),0.), a = max(ro*ro,.0018); vec3 h = normalize(v+uSunDir); float nh = saturate(dot(N,h)), nv = max(dot(N,v),.001), nn = max(nl,.001); sunS = sunC*(nl*(min(D_GGX(nh,a)*V_Smith(nv,nn,a),900.)+.3*D_GGX(nh,.085)*V_Smith(nv,nn,.085))*sh*m.x*m.y); return e+studio(vP,r,ro);
 }
 vec3 lampCol(float id){ return id < 1.5 ? vec3(1.,.93,.82) : id < 3.5 ? vec3(1.,.02,.012) : id < 5.5 ? vec3(1.,.36,.02) : id < 6.5 ? vec3(1.,.95,.9) : id < 8.5 ? vec3(1.) : id < 9.5 ? vec3(1.,.72,.42) : id < 10.5 ? vec3(.86,.93,1.) : id < 12.5 ? vec3(1.,.03,.02) : vec3(.03,1.,.25); }
@@ -63,7 +63,7 @@ vec3 lampCol(float id){ return id < 1.5 ? vec3(1.,.93,.82) : id < 3.5 ? vec3(1.,
 const FO = FC + /* glsl */ `
 void main(){
   if (uMir.w > 0. && (length(vP.xz-uMir.xz) > uMir.w || vP.y < uMir.y-.02)) discard;
-  float dist = length(vP); vec3 v = -vP/dist, N = facing(normalize(vN),v), N0 = N; int k = int(vA.w+.5); Surf s; s.alb = vA.rgb*vK.rgb; s.rough = vB.x; s.metal = vB.y; s.spec = .5; s.emit = vec3(0.); s.ao = vK.a;
+  gCv = uCw.w*step(.5,vH); float dist = length(vP); vec3 v = -vP/dist, N = facing(normalize(vN),v), N0 = N; int k = int(vA.w+.5); Surf s; s.alb = vA.rgb*vK.rgb; s.rough = vB.x; s.metal = vB.y; s.spec = .5; s.emit = vec3(0.); s.ao = vK.a;
   if (vB.z > -.5 && k != 5) { vec4 t = texture(uVa, vec3(vT,vB.z)); if (t.a < .25) discard; vec4 n = texture(uVn, vec3(vT,vB.z)); s.alb *= t.rgb; s.metal = saturate(t.a*2.-1.004); s.rough = clamp(n.b,.04,1.); if (vD.x > .5) { vec2 q = n.xy*2.-1.; N = bump(N, vec3(q, sqrt(max(.05,1.-dot(q,q))))); } }
   float coat = 0., cr = .025; float px = length(fwidth(vO)); vec3 q = vO;
   if (k == 1) { float fin = vD.z; coat = 1.; s.rough = .46; s.metal = fin < .5 ? .05 : fin < 1.5 ? .5 : fin < 2.5 ? .42 : fin < 3.5 ? .1 : 1.; if (fin > .5 && fin < 2.5) s.rough = .38; if (fin > 3.5) { s.rough = .1; } else if (fin > 2.5) { coat = .12; cr = .42; s.rough = .55; }
@@ -86,9 +86,9 @@ void main(){
 }`;
 const FG = FC + /* glsl */ `
 void main(){
-  float dist = length(vP); vec3 v = -vP/dist, N = facing(normalize(vN),v); vec3 al = vA.rgb*vK.rgb; float a = vB.y; if (vB.z > -.5) { vec4 t = texture(uVa, vec3(vT,vB.z)); if (t.a < .25) discard; al *= t.rgb; }
+  gCv = uCw.w*step(.5,vH); float dist = length(vP); vec3 v = -vP/dist, N = facing(normalize(vN),v); vec3 al = vA.rgb*vK.rgb; float a = vB.y; if (vB.z > -.5) { vec4 t = texture(uVa, vec3(vT,vB.z)); if (t.a < .25) discard; al *= t.rgb; }
   float sh = sunShadow(vP,N); vec3 sn, e = mirrorOf(N,v,max(vB.x*.5,.015),sh,sn); float F = .045+.955*p5(1.-abs(dot(N,v))); if (uCab > .5) { F *= .34; }
-  vec3 dif = al*(ambientCube(vec3(0.,1.,0.))*.45+uSunE*transmittance(uCamAlt*.001,uSunDir.y)*max(dot(N,uSunDir),0.)*sh*.12); float dirt = vD.y*.35*saturate(vnoise(vO.zy*9.)*1.3-.3); a = max(a,dirt); dif = mix(dif, vec3(.16,.13,.1)*ambientCube(vec3(0.,1.,0.)), dirt);
+  vec3 dif = al*(mix(ambientCube(vec3(0.,1.,0.)), cvAmb(vec3(0.,1.,0.),vP), gCv)*.45+uSunE*transmittance(uCamAlt*.001,uSunDir.y)*max(dot(N,uSunDir),0.)*sh*(1.-gCv)*.12); float dirt = vD.y*.35*saturate(vnoise(vO.zy*9.)*1.3-.3); a = max(a,dirt); dif = mix(dif, vec3(.16,.13,.1)*ambientCube(vec3(0.,1.,0.)), dirt);
   float L = fract(vB.w+.001)*4., id = floor(vB.w+.001); vec3 em = id > .5 ? lampCol(id)*(L < .5 ? 0. : L < 1.5 ? .6 : L < 2.5 ? 5. : 14.) : vec3(0.); float A = saturate(a+F*(1.-a)); vec4 ap = aerial(vR); vec3 c = dif*a*(1.-F)+(e+sn)*F+em*a; o = vec4(c*ap.a+ap.rgb*A, A);
 }`;
 const DV = PREC + VI + 'void main(){ gl_Position = projectionMatrix*viewMatrix*vec4(place(dent(obj())),1.); }';

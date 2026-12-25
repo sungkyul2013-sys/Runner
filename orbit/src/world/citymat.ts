@@ -144,6 +144,8 @@ const ROADF = LIT + /* glsl */ `
 in vec3 vP; in vec3 vR; in vec4 vA; flat in vec4 vB; layout(location=0) out vec4 o;
 const float LT[7] = float[7](4.,4.,4.,2.,2.,2.,1.); const float LO[7] = float[7](2.,2.,2.,2.,1.,1.,1.); const float LW[7] = float[7](3.5,3.4,3.3,3.25,3.1,2.7,4.4);
 float ln(float x, float c, float w, float f){ return saturate((w*.5+f*.5-abs(x-c))/f)*min(1.,w/f*1.2); }
+float t_(float x){ return x; }
+float half_t(int c, bool one, bool link){ float nl = one ? LO[c] : LT[c], lw = LW[c]; if (link && c <= 4) { nl = one ? 1. : 2.; lw = 3.5; } return nl*lw*.5+1.2; }
 float arrow(vec2 p){ float s = max(abs(p.x)-.09, abs(p.y-1.)-1.6); float h = max(abs(p.x)*1.9+(p.y-4.2), -(p.y-2.5)); return min(s,h); }
 void main(){
   float dist = length(vP); vec3 v = -vP/dist; vec2 w = vP.xz+uCamW.xz; float kind = vB.x; int code = int(vB.y+.5), c = code & 7; bool link = (code&8)!=0, one = (code&16)!=0, kr = (code&32)!=0, deck = (code&64)!=0;
@@ -170,10 +172,22 @@ void main(){
     float lay = kr ? 10. : 7.; vec4 a = texture(uDet,vec3(w*(kr?.5:.42),lay)), n4 = texture(uDet,vec3(w*(kr?.5:.42),lay+12.)); vec3 base = kr ? vec3(.27,.23,.2) : vec3(.33,.315,.295); s.alb = base*mix(vec3(1.),a.rgb*2.,.85)*(.85+.3*vnoise(w*.13)); float kb = smoothstep(.17,.15,vA.x); if (vA.y>0.) s.alb = mix(s.alb, vec3(.42,.41,.39), kb);
     float tl = ln(vA.x, vA.y*.55, .3, fwidth(vA.x)+.004)*step(1.5,vA.y); if (tl>0. && dist<240.) { vec2 g = abs(fract(vec2(vA.x-vA.y*.55,vA.z)*10.)-.5); s.alb = mix(s.alb, vec3(.62,.4,.03)*(.8+.3*step(.3,max(g.x,g.y))), tl*.95); }
     vec2 nn = (n4.xy*2.-1.)*near; s.n = normalize(N+vec3(nn.x,0.,nn.y)); s.rough = .85; s.ao = mix(1.,.65+.45*a.a,near);
-  } else if (kind > 202.5) { // the verge: grit and earth that break up into the ground beside it
+  } else if (kind > 202.5 && kind < 203.5) { // the verge: grit and earth that break up into the ground beside it
     float t = vA.x, nz_ = vnoise(w*2.3)*.5+vnoise(w*7.1)*.32+vnoise(w*19.)*.18; if (dist < 160. && t > .52+nz_*.62) discard; if (dist >= 160. && t > .86) discard;
     vec4 a = texture(uDet,vec3(w*.5,2.)), n4 = texture(uDet,vec3(w*.5,14.)); float soilK = smoothstep(.1,.75,t+nz_*.5-.25); vec3 grit = (vA.y > .5 ? vec3(.2,.19,.175) : vec3(.115,.112,.108))*(.7+.6*vnoise(w*23.)), earth = vec3(.135,.108,.078)*(.8+.4*vnoise(w*.4));
     s.alb = mix(grit, earth, soilK)*mix(vec3(1.), a.rgb*2., .8*near+.1); s.rough = .94; vec2 nn = (n4.xy*2.-1.)*near; s.n = normalize(N+vec3(nn.x,0.,nn.y)); s.ao = mix(1.,.6+.5*a.a,near); s.spec = .35;
+  } else if (kind > 203.5) { // concrete that holds the land back, and the lining of tunnels
+    vec4 a = texture(uDet,vec3(vec2(vA.z,kind<205.5?vA.x:vA.y)*.3,8.)), n4 = texture(uDet,vec3(vec2(vA.z,kind<205.5?vA.x:vA.y)*.3,20.)); vec2 q = (n4.xy*2.-1.)*near*.5; float fz = fwidth(vA.z)+.01; s.rough = .86; vec3 con = vec3(.37,.365,.35)*mix(vec3(1.),a.rgb*2.,.8);
+    if (kind < 204.5) { float h = vA.x, H = vA.y, dn_ = H-h, jt = saturate((abs(fract(vA.z/4.)-.5)*4.-.022)/fz+.5), lf = saturate((abs(fract(h/1.5+.5)-.5)*1.5-.012)/(fwidth(h)+.006)+.5), run_ = vnoise(vec2(vA.z*2.3,3.))*vnoise(vec2(vA.z*.37,h*.35+7.)), hole = near*smoothstep(.035,.02,length(vec2(abs(fract(vA.z/2.)-.5)*2.-.45, abs(fract(h/1.5)-.5)*1.5-.35)));
+      s.alb = con*(1.-.62*run_*exp(-max(dn_,0.)*.45))*mix(.62,1.,smoothstep(0.,.9,h+vnoise(vec2(vA.z*1.3,1.))*.6))*mix(mix(1.,.5,smoothstep(.8,.05,fz)),1.,jt)*mix(1.,.8+.2*lf,near)*(1.-.6*hole); if (dn_ < 0.) s.alb = con*1.12*(.8+.3*vnoise(vec2(vA.z*1.1,h*4.))); }
+    else if (kind < 205.5) s.alb = con*.82*(.7+.4*vnoise(vec2(vA.z*.7,vA.x*5.)))*mix(.7,1.,saturate((abs(fract(vA.z*.5)-.5)*2.-.012)/fz+.5));
+    else if (kind < 207.5 && kind > 206.5) { float r = vA.x, h = vA.y, up_ = vA.w, run_ = vnoise(vec2(vA.z*2.1,3.))*vnoise(vec2(vA.z*.4,5.)); s.alb = con*(1.-.5*run_*exp(-max(up_,0.)*.4)); float gx = abs(fract(vA.z/1.2)-.5)*1.2, gy = abs(fract(h/.6)-.5)*.6; s.alb *= mix(1.,.72+.28*saturate((min(gx,gy)-.008)/(fwidth(h)+.01)+.5),near);
+      if (r < .52) { s.alb = vec3(.5,.49,.46)*(.85+.25*vnoise(vec2(vA.z*3.,h*3.))); if (h < 2.3 && r > .06) { float w_ = fwidth(h+r)*1.2+.01, st = saturate((abs(fract((h+r)*.95)-.5)-.25)/w_+.5); s.alb = mix(vec3(.02), vec3(.62,.42,.02), st)*(.75+.35*vnoise(vec2(vA.z*5.,h*5.))); s.rough = .5; } } if (up_ < .12) s.alb = con*1.1; }
+#ifdef TUNNEL
+    else if (kind < 206.5) { s.alb = vec3(.36,.355,.34)*mix(vec3(1.),a.rgb*2.,.4)*(.84+.12*vnoise(vec2(vA.z*.9,vA.x*1.3))+.1*vnoise(vec2(vA.z*.12,vA.x*.4)))*mix(1.,.6,saturate((.03-abs(fract(vA.z/10.)-.5)*10.)/fz+.5)); }
+    else { float h = vA.x; vec2 g = vec2(abs(fract(vA.z/1.2)-.5)*1.2, abs(fract((h-.18)/.6)-.5)*.6); float jn = saturate((min(.6-g.x,.3-g.y)-.004)/(fwidth(h)+.004)+.5); s.alb = mix(vec3(.35),vec3(.66,.67,.64)*(.94+.1*hash12(floor(vec2(vA.z/1.2,(h-.18)/.6)))),mix(1.,jn,near)); s.rough = .3; if (h < .78) { s.alb = vec3(.13,.14,.15); } else if (h < .9) s.alb = vec3(.04,.16,.3); s.alb *= mix(.55,1.,smoothstep(.2,1.9,h+vnoise(vec2(vA.z*.6,2.))*1.1)); }
+#endif
+    if (kind < 205.5 || kind > 206.5) s.n = normalize(N+cross(N,vec3(0.,1.,0.))*q.x+vec3(0.,q.y,0.));
   } else { // kerbs, barriers and the steel underneath elevated roads
     vec4 a = texture(uDet,vec3(vec2(vA.z,vA.x)*.3,8.)), n4 = texture(uDet,vec3(vec2(vA.z,vA.x)*.3,20.)); bool low = kind > 201.5 && vA.x > 2.7 && vA.x < 10.1; float g = vB.w*.0039; vec3 paint = g<.3?vec3(.36,.39,.37):g<.55?vec3(.42,.4,.33):g<.8?vec3(.25,.33,.37):vec3(.4,.38,.36);
     if (low) { float rib = abs(fract(vA.z/2.6)-.5)*2.6, cross_ = abs(fract(vA.z/7.8)-.5)*7.8, gir = abs(fract((vA.x-5.)/1.)-.5), fz = fwidth(vA.z)+.01, fx = fwidth(vA.x)+.01, far_ = smoothstep(.9,.2,fz); float d = saturate((rib-.03)/fz+.5), web = smoothstep(.3-fx,.3+fx,gir), dirt = vnoise(vec2(vA.z*.7,vA.x*1.7))*.5+vnoise(vec2(vA.z*3.1,vA.x*6.))*.3; s.alb = paint*mix(1.,.55+.45*d,far_)*mix(.42,1.,web)*(.72+.45*dirt); s.alb = mix(s.alb, vec3(.16,.075,.035), smoothstep(.62,.8,dirt+.25*(1.-d)*far_)*.6); s.alb *= mix(1.,.6,saturate((.14-cross_)/fz+.5)*far_); s.rough = .6; s.ao = mix(.55,1.,web); }
@@ -181,13 +195,25 @@ void main(){
   }
   if (uNight>.01 && kind<200.5 && c<=4) { float far_ = smoothstep(190.,420.,dist); if (far_>0.) { float sp = c<=1?42.:33., q = (fract(vA.z/sp)-.5)*sp; s.emit += s.alb*vec3(1.,.8,.55)*uNight*far_*(kind<200.?.62:.4)*mix(.45,exp(-q*q*.006)*1.1,smoothstep(1500.,500.,dist)); } }
   if (uWet>0. && N.y>.6) { float pud = smoothstep(.5,.72,vnoise(w*.21)*.6+vnoise(w*.83)*.4)*uWet; s.alb *= mix(1.,.55,uWet); s.rough = mix(s.rough,.32,uWet*.8); s.rough = mix(s.rough,.04,pud); s.n = normalize(mix(s.n,N,max(pud,uWet*.5))); }
+#ifdef TUNNEL
+  { // two rows of lamps under the vault, and daylight that comes in through the mouth
+    bool rd = kind < 200., wl = kind > 207.5, vt = kind > 205.5 && !wl; float al = vA.z, day = rd ? (vA.y-1.)*.125 : exp(-vA.w/13.), c1 = wl ? vA.x : vt ? vA.x : t_(vA.x); vec3 Tn = dFdx(vP)*dFdy(c1)-dFdy(vP)*dFdx(c1); if (dFdx(al)*dFdy(c1)-dFdy(al)*dFdx(c1) < 0.) Tn = -Tn; Tn = normalize(Tn+1e-7); vec3 R = vec3(-Tn.z,0.,Tn.x);
+    if (wl || vt) { vec3 n1 = normalize(R*vA.y-vec3(0.,sqrt(max(0.,1.-vA.y*vA.y)),0.)); if (dot(n1,v) > -.2) s.n = n1; }
+    float wv = .5-.5*cos(al*1.256637); vec3 Lc = vec3(1.,.95,.87)*.8, E = Lc*(rd ? .8+.3*wv : wl ? .62+.5*wv*smoothstep(.4,2.6,vA.x) : vt ? .42 : .7); E += day*mix(vec3(2.1,2.25,2.5), vec3(.05,.05,.06), uNight)*(rd ? 1. : .75);
+    vec3 col = s.alb*E*s.ao+s.emit, r = reflect(-v,s.n);
+    if (vt) { float x = abs(abs(vA.x)-7.2), z_ = abs(fract(al*.2)-.5)*5., wx = fwidth(vA.x)+.02, wz = fwidth(al)+.02, k = saturate((.24-x)/wx+.5)*saturate((.72-z_)/wz+.5), hs = saturate((.4-x)/wx+.5)*saturate((.86-z_)/wz+.5); col = mix(col, vec3(.05), hs*(1.-k)); col = mix(col, vec3(1.,.95,.87)*9., k); }
+    if (rd) r = reflect(-v,normalize(mix(N,s.n,.16))); if (rd && r.y > .01) { float w_ = 5./r.y, x = abs(vA.x+dot(r,R)*w_)-half_t(c, one, link)*.8, z_ = abs(fract((al+dot(r,Tn)*w_)*.2)-.5)*5., b = .4+w_*.06; float k = smoothstep(b,b*.2,abs(x))*mix(.3, smoothstep(.7+b,.7-min(b,.6),z_), exp(-w_*.03)); col += vec3(1.,.95,.87)*k*1.7*(.75+.5*vnoise(w*2.3))*(.03+.75*p5(1.-max(dot(N,v),0.)))*saturate(1.2-w_*.012); }
+    if (wl) { float z_ = abs(fract(vA.z/50.)-.5)*50., gx = abs(z_-.0), gy = abs(vA.x-2.15); if (gx < .55 && gy < .16) col = mix(vec3(.0,.42,.12)*1.6, vec3(1.3), step(abs(gx-.26),.07)*step(gy,.09)); float f_ = .04+.6*p5(1.-max(dot(s.n,v),0.)); col += vec3(1.,.95,.87)*f_*.7; }
+    o = vec4(applyAP(col, vR), encD(vR)); return;
+  }
+#endif
   o = vec4(applyAP(shade(s, vP, v, sunShadow(vP,N)), vR), encD(vR));
 }`;
 const mk = (v: string, f: string, u: Record<string, THREE.IUniform>, side: THREE.Side = THREE.DoubleSide) => new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: v, fragmentShader: f, uniforms: u, side });
 export function cityMats() {
   const u: Record<string, THREE.IUniform> = { ...U, uFw: { value: new Float32Array(84).fill(.4) }, uKr: { value: 0 }, uBase: { value: 0 }, uTallP: { value: new THREE.Vector4(0, 16000, 0, 0) } }, hm = (v: string) => { const m = mk(v, HFRAG, u); m.blending = THREE.CustomBlending; m.blendEquation = THREE.MaxEquation; m.blendSrc = m.blendDst = THREE.OneFactor; m.depthTest = m.depthWrite = false; return m; }, vh = VH + '#define GROW2 modelMatrix[1][0]\n';
   const DF = `#define POM ${{ low: 0, mid: 7, high: 12, ultra: 16 }[tier.name]}\n#define ROOMS ${tier.name === 'low' ? 0 : 1}\n`;
-  return { u, box: mk(vh + BOXV + VMAIN, DF + BFRAG, u), boxD: mk(vh + BOXV + DMAIN, DFRAG, u), boxH: hm(vh + BOXV + DMAIN), polH: hm(vh + POLV + DMAIN), pol: mk(vh + POLV + VMAIN, DF + BFRAG, u), polD: mk(vh + POLV + DMAIN, DFRAG, u), road: mk(ROADV, ROADF, u), roadD: mk(PREC + 'void main(){ gl_Position = projectionMatrix*viewMatrix*vec4(modelMatrix[3].xyz+position,1.); }', DFRAG, u) };
+  return { u, box: mk(vh + BOXV + VMAIN, DF + BFRAG, u), boxD: mk(vh + BOXV + DMAIN, DFRAG, u), boxH: hm(vh + BOXV + DMAIN), polH: hm(vh + POLV + DMAIN), pol: mk(vh + POLV + VMAIN, DF + BFRAG, u), polD: mk(vh + POLV + DMAIN, DFRAG, u), road: mk(ROADV, ROADF, u), tube: mk(ROADV, '#define TUNNEL\n' + ROADF, u), roadD: mk(PREC + 'void main(){ gl_Position = projectionMatrix*viewMatrix*vec4(modelMatrix[3].xyz+position,1.); }', DFRAG, u) };
 }
 /** unit building: walls, two roof slopes, two ends, soffit */
 export function boxGeo(): { p: Float32Array; k: Float32Array; i: number[] } {

@@ -13,7 +13,9 @@ export const HALF = 131072, G = 9, D0 = 3, NL = G - D0;
 const N = 64, W = 256, SEA: [number, number, number, number] = [.02, .045, .058, 1];
 /** ground made by hand on top of the data: islands, embankments. h gets the natural height, mask and paint change what the ground is made of */
 export interface Patch { x0: number; z0: number; x1: number; z1: number; h(x: number, z: number, s: number, h: number): number; mask?(x: number, z: number, o: { sd: number; tree: number; veg: number }): void; paint?(c: CanvasRenderingContext2D, x0: number, z0: number, k: number): void }
-export interface Carver { carve(x0: number, z0: number, s: number, n: number, h: Float32Array): void }
+export interface Carver { carve(x0: number, z0: number, s: number, n: number, h: Float32Array, /** where open cuts take the ground away */ cut?: Cut | null): void }
+/** the edge of the open cuts in one tile, on a raster four times as fine as the ground: 128 at the edge, 1/32 m a step, less inside */
+export interface Cut { a: Uint8Array; any: boolean }
 interface Level { s: number; T: number; /** the surface that is drawn: ground, or water where it lies higher */ h: Float32Array; /** depth of the water, m; negative on land */ d: Float32Array; m: Uint8Array | null; own: Int32Array; /** 1: has to be cut again, new roads or better data are here */ old: Uint8Array; /** 1: a stand-in made from the coarser level, 2: that one has changed since */ prov: Uint8Array; ti: number; tj: number; fade: number; on: boolean; /** one bit per tile whose slopes are out of date */ dirty: number; /** tiles that are not in their final state */ rough: number }
 type Tile = { h: Float32Array | null; d: TileData | null; key: string };
 const tmpN = new Uint8Array((N + 2) * (N + 2) * 4);
@@ -24,6 +26,9 @@ uniform highp sampler2DArray uH; uniform sampler2D uTrans;
 uniform ivec2 uCell[9]; uniform vec2 uFrac[9]; uniform float uFade[9]; uniform float uStep; uniform vec3 uCamW; uniform float uCamAlt;
 uniform vec4 uSwX, uSwZ, uSwP, uSwA;
 out vec3 vP; out vec3 vR; out float vM; out float vD; flat out int vG;
+#ifdef CUT
+out vec3 vC;
+#endif
 // long waves bend the surface near the eye; the longer the wave the further out
 float swl(vec2 r, float d){ vec4 a = uSwA*(1.-smoothstep(vec4(520.,360.,250.,170.), vec4(1000.,700.,500.,340.), vec4(length(r)))); return dot(a, sin(r.x*uSwX+r.y*uSwZ+uSwP))*clamp(d*.5,0.,1.); }
 vec2 H(int g, ivec2 c){ vec2 a = texelFetch(uH, ivec3(c & 255, g), 0).rg; if (g<5 && a.y>0.) a.x += swl(vec2(c-uCell[g])*4.*exp2(float(g))-uFrac[g], a.y); return a; }
@@ -34,6 +39,9 @@ void main(){
   if (g>=8) m = 0.;
   // slide onto the very triangles that the next coarser level draws (their step may differ from ours)
   if (m>0.) { int e = uStep>1.5 && g+1>=3 ? 2 : 1; vec2 u = vec2(c)/float(2*e), b0 = floor(u), f = u-b0; ivec2 b = ivec2(b0)*e; vec2 A = H(g+1,b), B = H(g+1,b+ivec2(e,0)), C = H(g+1,b+ivec2(0,e)), D = H(g+1,b+ivec2(e)); h = mix(h, f.x>f.y ? A+(B-A)*f.x+(D-B)*f.y : A+(D-C)*f.x+(C-A)*f.y, m); }
+#ifdef CUT
+  vC = vec3(vec2(c)/256., float(g));
+#endif
   vP = vec3(rel.x, h.x-uCamAlt, rel.y); vD = h.y; vR = curve(vP, uCamAlt); vM = m; vG = g;
   gl_Position = projectionMatrix * viewMatrix * vec4(vR,1.);
 }`;
@@ -64,7 +72,14 @@ vec3 parcels(vec2 w, float dist){
   float ex = min(fract(f.x/pw),1.-fract(f.x/pw))*pw, lx = min(f.x,bw-f.x), ly = min(f.y,96.-f.y); float run = dot(vec2(f.x,f.y),h2 < .5 ? vec2(1.,0.) : vec2(0.,1.)); if (h > .3 && dist < 1500.) t *= 1.+.16*sin(run*(h > .95 ? 1.05 : 2.9))*smoothstep(1500.,300.,dist)*smoothstep(.5,.12,px); // furrows
   t = mix(t, vec3(.82,1.02,.62), (1.-smoothstep(.5,.5+px*1.4,ex))*min(1.,.8/px)*.9); float lane = (1.-smoothstep(1.7,1.7+px*1.4,min(lx,ly)))*min(1.,2.6/px); return mix(t, vec3(1.7,1.62,1.62), lane*.8);
 }
+#ifdef CUT
+in vec3 vC; uniform highp sampler2DArray uCut;
+#endif
 void main(){
+#ifdef CUT
+  if (textureLod(uCut, vC, 0.).r < .5) discard; // the land ends at the wall of an open cut
+#endif
+
   int g = vG, l = max(g-3,0); float dist = length(vP), m = g>=3 ? vM : 1.-uFade[3];
   vec2 uv = (vP.xz+uImgO[l])/(8192.*exp2(float(l))); vec3 alb = texture(uImg, vec3(uv,float(l))).rgb, msk = texture(uMask, vec3(uv,float(l))).rgb; float sd = (msk.r*255.-128.)*.75*exp2(float(l));
   if (m>0. && l<5) { vec2 u2 = (vP.xz+uImgO[l+1])/(8192.*exp2(float(l+1))); alb = mix(alb, texture(uImg, vec3(u2,float(l+1))).rgb, m); vec3 m2 = texture(uMask, vec3(u2,float(l+1))).rgb; sd = mix(sd,(m2.r*255.-128.)*.75*exp2(float(l+1)),m); msk = mix(msk,m2,m); }
@@ -133,22 +148,22 @@ void main(){
 }`;
 
 export class Terrain {
-  lv: Level[] = []; hTex: TexArray; nTex: TexArray; iTex: TexArray; mTex: TexArray; mesh: THREE.Mesh; mat: THREE.ShaderMaterial; geo: THREE.InstancedBufferGeometry;
+  lv: Level[] = []; hTex: TexArray; nTex: TexArray; iTex: TexArray; mTex: TexArray; mesh: THREE.Mesh; mat: THREE.ShaderMaterial; geo: THREE.InstancedBufferGeometry; /** the pieces with an open cut in them are drawn with a shader that can leave parts out */ private cTex: TexArray; private geoC: THREE.InstancedBufferGeometry; private blkC = new Float32Array(160 * 4); private aBlkC: THREE.InstancedBufferAttribute; private meshC: THREE.Mesh; private cutB = [new Uint8Array(256), new Uint8Array(256)]; private cu: Cut = { a: new Uint8Array(N * N * 16), any: false }; private cutD = [0, 0];
   private blk = new Float32Array(1024 * 4); private aBlk: THREE.InstancedBufferAttribute; /** tiles that have arrived but are not in the picture yet; null marks open sea */ private store = new Map<string, TileData | null>(); private asked = new Map<string, number>();
   private idx = { near: new Set<string>(), mid: new Set<string>() }; carver: Carver | null = null; gmin = 0; frustum = new THREE.Frustum(); private box = new THREE.Box3();
   u: Record<string, THREE.IUniform>; ready = 0; private rows = new Uint8Array(N * N * 4);
   constructor(private r: THREE.WebGLRenderer, idx: { near: number[][]; mid: number[][] }) {
     const gl = r.getContext() as WebGL2RenderingContext;
     idx.near.forEach(([a, b]) => this.idx.near.add(a + '_' + b)); idx.mid.forEach(([a, b]) => this.idx.mid.add(a + '_' + b));
-    this.hTex = new TexArray(r, W, W, G, gl.RG32F, gl.RG, gl.FLOAT, 1, false); this.nTex = new TexArray(r, W, W, G, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE);
+    this.hTex = new TexArray(r, W, W, G, gl.RG32F, gl.RG, gl.FLOAT, 1, false); this.nTex = new TexArray(r, W, W, G, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE); this.cTex = new TexArray(r, W * 4, W * 4, 2, gl.R8, gl.RED, gl.UNSIGNED_BYTE); for (const l of [0, 1]) this.cTex.fill(l, [1, 1, 1, 1]);
     this.iTex = new TexArray(r, 1024, 1024, NL, gl.SRGB8_ALPHA8, gl.RGBA, gl.UNSIGNED_BYTE, 6, true, 8); this.mTex = new TexArray(r, 512, 512, NL, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE);
     for (let l = 0; l < NL; l++) { this.iTex.fill(l, SEA); this.mTex.fill(l, [0, 0, .3, 1]); }
     for (let g = 0; g < G; g++) { this.lv.push({ s: 4 * 2 ** g, T: 256 * 2 ** g, h: new Float32Array(W * W), d: new Float32Array(W * W), m: g >= D0 ? new Uint8Array(512 * 512 * 4) : null, own: new Int32Array(32).fill(-1e9), old: new Uint8Array(16), prov: new Uint8Array(16), ti: 1e9, tj: 1e9, fade: 0, on: g >= D0, dirty: 0, rough: 16 }); this.hTex.put(0, 0, g, W, W, new Float32Array(W * W * 2)); this.nTex.fill(g, [.5, .5, 1, 1]); }
-    this.geo = new THREE.InstancedBufferGeometry(); this.aBlk = new THREE.InstancedBufferAttribute(this.blk, 4); this.aBlk.setUsage(THREE.DynamicDrawUsage); this.geo.setAttribute('aBlk', this.aBlk); this.grid();
-    this.u = { ...U, uH: { value: this.hTex.tex }, uNrm: { value: this.nTex.tex }, uImg: { value: this.iTex.tex }, uMask: { value: this.mTex.tex }, uWave: { value: null }, ...swell.u, uDetOn: { value: 0 }, uFields: { value: 1 }, uCamF: { value: new THREE.Vector2() }, uRun: { value: [0, 1, 2].map(() => new THREE.Vector4(1e6, 1e6, 1e6, 1e6)) }, uDeep: { value: new THREE.Vector3(.004, .017, .026) },
+    this.geo = new THREE.InstancedBufferGeometry(); this.aBlk = new THREE.InstancedBufferAttribute(this.blk, 4); this.aBlk.setUsage(THREE.DynamicDrawUsage); this.geo.setAttribute('aBlk', this.aBlk); this.grid(); this.geoC = new THREE.InstancedBufferGeometry(); this.aBlkC = new THREE.InstancedBufferAttribute(this.blkC, 4); this.aBlkC.setUsage(THREE.DynamicDrawUsage); this.geoC.setAttribute('aBlk', this.aBlkC); this.geoC.setAttribute('position', this.geo.getAttribute('position')); this.geoC.setIndex(this.geo.getIndex());
+    this.u = { ...U, uH: { value: this.hTex.tex }, uNrm: { value: this.nTex.tex }, uCut: { value: this.cTex.tex }, uImg: { value: this.iTex.tex }, uMask: { value: this.mTex.tex }, uWave: { value: null }, ...swell.u, uDetOn: { value: 0 }, uFields: { value: 1 }, uCamF: { value: new THREE.Vector2() }, uRun: { value: [0, 1, 2].map(() => new THREE.Vector4(1e6, 1e6, 1e6, 1e6)) }, uDeep: { value: new THREE.Vector3(.004, .017, .026) },
       uCell: { value: new Int32Array(18) }, uFrac: { value: new Float32Array(18) }, uFade: { value: new Float32Array(9) }, uStep: { value: tier.terrainHalf ? 2 : 1 }, uImgO: { value: new Float32Array(12) }, uNrmO: { value: new Float32Array(18) }, uCrater: { value: Array.from({ length: 8 }, () => new THREE.Vector4(0, 0, 0, 0)) } };
     this.mat = new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: VERT, fragmentShader: FRAG, uniforms: this.u, side: THREE.FrontSide });
-    this.mesh = new THREE.Mesh(this.geo, this.mat); this.mesh.frustumCulled = false; this.mesh.matrixAutoUpdate = false;
+    this.mesh = new THREE.Mesh(this.geo, this.mat); this.mesh.frustumCulled = false; this.mesh.matrixAutoUpdate = false; this.meshC = new THREE.Mesh(this.geoC, new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, defines: { CUT: 1 }, vertexShader: VERT, fragmentShader: FRAG, uniforms: this.u, side: THREE.FrontSide })); this.meshC.frustumCulled = false; this.meshC.matrixAutoUpdate = false; this.meshC.visible = false; this.mesh.add(this.meshC);
   }
   private grid() {
     const st = tier.terrainHalf ? 2 : 1, n = 32 / st, p: number[] = [], ix: number[] = [];
@@ -176,6 +191,10 @@ export class Terrain {
   private rg = new Float32Array(N * N * 2); private dw = new Float32Array(N * N);
   /** heights and water depths of one tile into the level and onto the graphics card */
   private store2(g: number, i: number, j: number, h: Float32Array | null, w: Float32Array) { const L = this.lv[g], sx = (i & 3) * N, sz = (j & 3) * N, q = this.rg; for (let y = 0, k = 0; y < N; y++) { const o = (sz + y) * W + sx; if (h) L.h.set(h.subarray(k, k + N), o); else L.h.fill(0, o, o + N); L.d.set(w.subarray(k, k + N), o); for (let x = 0; x < N; x++, k++) { q[k * 2] = h ? h[k] : 0; q[k * 2 + 1] = w[k]; } } this.hTex.put(sx, sz, g, N, N, q); L.dirty |= 1 << ((j & 3) * 4 + (i & 3)); }
+  /** the open cuts of one tile: which quarters hold any, and the distances for the shader */
+  private cutOut(g: number, i: number, j: number, c: Uint8Array | null) {
+    if (g > 1) return; const M = N * 4, t = (j & 3) * 4 + (i & 3), F = this.cutB[g], q = N / 16, bx = (i & 3) * q, bz = (j & 3) * q, had = this.cutD[g] >> t & 1; if (!c && !had) return; let any = false; for (let z = 0; z < q; z++) for (let x = 0; x < q; x++) { let on = 0; if (c) for (let v = Math.max(0, z * 64 - 1); v <= Math.min(M - 1, z * 64 + 64) && !on; v++) for (let u = Math.max(0, x * 64 - 1), e = Math.min(M - 1, x * 64 + 64); u <= e; u++) if (c[v * M + u] < 129) { on = 1; break; } F[(bz + z) * 16 + bx + x] = on; if (on) any = true; } if (any || had) this.cTex.put((i & 3) * M, (j & 3) * M, g, M, M, any ? c! : this.cu.a.fill(255)); this.cutD[g] = this.cutD[g] & ~(1 << t) | (any ? 1 << t : 0);
+  }
   private place(g: number, i: number, j: number, h: Float32Array | null, d: TileData | null, w?: Float32Array) {
     if (g >= D0 && this.patches.length) { const q = this.patch(g, i, j, h, d); if (q) { h = q.h; d = q.d; } }
     const L = this.lv[g]; if (!w) { w = this.dw; const m = d?.m, q = -.75 * .16 * 2 ** (g - D0); for (let y = 0, k = 0; y < N; y++) for (let x = 0; x < N; x++, k++) w[k] = m ? Math.max(-9, Math.min(9, (m[(y * 256 + x * 2) * 4] - 128) * q)) : 9; } this.store2(g, i, j, h, w);
@@ -196,7 +215,7 @@ export class Terrain {
   private fill(g: number, i: number, j: number) {
     const L = this.lv[g], P = this.lv[g + 1], q = P.h, p = P.d, h = this.th, w = this.dw, k = (j & 3) * 4 + (i & 3);
     for (let y = 0, n = 0; y < N; y++) { const v = j * N + y, v0 = v >> 1, oy = v & 1, a = (v0 & 255) * W, b = ((v0 + oy) & 255) * W; for (let x = 0; x < N; x++, n++) { const u = i * N + x, u0 = u >> 1, ox = u & 1, e = a + (u0 & 255), f = b + ((u0 + ox) & 255); h[n] = ox | oy ? (q[e] + q[f]) / 2 : q[e]; w[n] = ox | oy ? (p[e] + p[f]) / 2 : p[e]; } }
-    this.store2(g, i, j, h, w);
+    this.store2(g, i, j, h, w); this.cutOut(g, i, j, null);
     if (g >= D0) {
       const l = g - D0, S = P.m!, M = L.m!, m = this.tm, mx = (i & 3) * 128, mz = (j & 3) * 128;
       for (let y = 0, n = 0; y < 128; y++) { const v = (j * 128 + y + .5) / 2 - .5, v0 = Math.floor(v), t = v - v0, a = (v0 & 511) * 512, b = ((v0 + 1) & 511) * 512; for (let x = 0; x < 128; x++, n += 4) { const u = (i * 128 + x + .5) / 2 - .5, u0 = Math.floor(u), f = u - u0, c = u0 & 511, d = (u0 + 1) & 511, w0 = (1 - f) * (1 - t), w1 = f * (1 - t), w2 = (1 - f) * t, w3 = f * t, p0 = (a + c) * 4, p1 = (a + d) * 4, p2 = (b + c) * 4, p3 = (b + d) * 4; const sd = S[p0] * w0 + S[p1] * w1 + S[p2] * w2 + S[p3] * w3; m[n] = Math.max(0, Math.min(255, (sd - 128) * 2 + 128)); m[n + 1] = S[p0 + 1] * w0 + S[p1 + 1] * w1 + S[p2 + 1] * w2 + S[p3 + 1] * w3; m[n + 2] = S[p0 + 2] * w0 + S[p1 + 2] * w1 + S[p2 + 2] * w2 + S[p3 + 2] * w3; m[n + 3] = 255; } M.set(m.subarray(y * 512, y * 512 + 512), ((mz + y) * 512 + mx) * 4); }
@@ -217,7 +236,7 @@ export class Terrain {
   private synth(g: number, i: number, j: number): Float32Array {
     const L = this.lv[g], s = L.s, x0 = -HALF + i * L.T, z0 = -HALF + j * L.T, D = this.lv[D0], out = new Float32Array(N * N), w = this.sw;
     for (let y = 0, k = 0; y < N; y++) for (let x = 0; x < N; x++, k++) out[k] = this.cubic(D, x0 + x * s, z0 + y * s);
-    const wet = this.shore(x0, z0, s, L.T, out); this.carver?.carve(x0, z0, s, N, out); if (!wet) { w.fill(-9); return out; }
+    const wet = this.shore(x0, z0, s, L.T, out); this.cu.any = false; this.carver?.carve(x0, z0, s, N, out, g < 2 ? this.cu : null); if (!wet) { w.fill(-9); return out; }
     // water lies level; an embankment that was cut in stands out of it, low land behind the bank stays dry
     for (let k = 0; k < N * N; k++) { const l = this.lw[k]; if (l < -1e8) { w[k] = -9; continue; } let d = l - out[k]; const sd = this.ls[k]; if (sd > 2) d = Math.min(d, -.05 - sd * .02); w[k] = Math.max(-9, Math.min(9, d)); if (d > 0) out[k] = l; } return out;
   }
@@ -317,24 +336,25 @@ export class Terrain {
       for (let j = cj - 2; j < cj + 2; j++) for (let i = ci - 2; i < ci + 2; i++) { const k = (j & 3) * 4 + (i & 3); if (L.own[k * 2] !== i || L.own[k * 2 + 1] !== j) this.fill(g, i, j); if (!L.old[k]) continue; L.rough++; const x = i * L.T - HALF - cam.x, z = j * L.T - HALF - cam.z, d = Math.max(0, x, -x - L.T, z, -z - L.T); if (d < L.T) ok = false; cuts.push([d / L.T + d * 1e-4, g, i, j]); }
       if (g >= this.gmin) L.fade = Math.min(1, L.fade + (ok || L.fade > 0 ? dt * 1.6 : 0));
     }
-    cuts.sort((a, b) => a[0] - b[0]); let done = 0; for (const [, g, i, j] of cuts) { if (done && late()) break; this.place(g, i, j, this.synth(g, i, j), null, this.sw); this.lv[g].rough--; if (++done >= 6 && !this.instant) break; }
+    cuts.sort((a, b) => a[0] - b[0]); let done = 0; for (const [, g, i, j] of cuts) { if (done && late()) break; this.place(g, i, j, this.synth(g, i, j), null, this.sw); this.cutOut(g, i, j, this.cu.any ? this.cu.a : null); this.lv[g].rough--; if (++done >= 6 && !this.instant) break; }
     for (let g = 0; g < G; g++) { const L = this.lv[g]; if (L.dirty) { for (let k = 0; k < 16; k++) if (L.dirty >> k & 1) this.normals(g, k); L.dirty = 0; } }
     this.ready = waiting; if ((this.eT -= dt) < 0) { this.eT = 2; this.evict(); } this.blocks(camera); const uC = this.u.uCell.value as Int32Array, uF = this.u.uFrac.value as Float32Array, fd = this.u.uFade.value as Float32Array, io = this.u.uImgO.value as Float32Array, no = this.u.uNrmO.value as Float32Array;
     for (let g = 0; g < G; g++) { const s = this.lv[g].s, a = (cam.x + HALF) / s, b = (cam.z + HALF) / s; uC[g * 2] = Math.floor(a); uC[g * 2 + 1] = Math.floor(b); uF[g * 2] = (a - Math.floor(a)) * s; uF[g * 2 + 1] = (b - Math.floor(b)) * s; fd[g] = this.lv[g].fade; const w = s * W; no[g * 2] = (cam.x + HALF) % w; no[g * 2 + 1] = (cam.z + HALF) % w; if (g >= D0) { io[(g - D0) * 2] = no[g * 2]; io[(g - D0) * 2 + 1] = no[g * 2 + 1]; } }
   }
   private blocks(camera: THREE.PerspectiveCamera) {
-    let n = 0; const M = new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); this.frustum.setFromProjectionMatrix(M); const box = this.box, out = this.blk;
+    let n = 0, nc = 0; const oc = this.blkC, M = new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); this.frustum.setFromProjectionMatrix(M); const box = this.box, out = this.blk;
     const drop = (d: number) => d * d * 7.86e-8;
     const emit = (g: number, cx: number, cz: number) => { // 32-cell block, cell coords
       const s = this.lv[g].s, x0 = cx * s - HALF - cam.x, z0 = cz * s - HALF - cam.z, w = 32 * s; const nx = Math.max(0, x0, -(x0 + w)), nz = Math.max(0, z0, -(z0 + w)), fd = Math.hypot(Math.max(Math.abs(x0), Math.abs(x0 + w)), Math.max(Math.abs(z0), Math.abs(z0 + w))); let lo = 1e9, hi = -1e9; const L = this.lv[g].h, st = g > 5 ? 2 : 4;
       for (let z = 0; z <= 32; z += st) for (let x = 0; x <= 32; x += st) { const h = L[((cz + z) & 255) * W + ((cx + x) & 255)]; if (h < lo) lo = h; if (h > hi) hi = h; }
       const e = Math.min(60, s * .6) + 4; box.min.set(x0, lo - e - cam.y - drop(fd), z0); box.max.set(x0 + w, hi + e - cam.y - drop(Math.hypot(nx, nz)), z0 + w); if (!this.frustum.intersectsBox(box) || n >= 1000) return;
       // the lightest setting draws every second point, but never where roads are cut into the ground
+      if (g < 2) { const F = this.cutB[g], a = (cx >> 4) & 15, b = (cz >> 4) & 15; if (F[b * 16 + a] | F[b * 16 + a + 1] | F[(b + 1) * 16 + a] | F[(b + 1) * 16 + a + 1]) { const k = tier.terrainHalf ? 4 : 1; for (let q = 0; q < k; q++) { if (k > 1 && !F[(b + (q >> 1)) * 16 + a + (q & 1)]) { out[n * 4] = cx + (q & 1) * 16; out[n * 4 + 1] = cz + (q >> 1) * 16; out[n * 4 + 2] = g; out[n * 4 + 3] = 1; n++; } else if (nc < 160) { oc[nc * 4] = cx + (q & 1) * 16; oc[nc * 4 + 1] = cz + (q >> 1) * 16; oc[nc * 4 + 2] = g; oc[nc * 4 + 3] = 1; nc++; } } return; } }
       if (!tier.terrainHalf) { out[n * 4] = cx; out[n * 4 + 1] = cz; out[n * 4 + 2] = g; out[n * 4 + 3] = 1; n++; } else if (g >= 3) { out[n * 4] = cx; out[n * 4 + 1] = cz; out[n * 4 + 2] = g; out[n * 4 + 3] = 2; n++; } else for (let q = 0; q < 4; q++) { out[n * 4] = cx + (q & 1) * 16; out[n * 4 + 1] = cz + (q >> 1) * 16; out[n * 4 + 2] = g; out[n * 4 + 3] = 1; n++; } };
     const visit = (g: number, i: number, j: number) => { // tile of 64 cells at level g -> four 32-cell quadrants
       for (let q = 0; q < 4; q++) { const a = i * 2 + (q & 1), b = j * 2 + (q >> 1); if (g > 0 && this.lv[g - 1].fade > 0) { const T = this.lv[g - 1].T, x0 = a * T - HALF - cam.x, z0 = b * T - HALF - cam.z, d = Math.max(Math.max(0, x0, -(x0 + T)), Math.max(0, z0, -(z0 + T))); if (d < 1.45 * T) { visit(g - 1, a, b); continue; } } emit(g, a * 32, b * 32); } };
     for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) visit(G - 1, i, j);
-    this.geo.instanceCount = n; this.aBlk.needsUpdate = true; this.aBlk.clearUpdateRanges(); this.aBlk.addUpdateRange(0, n * 4);
+    this.geo.instanceCount = n; this.aBlk.needsUpdate = true; this.aBlk.clearUpdateRanges(); this.aBlk.addUpdateRange(0, n * 4); this.meshC.visible = nc > 0; if (nc) { this.geoC.instanceCount = nc; this.aBlkC.needsUpdate = true; this.aBlkC.clearUpdateRanges(); this.aBlkC.addUpdateRange(0, nc * 4); }
   }
   /** everything within reach has its own data and its roads cut in */
   get loaded() { return this.lv.every((l, g) => g < this.gmin && g < D0 || (l.fade > .98 && l.rough <= 0)); }

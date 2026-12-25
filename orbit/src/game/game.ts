@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { Engine } from '../core/engine';
-import { cam } from '../core/shared';
+import { U, cam } from '../core/shared';
 import type { Airfields } from '../world/airfield';
 import { Bumps } from '../world/bumps';
 import type { Solids } from '../world/fix';
@@ -10,7 +10,7 @@ import type { Vehicles } from '../veh/model';
 import { Pit, hasPit } from '../veh/pit/pit';
 import { SEATS } from '../veh/pit/seats';
 import { CarPit, hasCab } from '../veh/pit/cabs';
-import { S, clamp } from './body';
+import { S, clamp, sstep } from './body';
 import type { Tune } from './car';
 import { CAR } from './cars';
 import { CarRide, type Ride } from './drive';
@@ -40,7 +40,12 @@ export class Game {
   step(n: number) { const c = this.cur, R = this.rides; for (let i = 0; i < n; i++) { for (const r of R) { if (this.nap(r)) continue; if (r !== c && Math.hypot(r.b.px - cam.x, r.b.pz - cam.z) > 600) continue; if (r.wake) r.wake = Math.max(0, r.wake - H); r.step(H, this.W); } for (let a = 0; a < R.length; a++) for (let b = a + 1; b < R.length; b++) { if (this.nap(R[a]) && this.nap(R[b])) continue; if (meet(R[a], R[b])) R[a].wake = R[b].wake = .5; } this.cones.step(H, this.rides, c); for (const f of this.onStep) f(H); } }
   tick(dt: number) {
     this.t += dt; const i = this.input; i.poll(dt); const c = this.cur; if (c && !this.paused) c.control(dt, i); for (const r of this.rides) if (r.kind === 'car') (r as CarRide).sea = this.W.sea(r.b.px, r.b.pz);
-    if (!this.paused) { this.acc += Math.min(dt, .1) * this.slow; const n = Math.min(26, Math.floor(this.acc / H)); this.acc = Math.min(this.acc - n * H, H * 2); this.step(n); } const a = Math.min(1, this.acc / H); for (const r of this.rides) if (!this.nap(r)) r.sync(a, dt); for (const f of this.onFrame) f(dt); if (this.director) { this.director(dt); this.e.speed = 0; } else if (c) { this.rig.follow(c, dt, i.look); this.e.speed = c.b.speed; } this.film(c); this.cabin(c, dt); this.fx.update(Math.min(dt, .1) * this.slow, !this.paused); for (const r of this.rides) if (r.kind === 'car') (r as CarRide).hits.length = 0; else if (r.kind === 'plane') (r as PlaneRide).p.bangs.length = 0;
+    if (!this.paused) { this.acc += Math.min(dt, .1) * this.slow; const n = Math.min(26, Math.floor(this.acc / H)); this.acc = Math.min(this.acc - n * H, H * 2); this.step(n); } const a = Math.min(1, this.acc / H); for (const r of this.rides) if (!this.nap(r)) r.sync(a, dt); for (const f of this.onFrame) f(dt); if (this.director) { this.director(dt); this.e.speed = 0; } else if (c) { this.rig.follow(c, dt, i.look); this.e.speed = c.b.speed; } this.film(c); this.cave(c); this.cabin(c, dt); this.fx.update(Math.min(dt, .1) * this.slow, !this.paused); for (const r of this.rides) if (r.kind === 'car') (r as CarRide).hits.length = 0; else if (r.kind === 'plane') (r as PlaneRide).p.bangs.length = 0;
+  }
+  /** how deep the machine is in a tunnel, 0..1: light, reflections and echo follow it */ deep = 0;
+  private cave(c: Ride | null) {
+    const k = c && c.b.speed < 200 ? this.W.cave(c.b.px, c.b.pz, c.b.py + .4) : null; this.deep = k ? sstep(-1, 13, k.far) : 0; U.uCw.value.w = this.deep; if (!k) return;
+    const a = (cam.x - c!.b.px) * k.dx + (cam.z - c!.b.pz) * k.dz, o = k.off - (cam.x - c!.b.px) * k.dz + (cam.z - c!.b.pz) * k.dx; U.uCv.value.set(k.dx, k.dz, o, k.y - cam.y); U.uCw.value.set((k.s + a) % 100, k.w, k.h, this.deep);
   }
   /** 0 none, 1 a real shutter of a sixtieth of a second */ blur = 1;
   private film(c: Ride | null) {

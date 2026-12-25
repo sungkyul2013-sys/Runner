@@ -183,6 +183,85 @@ def afloat():
             else: EDG[i] = n
     EDG.extend(new); big.sort(reverse=True); log('over water without a bridge: pieces', len(big), 'km', round(tot/1000, 1), 'longest', [(round(a), b, c) for a, b, c in big[:14]])
 afloat()
+# ---------------------------------------------------------------- roads that cross on the ground although the source knows no junction there
+@nb.njit(cache=True)
+def meet(P, Q, own, cell, x0, z0, nx, nz):
+    cnt = np.zeros(nx*nz+1, np.int64); ns = len(P)
+    def rng(k): return max(int((min(P[k, 0], Q[k, 0])-x0)/cell), 0), min(int((max(P[k, 0], Q[k, 0])-x0)/cell), nx-1), max(int((min(P[k, 1], Q[k, 1])-z0)/cell), 0), min(int((max(P[k, 1], Q[k, 1])-z0)/cell), nz-1)
+    for k in range(ns):
+        a, b, c, d = rng(k)
+        for j in range(c, d+1):
+            for i in range(a, b+1): cnt[j*nx+i+1] += 1
+    cnt = np.cumsum(cnt); fill = cnt[:-1].copy(); items = np.empty(cnt[-1], np.int32)
+    for k in range(ns):
+        a, b, c, d = rng(k)
+        for j in range(c, d+1):
+            for i in range(a, b+1): items[fill[j*nx+i]] = k; fill[j*nx+i] += 1
+    out = []
+    for g in range(nx*nz):
+        for y in range(cnt[g], cnt[g+1]):
+            k = items[y]; p = P[k]; r = Q[k]-p
+            for z in range(y+1, cnt[g+1]):
+                o = items[z]
+                if own[o] == own[k]: continue
+                w = Q[o]-P[o]; den = r[0]*w[1]-r[1]*w[0]
+                if abs(den) < 1e-9: continue
+                v = P[o]-p; t = (v[0]*w[1]-v[1]*w[0])/den; e = (v[0]*r[1]-v[1]*r[0])/den
+                if t < 0 or t > 1 or e < 0 or e > 1 or int((p[1]+r[1]*t-z0)/cell)*nx+int((p[0]+r[0]*t-x0)/cell) != g: continue
+                out.append((float(k), t, float(o), e, abs(den)/np.sqrt((r[0]**2+r[1]**2)*(w[0]**2+w[1]**2))))
+    return out
+def crossings():
+    """an expressway goes over on a bridge, everything else gets a real junction. Left alone, each of the two roads kept a height of its own and one stood as a step across the other"""
+    from roads_pack import half
+    ln = np.array([len(e[6]) for e in EDG]); P = np.concatenate([e[6] for e in EDG]); o0 = np.append(0, np.cumsum(ln)); ei = np.repeat(np.arange(len(EDG)), ln); fl = np.array([e[3] for e in EDG]); sg = np.hypot(*np.diff(P, axis=0).T); cs = np.append(0, np.cumsum(np.where(ei[1:] == ei[:-1], sg, 0))); k = np.nonzero((ei[1:] == ei[:-1]) & (fl[ei[:-1]] == 0))[0]
+    x0, z0 = P.min(0)-10; nx, nz = ((P.max(0)-P.min(0)+20)/48).astype(int)+1; R = np.array(meet(P[k], P[k+1], ei[k], 48., x0, z0, nx, nz)); ends_ = {}
+    for i, e in enumerate(EDG):
+        for q in (0, 1): ends_.setdefault(key(e[6][-q]), []).append(i)
+    wide = lambda e: e[0] == 0 or (e[0] == 1 and all(EDG[j][0] <= 1 or EDG[j][1] for q in (0, 1) for j in ends_[key(e[6][-q])]))   # no ordinary road joins it: an expressway
+    X = []; lift = {}; n0 = 0
+    for a, t, b, u, sn in R:
+        ka, kb = k[int(a)], k[int(b)]; i, j = int(ei[ka]), int(ei[kb]); sa, sb = cs[ka]-cs[o0[i]]+t*sg[ka], cs[kb]-cs[o0[j]]+u*sg[kb]; La, Lb = cs[o0[i+1]-1]-cs[o0[i]], cs[o0[j+1]-1]-cs[o0[j]]; p = P[ka]+(P[ka+1]-P[ka])*t; A, B = EDG[i], EDG[j]
+        near = [key(A[6][0 if sa < La/2 else -1]), key(B[6][0 if sb < Lb/2 else -1])]
+        if near[0] == near[1] and min(sa, La-sa) < 1.5 and min(sb, Lb-sb) < 1.5: continue
+        n0 += 1; wa, wb = wide(A), wide(B); up = None
+        if wa != wb: up = i if wa else j
+        elif wa and wb and bool(A[1]) != bool(B[1]) and sn > .42: up = i if A[1] else j
+        if up is not None and sn > .3:
+            w = (half(*( (B if up == i else A)[q] for q in (0, 2, 1)))+4.2)/max(sn, .4); lift.setdefault(up, []).append([(sa if up == i else sb)-w, (sa if up == i else sb)+w]); continue
+        X.append((i, sa, La, j, sb, Lb, p))
+    for i, l in lift.items():
+        l.sort(); m = [l[0]]
+        for a, b in l[1:]:
+            if a < m[-1][1]+30: m[-1][1] = max(b, m[-1][1])
+            else: m.append([a, b])
+        L = cs[o0[i+1]-1]-cs[o0[i]]; lift[i] = [(0. if a < 9 else a, L if b > L-9 else b) for a, b in m]
+    cut = {}; under = 0
+    for i, sa, La, j, sb, Lb, p in X:
+        if any(a-1 < sa < b+1 for a, b in lift.get(i, [])) or any(a-1 < sb < b+1 for a, b in lift.get(j, [])): under += 1; continue
+        ea, eb = min(sa, La-sa) < 1.2, min(sb, Lb-sb) < 1.2
+        if ea and eb: continue
+        p = EDG[i][6][0 if sa < La/2 else -1] if ea else EDG[j][6][0 if sb < Lb/2 else -1] if eb else np.round(p*20)/20
+        if not ea: cut.setdefault(i, []).append((sa, p))
+        if not eb: cut.setdefault(j, []).append((sb, p))
+    new = []
+    for i in set(cut) | set(lift):
+        e = EDG[i]; q = e[6]; s = cs[o0[i]:o0[i+1]]-cs[o0[i]]; L = s[-1]; at = lambda c: np.array([np.interp(c, s, q[:, 0]), np.interp(c, s, q[:, 1])]); pos = {0.: q[0], L: q[-1]}
+        for a, b in lift.get(i, []):
+            for c in (a, b): pos.setdefault(c, np.round(at(c)*20)/20)
+        for c, p in cut.get(i, []):
+            if min(abs(c-d) for d in pos) > .6: pos[c] = p
+        c = sorted(pos); out = []
+        for a, b in zip(c[:-1], c[1:]):
+            w = np.vstack([[pos[a]], q[(s > a+.3) & (s < b-.3)], [pos[b]]]); n = e[:6]+[w]
+            if any(u-.01 <= (a+b)/2 <= v+.01 for u, v in lift.get(i, [])): n[3] = 1; n[4] = 1
+            if len(w) > 2 or (w[0] != w[-1]).any(): out.append(n)
+        EDG[i] = out[0]; new += out[1:]
+    EDG.extend(new); log('crossings on the ground without a junction', n0, '| bridges', sum(len(v) for v in lift.values()), '| new junctions', len(X)-under, '| under a new bridge', under, '| edges now', len(EDG))
+    dg = {}
+    for e in EDG:
+        for q in (0, 1): z = key(e[6][-q]); dg[z] = dg.get(z, 0)+1
+    log('loose ends', sum(v == 1 for v in dg.values()))
+crossings()
 # ---------------------------------------------------------------- merge chains through plain degree-2 nodes
 inc = {}
 for i, e in enumerate(EDG):
@@ -400,7 +479,7 @@ def joined(n, u, v, d, ok, I, K, far):
                     if seen[b] != mark or D[b] > e+1.: seen[b] = mark; D[b] = e; q[t] = b; t += 1
         out[m] = seen[u[K[m]]] == mark or seen[v[K[m]]] == mark
     return out
-ok_ = (flag[se] != 2) & ((cls[se] <= 4) | (flag[se] == 1)); SB = np.array(beside(X, su, sv, hwv[se], ok_, 48., x0, z0, nx, nz)); SB = SB[np.argsort(SB[:, 0], kind='stable')]; bi, bk, bs = SB[:, 0].astype(np.int64), SB[:, 1].astype(np.int64), SB[:, 4].astype(int)
+ok_ = flag[se] != 2; SB = np.array(beside(X, su, sv, hwv[se], ok_, 48., x0, z0, nx, nz)); SB = SB[np.argsort(SB[:, 0], kind='stable')]; bi, bk, bs = SB[:, 0].astype(np.int64), SB[:, 1].astype(np.int64), SB[:, 4].astype(int)
 linked = joined(NV, su, sv, sd, flag[se] != 2, bi, bk, 330.); lvS = np.where(flag[se] == 1, np.maximum(levl[se], 1), 0); alike = (lvS[bs] == lvS[bk]); JOIN = linked | alike; log('side by side: pairs', len(SB), 'linked', int(linked.sum()), 'same storey', int((alike & ~linked).sum()), 'to be kept apart', int((~JOIN).sum()))
 q_ = np.sort(bi[JOIN]*len(su)+bk[JOIN]); kk = C3[:, 0].astype(np.int64)*len(su)+C3[:, 1].astype(np.int64); at_ = np.clip(np.searchsorted(q_, kk), 0, len(q_)-1); C3 = C3[q_[at_] != kk]
 P3 = SB[~JOIN]; up_ = lvS[bs[~JOIN]] > lvS[bk[~JOIN]]; P3 = P3[up_ & (vf[bi[~JOIN]] == 1) & (D[bi[~JOIN]] > 55)]; C3 = np.concatenate([C3, P3[:, :3]]); SB = SB[JOIN]
@@ -420,7 +499,7 @@ def level(h, most, lab):
     d_ = 1/M.diagonal(); x_, info = spl.cg(M, rhs, rtol=1e-6, maxiter=1500, M=sp.diags(d_)); out = h.copy(); out[n] += x_; left = out[su[k]]*(1-t)+out[sv[k]]*t-out[i]
     log(lab, 'pairs', len(R), 'cg', info, 'step before pct', np.round(np.percentile(np.abs(gap), [50, 90, 99, 100]), 2).tolist(), 'after', np.round(np.percentile(np.abs(left), [50, 90, 99, 100]), 2).tolist(), 'moved pct', np.round(np.percentile(np.abs(x_), [50, 90, 99, 100]), 2).tolist()); return out
 ss = np.maximum(ss, np.abs(np.where(f0, gs[su]-gs[sv], base[su]-base[sv]))/sd+.012)          # steep natural roads stay as they are
-UPC = np.array([9., 8., 7., 6., 5., 4., 4., 0, 0, 0]); DNC = np.array([8., 8., 7., 6., 5., 3., 3., 0, 0, 0]); SX = np.array([.07, .08, .095, .11, .125, .15, .17]); sx = np.where(f0, np.maximum(ss, .17), np.maximum(SX[cls[se]], ss)); gv = vf == 0; jn = np.zeros(NV, bool); jn[su[f0]] = True; jn[sv[f0]] = True   # jn: touched by a road on the ground
+UPC = np.array([9., 8., 7., 6., 5., 4., 4., 0, 0, 0]); DNC = np.array([8., 8., 7., 6., 5.5, 5., 5., 0, 0, 0]); SX = np.array([.07, .08, .095, .11, .125, .15, .17]); sx = np.where(f0, np.maximum(ss, .17), np.maximum(SX[cls[se]], ss)); gv = vf == 0; jn = np.zeros(NV, bool); jn[su[f0]] = True; jn[sv[f0]] = True   # jn: touched by a road on the ground
 cap = np.where(jn | gv, gs+UPC[vc], 1e9); t = -cap; upprop(t, su, sv, sd, sx, 900); cap = -t; cut = np.where(jn | gv, gs-DNC[vc], -1e9); upprop(cut, su, sv, sd, sx, 900); cap = np.maximum(cap, np.where(jn | gv, gs, -1e9)); cut = np.minimum(cut, np.where(jn | gv, gs, 1e9))
 h = np.where(vf == 0, gs, np.where(fixed, gs, base)); h = np.maximum(h, np.where(vf == 1, lo, -1e9)); CLR = 6.4
 k1, t1, o1, e1 = C1[:, 0].astype(int), C1[:, 1], C1[:, 2].astype(int), C1[:, 3]
@@ -444,7 +523,7 @@ lo = np.where(vf == 1, lo, -1e9); relax(h, h.copy(), np.zeros(NV, bool), su, sv,
 def apart():
     """how far each road that passes over another still has to rise"""
     k3, o3, t3 = C3[:, 0].astype(int), C3[:, 1].astype(int), C3[:, 2]; cu = h[su[k1]]*(1-t1)+h[sv[k1]]*t1; un = h[su[o1]]*(1-e1)+h[sv[o1]]*e1; return k3, h[su[o3]]*(1-t3)+h[sv[o3]]*t3+5.5, np.clip(un+5.5-cu, 0, 26)
-for it in range(5):
+for it in range(7):
     h = level(h, 4.6, 'side by side %d' % it); k3, y3, add = apart(); n3 = int((h[k3] < y3-.3).sum())
     for a in (su[k1], sv[k1]): mm = vf[a] == 1; np.maximum.at(h, a[mm], (h[a]+add)[mm])
     np.maximum.at(h, k3, y3); h = np.minimum(h, np.maximum(cap, gs)); h2 = h.copy(); upprop(h2, su, sv, sd, np.maximum(ss, .09), 400); h = np.where(vf == 2, h, np.minimum(h2, np.maximum(cap, gs))); log('   apart again: crossings raised', int((add > .3).sum()), 'stacked raised', n3)

@@ -159,10 +159,24 @@ vec4 cityHit(vec3 p, vec3 r, vec3 sunC, float cl){
   vec2 id = floor((q.xz+uCamW.xz)/18.); float s = fract(sin(dot(id,vec2(12.9898,78.233)))*43758.5453); vec3 al = mix(vec3(.2,.19,.18), vec3(.46,.43,.38), s); vec3 n = -normalize(vec3(r.x,0.,r.z)+1e-5); float y = q.y+uCamAlt; vec2 f = vec2(fract((abs(r.x)>abs(r.z)?q.z+uCamW.z:q.x+uCamW.x)/3.2), fract(y/3.4)); vec2 fw = vec2(t*.0025+.02); float win = smoothstep(.2-fw.x,.2+fw.x,f.x)*smoothstep(.86+fw.x,.86-fw.x,f.x)*smoothstep(.28-fw.y,.28+fw.y,f.y)*smoothstep(.8+fw.y,.8-fw.y,f.y)*smoothstep(160.,60.,t); al *= mix(1.,.38,win);
   vec3 c = al*(sunC*max(dot(n,uSunDir),0.)*cl*.62/PI+ambientCube(n)*.62)+win*vec3(1.,.74,.45)*.22*uNight*step(.55,fract(s*7.+floor(y/3.4)*.37+floor(f.x+s*9.)*.61)); return vec4(c, 1.);
 }
+#ifdef MACHINE
+/** The player's machine inside a tunnel. uCv: direction of the road, way of the eye off its middle line, height of the road; uCw: where along it the eye is, half width, height of the vault, how dark it is outside the lamps' reach */
+uniform vec4 uCv, uCw; float gCv = 0.;
+vec3 cvAmb(vec3 n, vec3 p){ float al = dot(p.xz,uCv.xy)+uCw.x; return vec3(1.,.95,.87)*(.5+.26*n.y-.16*max(n.y+.25,0.)*cos(al*1.256637)); }
+vec3 cvEnv(vec3 r, float ro, vec3 p){
+  vec2 R = vec2(-uCv.y,uCv.x); float la = dot(p.xz,R)+uCv.z, lr = dot(r.xz,R), al = dot(p.xz,uCv.xy)+uCw.x, ar = dot(r.xz,uCv.xy), y = p.y-uCv.w, W = uCw.y, H = uCw.z*.93;
+  float tc = r.y > 1e-3 ? max(H-y,.1)/r.y : r.y < -1e-3 ? max(y,0.)/-r.y : 1e3, tw = abs(lr) > 1e-3 ? max(((lr>0.?W:-W)-la)/lr,0.) : 1e3, t = min(min(tc,tw),80.);
+  if (tc < tw) { if (r.y < 0.) return vec3(.055); float x = abs(la+lr*t)-.72*W, z = abs(fract((al+ar*t)*.2)-.5)*5., b = .03+ro*ro*t*.8+t*.004; float k = smoothstep(.17+b,max(.17-b,0.),abs(x))*mix(smoothstep(.72+b,max(.72-b,0.),z), .29, smoothstep(.8,2.4,b))*.17/(.17+b*.55); return vec3(.13)+vec3(1.,.95,.87)*9.*k*smoothstep(80.,45.,t); }
+  float h = y+r.y*t; return h < uCw.z*.5 ? vec3(.40,.40,.385)*mix(.5,1.,smoothstep(.1,1.6,h)) : vec3(.15); }
+#endif
 /** full opaque shading: sun + sky. v towards the camera, p camera-relative */
 vec3 shade(Surf s, vec3 p, vec3 v, float shadow){
   float nl = dot(s.n,uSunDir), nv = max(dot(s.n,v),1e-3); vec3 h = normalize(v+uSunDir);
   vec2 m = sunMask(p); float sh = shadow*m.x*m.y;
+#ifdef MACHINE
+  sh *= 1.-gCv;
+#endif
+
   vec3 sunC = uSunE*transmittance((uCamAlt+p.y)*.001, uSunDir.y);
   vec3 f0 = mix(vec3(.08*s.spec), s.alb, s.metal), diff = s.alb*(1.-s.metal);
   float a = max(s.rough*s.rough,.002), vh = saturate(dot(v,h));
@@ -173,6 +187,10 @@ vec3 shade(Surf s, vec3 p, vec3 v, float shadow){
   vec3 amb = ambientCube(normalize(vec3(s.n.x,abs(s.n.y)+.6,s.n.z))); amb = mix(amb, vec3(dot(amb,vec3(.3,.55,.15)))*vec3(1.05,1.,.93), .62)*vis + lb*(1.-vis);
   float ro = saturate(pow(nv+s.ao, exp2(-16.*s.rough-1.))-1.+s.ao);
   vec3 envc = mix(lb, envMap(r, s.rough)*mix(1., .35+.65*m.y, .5), smoothstep(.1,.48,.5*oc.w+dot(oc.xyz,r))); envc = mix(envc, gRefl.rgb, gRefl.a);
+#ifdef MACHINE
+  if (gCv > 0.) { amb = mix(amb, cvAmb(s.n,p), gCv); envc = mix(envc, cvEnv(r,s.rough,p), gCv); }
+#endif
+
   vec3 lm = lamps(p, s.n);
   col += (diff*(amb+lm)*s.ao + (envc+lm*.18*s.rough)*envBRDF(f0,s.rough,nv)*ro);
   return col + s.emit;
