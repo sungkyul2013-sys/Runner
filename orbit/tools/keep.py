@@ -92,6 +92,7 @@ def load(work):
     os.makedirs(work+'/src', exist_ok=True); os.makedirs(work+'/out2', exist_ok=True); ix = json.load(open(BOX+'/index.json'))
     names = sorted({n.split('.')[0] for n in ix if not n.startswith('cut_')})
     with Pool(3) as P: P.map(rebuild, [(ix, work+'/src', n) for n in names], chunksize=1)
+    np.load(work+'/src/hgrid.npz')['H'].tofile(work+'/hgrid.bin')  # for the tests that run without a browser
     for f in glob.glob(BOX+'/plain/*'): shutil.copy(f, work+('/out2/' if f.endswith('.idx') else '/src/')+os.path.basename(f))
     for f in glob.glob(ORB+'/data/*')+glob.glob(ORB+'/assets/pictures/earth/*.webp'):
         n = os.path.basename(f); shutil.copy(f, f'{work}/out2/{n}')
@@ -104,8 +105,13 @@ def load(work):
         for f in fs:
             if f.endswith('.pyc'): continue
             t = open(f'{top}/{f}', errors='surrogateescape').read().replace(OLD, work).replace(OLD[:-2], os.path.dirname(work)); q = f'{d}/{f}'; open(q, 'w', errors='surrogateescape').write(t); os.chmod(q, 0o755)
+    os.makedirs(work+'/sk', exist_ok=True); os.makedirs(work+'/gen_out', exist_ok=True)
+    for a, b in ((ORB+'/assets/models', work+'/sk/m'), (ORB+'/assets/own', work+'/own')):  # vehicle.mjs reads the models here
+        if not os.path.lexists(b): os.symlink(a, b)
+    from PIL import Image
+    for f in glob.glob(ORB+'/assets/pictures/*.webp'): Image.open(f).save(f'{work}/gen_out/{os.path.basename(f)[:-5]}.png', compress_level=1)  # for photo.py and leaves.py
     if os.path.isdir(ORB+'/assets/sound'): shutil.copytree(ORB+'/assets/sound', work+'/sfx', dirs_exist_ok=True)
-    print('\nready:', work, '\nnow: export ORBIT_SRC='+work+'/src   (the map tools read it)\nsee orbit/HANDOVER.md for the servers, the tests and the upload')
+    print('\nready:', work, '\nnow: export ORBIT_SRC='+work+'/src   (the map tools read it)   and export VSRC='+work+'   (the model converter)\nsee orbit/HANDOVER.md for the servers, the tests and the upload')
 
 if __name__ == '__main__':
     mode, work = sys.argv[1], os.path.abspath(sys.argv[2]); src = work+'/src'; os.makedirs(BOX+'/plain', exist_ok=True)
@@ -116,7 +122,7 @@ if __name__ == '__main__':
         json.dump(dict(sorted(ix.items())), open(BOX+'/index.json', 'w'), separators=(',', ':')); used = {f for m in ix.values() for f in m['parts']}
         for f in os.listdir(BOX):
             if re.search(r'\.\d+$', f) and f not in used: os.remove(f'{BOX}/{f}')
-        for f in glob.glob(src+'/*.json')+[src+'/seam_ends.npy']+glob.glob(work+'/out2/*.idx'): shutil.copy(f, BOX+'/plain/')
+        for f in glob.glob(src+'/*.json')+glob.glob(src+'/*.txt')+[src+'/seam_ends.npy']+glob.glob(work+'/out2/*.idx'): shutil.copy(f, BOX+'/plain/')
         print('all', round(sum(os.path.getsize(f) for f in glob.glob(BOX+'/**', recursive=True) if os.path.isfile(f))/1e6), 'MB')
     elif mode == 'check':
         ix = json.load(open(BOX+'/index.json'))

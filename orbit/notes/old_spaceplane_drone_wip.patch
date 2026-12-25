@@ -1,0 +1,796 @@
+diff --git a/flight/src/aircraft/Aircraft.ts b/flight/src/aircraft/Aircraft.ts
+index f8ab7d0..20bdd0d 100644
+--- a/flight/src/aircraft/Aircraft.ts
++++ b/flight/src/aircraft/Aircraft.ts
+@@ -123,6 +123,8 @@ export class Aircraft {
+     for (const a of v.ailerons) a.flap.rotation.x = -fm.da * a.max;
+     for (const f of v.flaps) f.flap.rotation.x = fm.flaps * f.max * (f.sign < 0 ? -1 : 1);
+     for (const e of v.elevators) e.flap.rotation.x = -fm.de * e.max * (e.sign < 0 ? -1 : 1);
++    for (const e of v.elevons) e.flap.rotation.x = -clamp(fm.da * 0.7 + fm.de * (e.sign < 0 ? -1 : 1) * 0.8, -1, 1) * e.max;
++    if (v.droopNose) v.droopNose.rotation.x = -(this.spec.droop ?? 0) * (Math.PI / 180) * fm.flaps;
+     for (const r of v.rudders) r.flap.rotation.x = fm.dr * r.max;
+     for (const b of v.airbrakes) b.flap.rotation.x = -fm.airbrake * b.max * (b.sign < 0 ? -1 : 1);
+     // propellers
+@@ -133,11 +135,19 @@ export class Aircraft {
+       (p.disc.material as THREE.MeshBasicMaterial).opacity = blur * (cameraNear ? 0.3 : 1);
+     }
+     // jet flames & nozzle glow
++    // rocket exhaust is always "afterburning" and balloons out as the ambient pressure drops
++    const rocket = this.spec.engine.type === 'rocket';
++    const burn = rocket ? fm.thr : fm.abOn;
+     v.flameUniforms.uThr.value = fm.thr;
+-    v.flameUniforms.uAB.value = fm.abOn;
++    v.flameUniforms.uAB.value = burn;
+     v.flameUniforms.uTime.value = this.t;
+-    for (const f of v.flames) { f.visible = fm.thr > 0.05; f.scale.set(1, 0.4 + fm.thr * 0.3 + fm.abOn * 0.9, 1); }
+-    v.body.traverse((o) => { if (o.name === 'nozzleGlow') ((o as THREE.Mesh).material as THREE.MeshBasicMaterial).opacity = fm.thr * 0.4 + fm.abOn * 0.6; });
++    const swell = rocket ? 1 + 1.6 * smoothstep(0.3, 0.002, fm.rho) : 1;
++    for (const f of v.flames) { f.visible = fm.thr > 0.05; f.scale.set(swell, rocket ? (0.35 + fm.thr * 0.85) * (0.8 + swell * 0.2) : 0.4 + fm.thr * 0.3 + fm.abOn * 0.9, swell); }
++    v.body.traverse((o) => { if (o.name === 'nozzleGlow') ((o as THREE.Mesh).material as THREE.MeshBasicMaterial).opacity = fm.thr * 0.4 + burn * 0.6; });
++    if (v.plasma) {
++      v.plasma.visible = fm.heat > 0.01;
++      (v.plasma.material as THREE.ShaderMaterial).uniforms.uHeat.value = fm.heat;
++    }
+     // landing gear: retraction + suspension compression + wheel spin + steering
+     v.gear.forEach((g, i) => {
+       const gs = fm.gearState[i];
+diff --git a/flight/src/aircraft/Assist.ts b/flight/src/aircraft/Assist.ts
+index 1361467..c8de7b0 100644
+--- a/flight/src/aircraft/Assist.ts
++++ b/flight/src/aircraft/Assist.ts
+@@ -1,5 +1,6 @@
+ import * as THREE from 'three';
+ import type { FlightModel, SurfaceCmd } from './FlightModel';
++import { jetLike } from './specs';
+ import { clamp, G0, wrapAngle, DEG, lerp } from '../core/math';
+ import { runwayAt, RunwayDef, terrainHeight, RUNWAYS, CARRIER } from '../world/WorldDef';
+ import type { AssistLevel } from '../core/Save';
+@@ -159,7 +160,12 @@ export class Assist {
+     let de: number, da: number, dr: number;
+     const gMax = s.gMax, gMin = s.gMin;
+     const lvl = this.level;
+-    if (lvl === 'realistic' && nCmd === null && phiCmd === null) {
++    if (s.rcs && fm.rcsAuth > 0.5) {
++      // above the sensible atmosphere the stick drives the RCS rate-command / attitude-hold law directly
++      de = nCmd !== null ? clamp((nCmd - 1) * 0.3, -1, 1) : stick.pitch;
++      da = phiCmd !== null ? clamp(wrapAngle(phiCmd - at.roll) * 1.5, -1, 1) : stick.roll;
++      dr = stick.yaw;
++    } else if (lvl === 'realistic' && nCmd === null && phiCmd === null) {
+       // auto-trim: when the stick is neutral, trim towards the elevator that holds the current AoA
+       const want = -(s.Cm0 + s.Cma * Math.sin(clamp(fm.alpha, -0.3, 0.3)) - s.Cmq * 0) / s.Cmde;
+       if (Math.abs(stick.pitch) < 0.08 && !ground) this.trim += (clamp(want, -0.6, 0.6) - this.trim) * Math.min(1, dt * 0.8) - q * dt * 0.6;
+@@ -191,12 +197,12 @@ export class Assist {
+       const qCmd = ((n - Math.cos(at.pitch) * Math.cos(at.roll)) * G0) / V;
+       const eN = n - fm.gLoad;
+       this.nI = clamp(this.nI + eN * dt * 0.4, -0.4, 0.4);
+-      const kq = s.engine.type === 'jet' ? 1.4 : 2.2;
++      const kq = jetLike(s) ? 1.4 : 2.2;
+       de = clamp(eN * 0.18 + this.nI + (qCmd - q) * kq * Math.min(1, 60 / V) + qCmd * 0.6, -1, 1);
+       if (ground) de = stick.pitch;
+ 
+       // ---- roll ----
+-      const pMax = s.id === 'vortex' ? 6 : s.engine.type === 'jet' && s.mass < 25000 ? 4.4 : s.mass > 25000 ? 0.45 : 1.3;
++      const pMax = s.id === 'vortex' ? 6 : jetLike(s) && s.mass < 25000 ? 4.4 : s.mass > 25000 ? 0.45 : 1.3;
+       if (phiCmd !== null || lvl === 'beginner') {
+         const maxBank = s.mass > 25000 ? 33 * DEG : 67 * DEG;
+         const target = phiCmd ?? stick.roll * maxBank;
+@@ -233,7 +239,7 @@ export class Assist {
+       if (this.level !== 'realistic' && fm.ias > s.vR * 0.97 && stick.pitch > 0.15) this.rotateHold = true;
+       if (fm.ias < s.vR * 0.8) this.rotateHold = false;
+       if (this.rotateHold) {
+-        const tgt = Math.min((s.engine.type === 'jet' ? 11 : 9) * DEG, fm.tailStrike - 2.5 * DEG);
++        const tgt = Math.min((jetLike(s) ? 11 : 9) * DEG, fm.tailStrike - 2.5 * DEG);
+         de = clamp((tgt - at.pitch) * 3 - q * 1.5 + 0.15, -1, 1);
+       }
+       da = clamp(stick.roll * (this.level === 'beginner' ? 0.3 : 1) - at.roll * 2, -1, 1);
+diff --git a/flight/src/aircraft/Builder.ts b/flight/src/aircraft/Builder.ts
+index fa9960e..a4fab4d 100644
+--- a/flight/src/aircraft/Builder.ts
++++ b/flight/src/aircraft/Builder.ts
+@@ -12,6 +12,12 @@ export interface AircraftVisual {
+   root: THREE.Group;
+   body: THREE.Group;
+   ailerons: Hinged[]; flaps: Hinged[]; elevators: Hinged[]; rudders: Hinged[]; airbrakes: Hinged[];
++  /** tailless deltas: trailing-edge surfaces mixing pitch and roll */
++  elevons: Hinged[];
++  /** supersonic transport nose section, hinged down for take-off and landing */
++  droopNose: THREE.Object3D | null;
++  /** additive re-entry plasma sheath around the nose and leading edges (hidden until heating) */
++  plasma: THREE.Mesh | null;
+   props: { hub: THREE.Object3D; blades: THREE.Object3D; disc: THREE.Mesh }[];
+   flames: THREE.Mesh[];
+   nozzles: THREE.Vector3[];
+@@ -240,9 +246,11 @@ function wingMap(w: WingGeom, side: number) {
+   const half = w.span / 2;
+   const tanS = Math.tan(w.sweep * DEG), tanD = Math.tan(w.dihedral * DEG);
+   return (s: number, c: number, t: number) => {
+-    const chord = w.root + (w.tip - w.root) * s;
++    // ogee: the leading edge sweeps out of a long root strake, the trailing edge stays straight
++    const le = w.ogee ? half * tanS * (1 - Math.pow(1 - s, w.ogee)) : s * half * tanS;
++    const chord = w.ogee ? w.root + s * (half * tanS + w.tip - w.root) - le : w.root + (w.tip - w.root) * s;
+     const x = side * s * half;
+-    return new THREE.Vector3(x, w.y + Math.abs(x) * tanD + t * chord, w.z + s * half * tanS + c * chord);
++    return new THREE.Vector3(x, w.y + Math.abs(x) * tanD + t * chord, w.z + le + c * chord);
+   };
+ }
+ 
+@@ -365,6 +373,17 @@ export function buildAircraft(spec: AircraftSpec, liveryIdx = 0, withLights = fa
+   const wingMat = new THREE.MeshPhysicalMaterial({ color: G.style === 'airliner' ? 0xd5d8dc : lv.base, metalness: lv.metal, roughness: lv.rough + 0.05, clearcoat: paint.clearcoat * 0.6 });
+   const surfMat = wingMat.clone();
+   surfMat.color.multiplyScalar(0.93);
++  // orbiter: black thermal-protection tiles on every downward-facing wing / elevon / body-flap surface
++  const bellyMat = new THREE.MeshStandardMaterial({ color: lv.accent, roughness: 0.88, metalness: 0.05 });
++  if (G.style === 'spaceplane') for (const m of [wingMat, surfMat]) {
++    m.onBeforeCompile = (sh) => {
++      sh.uniforms.uTile = { value: new THREE.Color(lv.accent) };
++      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying float vUnder;')
++        .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nvUnder = smoothstep(-0.05, -0.3, objectNormal.y);');
++      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vUnder; uniform vec3 uTile;')
++        .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, uTile, vUnder);');
++    };
++  }
+   const finMat = new THREE.MeshPhysicalMaterial({ map: finTexture(spec, lv), metalness: lv.metal, roughness: lv.rough, clearcoat: paint.clearcoat });
+   const darkMetal = new THREE.MeshStandardMaterial({ color: 0x2a2c30, metalness: 0.85, roughness: 0.35 });
+   const tyre = new THREE.MeshStandardMaterial({ color: 0x1b1b1c, roughness: 0.93 });
+@@ -374,19 +393,29 @@ export function buildAircraft(spec: AircraftSpec, liveryIdx = 0, withLights = fa
+   const lipMetal = new THREE.MeshStandardMaterial({ color: 0x9aa0a6, metalness: 0.9, roughness: 0.3 });
+   const ductMat = new THREE.MeshStandardMaterial({ color: 0x141518, roughness: 0.9, metalness: 0.1 });
+   const nozMat = new THREE.MeshStandardMaterial({ color: 0x6d6862, metalness: 0.85, roughness: 0.4, flatShading: true });
++  const bellMat = new THREE.MeshStandardMaterial({ color: 0x5b5550, metalness: 0.8, roughness: 0.45, side: THREE.DoubleSide });
+   const spinMat = new THREE.MeshStandardMaterial({ color: 0x2a2c30, metalness: 0.6, roughness: 0.3 });
+   const fanMat = new THREE.MeshStandardMaterial({ map: fanTexture(), metalness: 0.7, roughness: 0.35 });
+   const smooth = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+   const mesh = (g: THREE.BufferGeometry, m: THREE.Material, parent: THREE.Object3D = body) => { const o = new THREE.Mesh(g, m); o.castShadow = true; o.receiveShadow = true; parent.add(o); return o; };
+ 
+-  // Fuselage
+-  mesh(loftFuselage(spec), paint);
++  // Fuselage (a droop nose is its own section on a hinge at the lower skin, just ahead of the windscreen)
++  let droopNose: THREE.Object3D | null = null;
++  if (spec.droop) {
++    const tH = (G.noseLen * 0.86) / G.length, zH = noseZ(G) + tH * G.length;
++    mesh(loftFuselage(spec, tH, 1), paint);
++    droopNose = new THREE.Group();
++    droopNose.position.set(0, fuseBottom(spec, zH), zH);
++    body.add(droopNose);
++    mesh(loftFuselage(spec, 0, tH + 0.002), paint, droopNose).position.set(0, -droopNose.position.y, -zH);
++  } else mesh(loftFuselage(spec), paint);
+ 
+   // Wings
+   const W = G.wing;
+   const wingL = new THREE.Group(), wingR = new THREE.Group();
+   body.add(wingL, wingR);
+-  const ailerons: Hinged[] = [], flaps: Hinged[] = [], elevators: Hinged[] = [], rudders: Hinged[] = [], airbrakes: Hinged[] = [];
++  const ailerons: Hinged[] = [], flaps: Hinged[] = [], elevators: Hinged[] = [], rudders: Hinged[] = [], airbrakes: Hinged[] = [], elevons: Hinged[] = [];
++  const tailless = G.hstab.span <= 0;
+   const camber = G.style === 'prop' || G.style === 'turboprop' || G.style === 'airliner' ? 0.02 : 0;
+   const hc = 0.74, ff = W.flapFrac ?? 0.4;
+   for (const side of [-1, 1]) {
+@@ -395,9 +424,13 @@ export function buildAircraft(spec: AircraftSpec, liveryIdx = 0, withLights = fa
+     mesh(surface(0, 1, 0, hc, 24, 22, W.thick, camber, map), wingMat, grp);
+     const tipS = 0.94;
+     mesh(surface(tipS, 1, hc, 1, 1, 6, W.thick, camber, map), wingMat, grp);
+-    const ail0 = Math.max(ff, 0.5);
+-    const a = map(ail0, hc, 0), b = map(tipS, hc, 0);
+-    ailerons.push(hinge(surface(ail0, tipS, hc, 1, 4, 6, W.thick, camber, map), a, b, surfMat, side, 20 * DEG, grp));
++    const ail0 = tailless ? 0.16 : Math.max(ff, 0.5);
++    if (tailless) {
++      // inboard + outboard elevons along the whole trailing edge
++      const mid = 0.55;
++      elevons.push(hinge(surface(ail0, mid, hc, 1, 4, 6, W.thick, camber, map), map(ail0, hc, 0), map(mid, hc, 0), surfMat, side, 22 * DEG, grp));
++      elevons.push(hinge(surface(mid, tipS, hc, 1, 4, 6, W.thick, camber, map), map(mid, hc, 0), map(tipS, hc, 0), surfMat, side, 22 * DEG, grp));
++    } else ailerons.push(hinge(surface(ail0, tipS, hc, 1, 4, 6, W.thick, camber, map), map(ail0, hc, 0), map(tipS, hc, 0), surfMat, side, 20 * DEG, grp));
+     if (ff > 0.05) {
+       const f0 = 0.08;
+       flaps.push(hinge(surface(f0, ff, hc, 1, 4, 6, W.thick, camber, map), map(f0, hc, 0), map(ff, hc, 0), surfMat, side, 38 * DEG, grp));
+@@ -440,7 +473,7 @@ export function buildAircraft(spec: AircraftSpec, liveryIdx = 0, withLights = fa
+   const tail = new THREE.Group();
+   body.add(tail);
+   const H = G.hstab;
+-  for (const side of [-1, 1]) {
++  if (!tailless) for (const side of [-1, 1]) {
+     const map = wingMap(H, side);
+     const allMoving = G.style === 'jet' || G.style === 'stealth';
+     if (allMoving) {
+@@ -466,6 +499,13 @@ export function buildAircraft(spec: AircraftSpec, liveryIdx = 0, withLights = fa
+     };
+     mesh(surface(0, 1, 0, 0.68, 6, 10, 0.08, 0, vmap), finMat, tail);
+     rudders.push(hinge(surface(0.06, 0.96, 0.68, 1, 4, 6, 0.08, 0, vmap), vmap(0.06, 0.68, 0), vmap(0.96, 0.68, 0), surfMat, 1, 25 * DEG, tail));
++    if (G.style === 'spaceplane') {
++      // orbiter speed brake: the rudder skins split open like a clam shell
++      for (const sd of [-1, 1]) {
++        const pm = (s2: number, c: number, t: number) => vmap(s2, c, 0).add(new THREE.Vector3(sd * (0.05 + Math.abs(t) * 0.3), 0, 0));
++        airbrakes.push(hinge(surface(0.08, 0.94, 0.7, 1, 3, 4, 0.06, 0, pm), pm(0.08, 0.7, 0), pm(0.94, 0.7, 0), surfMat, sd, 48 * DEG, tail));
++      }
++    }
+   }
+ 
+   // Canopy / windows
+@@ -528,6 +568,24 @@ export function buildAircraft(spec: AircraftSpec, liveryIdx = 0, withLights = fa
+       row(0.78, 1.1, 0.31, 0.46, 0.36, 0.5);
+       row(0.08, 0.5, 0.47, 0.55, 0.48, 0.56);
+     }
++  } else if (G.style === 'sst' || G.style === 'spaceplane') {
++    // flight-deck glazing on the crown: a raked row across the front (+ the orbiter's overhead pair)
++    const sst = G.style === 'sst';
++    const z0 = sst ? noseZ(G) + G.noseLen * 0.88 : C.z - C.len * 0.5, z1 = sst ? z0 + 1.35 : C.z - C.len * 0.02;
++    const n = sst ? 4 : 6, half = sst ? 0.78 : 1.12;
++    for (let k = 0; k < n; k++) {
++      const a0 = -half + (2 * half * k) / n + 0.03, a1 = -half + (2 * half * (k + 1)) / n - 0.03;
++      pane((a, b) => { const th = a0 + (a1 - a0) * a; return [z0 + (z1 - z0) * b + Math.abs(th) * 0.35, th]; }, 4, 4);
++    }
++    if (!sst) for (const sd of [-1, 1]) pane((a, b) => [C.z + C.len * (0.14 + 0.32 * b), sd * (0.05 + 0.27 * a)], 3, 3);
++    else for (const sd of [-1, 1]) pane((a, b) => [z0 + 1.6 + 0.9 * a, sd * (0.98 + 0.26 * b)], 3, 3);
++  } else if (G.style === 'drone') {
++    // no pilot: a stabilised camera ball under the nose
++    const zc = noseZ(G) + 0.36, yc = fuseBottom(spec, zc) + 0.03;
++    const ball = new THREE.Mesh(new THREE.SphereGeometry(0.095, 20, 14), new THREE.MeshPhysicalMaterial({ color: 0x0c0f13, metalness: 0.3, roughness: 0.05, clearcoat: 1, envMapIntensity: 2 }));
++    ball.position.set(0, yc, zc); body.add(ball);
++    const lens = new THREE.Mesh(new THREE.CircleGeometry(0.045, 18), new THREE.MeshPhysicalMaterial({ color: 0x2a3a66, metalness: 0.9, roughness: 0.05, clearcoat: 1 }));
++    lens.position.set(0, yc, zc - 0.096); lens.rotation.y = Math.PI; body.add(lens);
+   }
+ 
+   // chin intake geometry (used by the intake and to seat the nose-gear doors under it)
+@@ -658,11 +716,27 @@ export function buildAircraft(spec: AircraftSpec, liveryIdx = 0, withLights = fa
+           const back = new THREE.Mesh(new THREE.PlaneGeometry(0.7, 0.85), ductMat); back.position.set(sd * R0 * 1.42, -0.09, z0 + 1.18); back.rotation.y = Math.PI; body.add(back);
+         }
+       }
++    } else if (e.kind === 'rocket') {
++      // bell nozzle (throat → exit along +z), sooty inside, heat-tinted rim; plume from the exit plane
++      const prof: THREE.Vector2[] = [];
++      for (let i = 0; i <= 18; i++) { const u = i / 18; prof.push(new THREE.Vector2(e.r * (0.4 + 0.6 * Math.pow(u, 0.6)), u * e.len)); }
++      const bell = new THREE.LatheGeometry(prof, 30); bell.rotateX(Math.PI / 2);
++      mesh(bell, bellMat).position.set(e.x, e.y, e.z - e.len);
++      const throat = new THREE.Mesh(new THREE.CircleGeometry(e.r * 0.42, 20), new THREE.MeshBasicMaterial({ color: 0x0a0605 }));
++      throat.position.set(e.x, e.y, e.z - e.len + 0.05); body.add(throat);
++      const glow = new THREE.Mesh(new THREE.CircleGeometry(e.r * 0.4, 20), new THREE.MeshBasicMaterial({ color: 0xffb070, transparent: true, opacity: 0, toneMapped: false }));
++      glow.position.set(e.x, e.y, e.z - e.len + 0.08); glow.name = 'nozzleGlow'; body.add(glow);
++      const fl = new THREE.Mesh(new THREE.CylinderGeometry(e.r * 0.62, e.r * 1.05, 20, 20, 10, true).translate(0, -10, 0), flameMat);
++      fl.rotation.x = -Math.PI / 2; fl.position.set(e.x, e.y, e.z - 0.05);
++      fl.frustumCulled = false;
++      body.add(fl);
++      flames.push(fl);
++      nozzles.push(new THREE.Vector3(e.x, e.y, e.z + 0.4));
+     }
+   }
+ 
+   // Airbrake (fighters) — spine panel
+-  if (spec.brakeCD > 0 && G.style !== 'airliner') {
++  if (spec.brakeCD > 0 && G.style !== 'airliner' && G.style !== 'spaceplane') {
+     const g = new THREE.BoxGeometry(G.radius * 1.1, 0.05, 1.6);
+     const a = new THREE.Vector3(-G.radius * 0.55, G.radius * G.heightScale * 0.95, 1.0), b = new THREE.Vector3(G.radius * 0.55, G.radius * G.heightScale * 0.95, 1.0);
+     g.translate(0, 0, 0.8 + 1.0);
+@@ -743,6 +817,42 @@ export function buildAircraft(spec: AircraftSpec, liveryIdx = 0, withLights = fa
+     const wh = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.015, 0.9, 5), darkMetal); wh.position.set(0, R0 * G.heightScale + 0.4, 0.6); wh.rotation.x = -0.25; body.add(wh);
+   }
+ 
++  if (G.style === 'sst') {
++    // twin-engine nacelle boxes under the wing: raked rectangular intakes, flat sides, nozzles out the back
++    for (const sd of [-1, 1]) {
++      const xs = (G.engines as { x: number }[]).filter((e) => Math.sign(e.x) === sd).map((e) => Math.abs(e.x));
++      const x0 = Math.min(...xs) - 0.85, x1 = Math.max(...xs) + 0.85, xc = sd * (x0 + x1) / 2, w = x1 - x0;
++      const e0 = G.engines[0] as { y: number; z: number };
++      const zf = e0.z - 12.2, zb = e0.z - 0.2, yb = e0.y - 0.82, yt = W.y + 0.05;
++      const box = mesh(new THREE.BoxGeometry(w, yt - yb, zb - zf), nacMat); box.position.set(xc, (yt + yb) / 2, (zf + zb) / 2);
++      // raked intake lip: the lower edge reaches forward
++      const lip = new THREE.Shape([new THREE.Vector2(0, 0), new THREE.Vector2(-2.6, 0), new THREE.Vector2(0, yt - yb)].map((v) => v));
++      const lipG = new THREE.ExtrudeGeometry(lip, { depth: w, bevelEnabled: false }); lipG.rotateY(-Math.PI / 2); lipG.translate(xc + w / 2, yb, zf);
++      mesh(lipG, nacMat);
++      const mouth = new THREE.Mesh(new THREE.PlaneGeometry(w - 0.24, yt - yb - 0.3), ductMat);
++      mouth.position.set(xc, (yt + yb) / 2, zf - 0.02); mouth.rotation.y = Math.PI; body.add(mouth);
++      const split = mesh(new THREE.BoxGeometry(0.06, yt - yb - 0.2, 2.8), lipMetal); split.position.set(xc, (yt + yb) / 2, zf - 1.1);
++    }
++  } else if (G.style === 'spaceplane') {
++    // body flap under the engines (pitch trim surface) and the two OMS pods either side of the fin
++    const zb = -noseZ(G), yb = fuseBottom(spec, zb - 2);
++    const bf = new THREE.BoxGeometry(R0 * 2.3, 0.22, 2.0); bf.translate(0, 0, 1.0);
++    elevators.push(hinge(bf, new THREE.Vector3(-R0, yb + 0.12, zb - 2.2), new THREE.Vector3(R0, yb + 0.12, zb - 2.2), bellyMat, 1, 15 * DEG, body));
++    for (const sd of [-1, 1]) {
++      const pod = mesh(new THREE.CapsuleGeometry(0.55, 3.4, 6, 16), paint); pod.rotation.x = Math.PI / 2; pod.position.set(sd * 1.25, fuseTop(spec, zb - 3) - 0.1, zb - 3.2);
++      pod.scale.set(1, 1, 0.8);
++      const oms = mesh(new THREE.CylinderGeometry(0.16, 0.3, 0.6, 14, 1, true), bellMat); oms.rotation.x = Math.PI / 2; oms.position.set(sd * 1.25, fuseTop(spec, zb - 3) - 0.1, zb - 0.6);
++      // forward RCS thruster blocks on the nose
++      const rcs = mesh(new THREE.BoxGeometry(0.05, 0.22, 0.5), darkMetal); rcs.position.set(sd * sectionAtZ(spec, noseZ(G) + 1.6).w * 0.96, sectionAtZ(spec, noseZ(G) + 1.6).yc, noseZ(G) + 1.6);
++    }
++  } else if (G.style === 'drone') {
++    // dorsal intake scoop feeding the buried turbojet, belly datalink blade
++    const zi = W.z - 0.15, ze = (G.engines[0] as { z: number }).z - 0.4, yt = fuseTop(spec, zi);
++    mesh(ductGeo(zi, ze, (t) => ({ y: yt + 0.07 - 0.05 * t, hw: 0.15 * (1 - 0.2 * t), hh: 0.085 * (1 - 0.35 * t) })), wingMat);
++    mesh(ductGeo(zi + 0.005, zi + 0.25, (t) => ({ y: yt + 0.07, hw: 0.12 - 0.01 * t, hh: 0.06 - 0.01 * t }), 3, true), ductMat);
++    const ant = mesh(new THREE.BoxGeometry(0.015, 0.12, 0.16), darkMetal); ant.position.set(0, fuseBottom(spec, 0.4) - 0.05, 0.4);
++  }
++
+   // Landing gear
+   const gearMats = {
+     strut: new THREE.MeshStandardMaterial({ color: G.style === 'stealth' ? 0xc9ccd0 : 0xdfe1e3, metalness: 0.25, roughness: 0.42 }),
+@@ -771,8 +881,30 @@ export function buildAircraft(spec: AircraftSpec, liveryIdx = 0, withLights = fa
+     body.add(landingLight, landingLight.target);
+   }
+ 
++  // re-entry plasma: an additive fresnel sheath hugging the nose and wing leading edges, belly first
++  const plasmaMat = new THREE.ShaderMaterial({
++    uniforms: { uHeat: { value: 0 }, uTime: flameUniforms.uTime },
++    vertexShader: `varying vec3 vN; varying vec3 vV; varying vec3 vP;
++      void main(){ vP = position; vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }`,
++    fragmentShader: `uniform float uHeat; uniform float uTime; varying vec3 vN; varying vec3 vV; varying vec3 vP;
++      void main(){
++        float fr = pow(1.0 - abs(dot(vN, vV)), 1.6);
++        float front = smoothstep(0.35, -0.9, vP.z) * (0.55 + 0.45 * smoothstep(0.4, -0.6, vP.y));
++        float fl = 0.82 + 0.18 * sin(uTime * 37.0 + vP.z * 9.0) * sin(uTime * 23.0 + vP.x * 7.0);
++        vec3 c = mix(vec3(1.0, 0.32, 0.12), vec3(1.0, 0.75, 0.95), smoothstep(0.5, 1.0, uHeat * front));
++        gl_FragColor = vec4(c * (fr * 1.6 + 0.25) * front * fl * uHeat * 2.2, 1.0);
++      }`,
++    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false,
++  });
++  const plasma = new THREE.Mesh(new THREE.SphereGeometry(1, 28, 18), plasmaMat);
++  plasma.scale.set(Math.max(W.span * 0.56, R0 * 1.6), R0 * G.heightScale * 1.7, G.length * 0.62);
++  plasma.position.set(0, -R0 * 0.2, zNose + G.length * 0.55);
++  plasma.visible = false; plasma.frustumCulled = false; plasma.renderOrder = 3;
++  body.add(plasma);
++
+   root.traverse((o) => { if ((o as THREE.Mesh).isMesh) o.castShadow = o.castShadow || false; });
+   return {
++    elevons, droopNose, plasma,
+     root, body, ailerons, flaps, elevators, rudders, airbrakes, props, flames, nozzles, gear, nav, landingLight,
+     wingL, wingR, tail, tipL, tipR, paint, canopy, radius: Math.max(G.length, W.span) / 2, flameUniforms,
+   };
+diff --git a/flight/src/aircraft/FlightModel.ts b/flight/src/aircraft/FlightModel.ts
+index faa6641..8a07c41 100644
+--- a/flight/src/aircraft/FlightModel.ts
++++ b/flight/src/aircraft/FlightModel.ts
+@@ -1,5 +1,5 @@
+ import * as THREE from 'three';
+-import type { AircraftSpec } from './specs';
++import { jetLike, type AircraftSpec } from './specs';
+ import { atmosphere, clamp, smoothstep, G0, lerp, vnoise } from '../core/math';
+ import { surfaceHeight, terrainNormal } from '../world/WorldDef';
+ 
+@@ -36,6 +36,8 @@ export class FlightModel {
+   // outputs
+   alpha = 0; beta = 0; tas = 0; ias = 0; mach = 0; qbar = 0; gLoad = 1; gLat = 0; stall = 0; rho = 1.225;
+   thrust = 0; onGround = false; agl = 0; groundH = 0; vs = 0;
++  /** stagnation heating 0..1 (re-entry plasma) and how much of the attitude control the RCS jets carry 0..1 */
++  heat = 0; rcsAuth = 0;
+   gearState: GearState[];
+   hp: Record<Part, number> = { engine: 100, wingL: 100, wingR: 100, tail: 100, gear: 100, fuselage: 100 };
+   crashed = false; crashReason = ''; ditched = false;
+@@ -153,6 +155,24 @@ export class FlightModel {
+     if (this.hp.fuselage <= 0) this.crash('기체 파괴');
+   }
+ 
++  /**
++   * Reaction-control jets: a rate-command / attitude-hold law on the stick (pitch, roll, half-rate yaw),
++   * acceleration limited, fading in as the air gets too thin for the aerodynamic surfaces (≈ 25–45 km).
++   */
++  private reactionControl(tau: THREE.Vector3, cmd: SurfaceCmd, rcs: { rate: number; accel: number }) {
++    const auth = smoothstep(0.03, 0.002, this.rho);
++    this.rcsAuth = auth;
++    if (auth <= 0) return;
++    const p = -this.omega.z, q = this.omega.x, r = -this.omega.y;
++    const k = 2.5, aMax = rcs.accel * auth;
++    const ap = clamp(k * (cmd.da * rcs.rate - p), -aMax, aMax);
++    const aq = clamp(k * (cmd.de * rcs.rate - q), -aMax, aMax);
++    const ar = clamp(k * (cmd.dr * rcs.rate * 0.5 - r), -aMax, aMax);
++    tau.x += this.I.x * aq;
++    tau.y -= this.I.y * ar;
++    tau.z -= this.I.z * ap;
++  }
++
+   crash(reason: string) {
+     if (this.crashed) return;
+     if (this.invincible && reason !== '추락') { /* invincible still crashes into terrain */ }
+@@ -166,7 +186,7 @@ export class FlightModel {
+     if (this.crashed) return;
+     const s = this.spec;
+     // ---------- actuators ----------
+-    const rate = s.engine.type === 'jet' ? 4.5 : 3;
++    const rate = jetLike(s) ? 4.5 : 3;
+     this.de += clamp(cmd.de - this.de, -rate * dt, rate * dt);
+     this.da += clamp(cmd.da - this.da, -rate * 1.3 * dt, rate * 1.3 * dt);
+     this.dr += clamp(cmd.dr - this.dr, -rate * dt, rate * dt);
+@@ -210,6 +230,8 @@ export class FlightModel {
+     this.qbar = 0.5 * atm.rho * V * V;
+     this.ias = V * Math.sqrt(atm.sigma);
+     const qb = this.qbar;
++    // Sutton–Graves stagnation heat flux (W/m², 1 m nose radius): plasma from ~150 kW/m², fully lit at 650 kW/m²
++    this.heat = lerp(this.heat, clamp((1.7415e-4 * Math.sqrt(atm.rho) * V * V * V - 1.5e5) / 5e5, 0, 1), 1 - Math.exp(-dt * 3));
+ 
+     // ---------- coefficients ----------
+     const M = this.mach;
+@@ -230,7 +252,7 @@ export class FlightModel {
+     const CLspoil = this.spec.geom.style === 'airliner' ? this.airbrake * 0.35 : 0;
+     CL -= CLspoil * Math.sign(CL);
+     CL *= 1 - this.liftDump * (s.engine.type === 'prop' ? 0.3 : 0.6);
+-    const wave = 0.065 * smoothstep(s.Mcrit, 1.03, M) * (M > 1.3 ? 0.75 : 1);
++    const wave = (s.waveCD ?? 0.065) * smoothstep(s.Mcrit, 1.03, M) * (M > 1.3 ? 0.75 : 1);
+     const CD = s.CD0 + s.k * CL * CL * (1 - stallF * 0.6) + stallF * 1.1 * Math.sin(a) ** 2 + s.gearCD * this.gear + s.flapCD * this.flaps + s.brakeCD * this.airbrake + 0.05 * this.liftDump + wave + 0.6 * Math.sin(this.beta) ** 2 + (200 - this.hp.wingL - this.hp.wingR) * 0.0002;
+     const CY = s.CYb * this.beta;
+ 
+@@ -251,6 +273,9 @@ export class FlightModel {
+     if (s.engine.type === 'prop') {
+       const P = (s.engine.power ?? 0) * this.thr;
+       T = Math.min((s.engine.staticT ?? 0) * this.thr, (0.8 * P) / Math.max(V, 1)) * Math.pow(sigma, 0.85);
++    } else if (s.engine.type === 'rocket') {
++      // no air breathing: full thrust at any speed, a little more in vacuum (no back-pressure on the nozzle)
++      T = s.engine.thrust * this.thr * (1 + 0.12 * (1 - Math.min(1, sigma)));
+     } else {
+       const dry = s.engine.thrust * this.thr * Math.pow(sigma, 0.75) * (1 + 0.22 * M);
+       const ab = (s.engine.ab ?? s.engine.thrust) * Math.pow(sigma, 0.7) * (1 + 0.35 * M);
+@@ -285,6 +310,7 @@ export class FlightModel {
+     Cn += s.Cndr * this.dr * tailEff * momScale;
+     Cl += s.Clda * this.da * ctrlStall * Math.min(fL, fR) * (1 / ((fL + fR) * 0.5)) * 0.95 + s.Clda * this.da * 0.05;
+     const tau = _t.set(qb * s.S * s.c * Cm, -(qb * s.S * s.b * Cn), -(qb * s.S * s.b * Cl));
++    if (s.rcs) this.reactionControl(tau, cmd, s.rcs);
+     if (s.id === 'specter') {
+       // 2D thrust vectoring: ±20° nozzles, 5.5 m behind CG
+       tau.x += T * Math.sin(0.35 * this.de) * 5.5;
+@@ -461,7 +487,7 @@ export class FlightModel {
+ 
+     // ---------- fuel & structural limits ----------
+     if (!this.infiniteFuel) {
+-      const burn = s.burn * (0.15 + 0.85 * this.thr) + (s.burnAB ?? 0) * this.abOn;
++      const burn = s.engine.type === 'rocket' ? s.burn * this.thr : s.burn * (0.15 + 0.85 * this.thr) + (s.burnAB ?? 0) * this.abOn;
+       this.fuel = Math.max(0, this.fuel - burn * dt * (run ? 1 : 0));
+     }
+     if (!this.invincible) {
+diff --git a/flight/src/aircraft/Fuselage.ts b/flight/src/aircraft/Fuselage.ts
+index a42f8ac..8176b1b 100644
+--- a/flight/src/aircraft/Fuselage.ts
++++ b/flight/src/aircraft/Fuselage.ts
+@@ -34,12 +34,16 @@ export function fuseSection(G: Geom, t: number): Sec {
+       case 'jet': g = 1 - Math.pow(1 - u, 2.3); yc = -Math.pow(1 - u, 2) * R * 0.14; break;
+       case 'stealth': g = 1 - Math.pow(1 - u, 1.85); yc = -Math.pow(1 - u, 2) * R * 0.06; break;
+       case 'prop': g = 0.4 + 0.6 * (1 - Math.pow(1 - u, 2.4)); yc = -Math.pow(1 - u, 2) * R * 0.08; break;
++      case 'sst': g = 1 - Math.pow(1 - u, 1.75); yc = -Math.pow(1 - u, 2) * R * 0.12; break;
++      // blunt, drooped orbiter nose (thick for re-entry heating)
++      case 'spaceplane': g = Math.pow(1 - Math.pow(1 - u, 2.2), 0.62); yc = -Math.pow(1 - u, 1.5) * R * 0.3; break;
++      case 'drone': g = 1 - Math.pow(1 - u, 2.1); yc = -Math.pow(1 - u, 2) * R * 0.06; break;
+       default: g = Math.pow(1 - Math.pow(1 - u, 2), 0.5); yc = -Math.pow(1 - u, 2) * R * 0.35;
+     }
+   }
+   if (t > 1 - tt) {
+     const u = (t - (1 - tt)) / tt, s = u * u * (3 - 2 * u);
+-    const endR = st === 'jet' ? 0.72 : st === 'stealth' ? 0.62 : st === 'prop' ? 0.1 : 0.18;
++    const endR = st === 'jet' ? 0.72 : st === 'stealth' ? 0.62 : st === 'prop' ? 0.1 : st === 'spaceplane' ? 0.9 : st === 'drone' ? 0.52 : 0.18;
+     g *= 1 + (endR - 1) * s;
+     yc += G.tailUp * Math.pow(u, 1.6) * R;
+   }
+@@ -79,6 +83,13 @@ export function fuseSection(G: Geom, t: number): Sec {
+     }
+   } else if (st === 'airliner') {
+     nU = 2.0; nL = 2.35; hbk = 0.92;
++  } else if (st === 'sst') {
++    nU = 2.05; nL = 2.2;
++  } else if (st === 'spaceplane') {
++    // wide, flat-bottomed orbiter body with a chined edge where the black tiles meet the white skin
++    wk = 1.12; htk = 0.94; hbk = 0.8; nU = 2.5; nL = 3.6; chine = 0.1;
++  } else if (st === 'drone') {
++    nU = 2.3; nL = 2.5; hbk = 0.9;
+   } else {
+     nU = 2.7; nL = 2.9; hbk = 0.95;
+   }
+@@ -123,15 +134,16 @@ function loftStart(G: Geom) {
+   return 0;
+ }
+ 
+-export function loftFuselage(spec: AircraftSpec): THREE.BufferGeometry {
++/** The skin between body stations t0..t1 (0 = nose tip, 1 = tail); split lofts let a droop nose hinge. */
++export function loftFuselage(spec: AircraftSpec, from = 0, to = 1): THREE.BufferGeometry {
+   const G = spec.geom;
+-  const NA = 80, NL = 150;
+-  const t0 = loftStart(G);
++  const NA = 80, NL = Math.max(12, Math.round(150 * (to - from)));
++  const t0 = Math.max(from, loftStart(G)), t1 = to;
+   const pos: number[] = [], uv: number[] = [], idx: number[] = [];
+   const p = new THREE.Vector2();
+   for (let j = 0; j <= NL; j++) {
+     // denser rings toward the nose, where curvature is highest
+-    const k = j / NL, t = t0 + (1 - t0) * (k * k * 0.35 + k * 0.65);
++    const k = j / NL, t = t0 + (t1 - t0) * (t0 === 0 ? k * k * 0.35 + k * 0.65 : k);
+     const S = fuseSection(G, t);
+     const z = noseZ(G) + t * G.length;
+     for (let i = 0; i <= NA; i++) {
+diff --git a/flight/src/aircraft/specs.ts b/flight/src/aircraft/specs.ts
+index d597db0..3ed9fc7 100644
+--- a/flight/src/aircraft/specs.ts
++++ b/flight/src/aircraft/specs.ts
+@@ -2,13 +2,18 @@
+ export interface GearDef { p: [number, number, number]; travel: number; steer?: boolean; brake?: boolean; wheelR: number; nose?: boolean }
+ export interface Livery { name: string; base: number; accent: number; stripe: number; metal: number; rough: number }
+ 
+-export interface WingGeom { span: number; root: number; tip: number; sweep: number; dihedral: number; z: number; y: number; thick: number; flapFrac?: number }
++export interface WingGeom {
++  span: number; root: number; tip: number; sweep: number; dihedral: number; z: number; y: number; thick: number; flapFrac?: number;
++  /** ogee / double-delta planform: leading edge curves out from a long root strake (exponent), trailing edge straight */
++  ogee?: number;
++}
+ export interface Geom {
+-  style: 'prop' | 'jet' | 'airliner' | 'stealth' | 'turboprop';
++  style: 'prop' | 'jet' | 'airliner' | 'stealth' | 'turboprop' | 'sst' | 'spaceplane' | 'drone';
+   length: number; radius: number; heightScale: number; noseLen: number; tailLen: number; tailUp: number;
+   wing: WingGeom; hstab: WingGeom; vstab: { h: number; root: number; tip: number; sweep: number; z: number; twin?: number; cant?: number };
+   canopy: { z: number; len: number; r: number; y: number; bubble: boolean };
+-  engines: { kind: 'prop'; z: number; r: number; blades: number }[] | { kind: 'jet'; x: number; y: number; z: number; r: number; len: number; pod?: boolean; intake?: 'chin' | 'side' | 'pod' }[] | { kind: 'turboprop'; x: number; y: number; z: number; r: number; blades: number }[];
++  engines: { kind: 'prop'; z: number; r: number; blades: number }[] | { kind: 'jet'; x: number; y: number; z: number; r: number; len: number; pod?: boolean; intake?: 'chin' | 'side' | 'pod' }[] | { kind: 'turboprop'; x: number; y: number; z: number; r: number; blades: number }[]
++    | { kind: 'rocket'; x: number; y: number; z: number; r: number; len: number }[];
+   highWing?: boolean;
+   struts?: boolean;
+ }
+@@ -23,15 +28,26 @@ export interface AircraftSpec {
+   Clb: number; Clp: number; Clda: number; Clr: number;
+   Cnb: number; Cnr: number; Cndr: number; Cnda: number; CYb: number;
+   I: [number, number, number]; // pitch, yaw, roll
+-  engine: { type: 'prop' | 'jet'; power?: number; staticT?: number; thrust: number; ab?: number; spool: number; count: number };
++  engine: { type: 'prop' | 'jet' | 'rocket'; power?: number; staticT?: number; thrust: number; ab?: number; spool: number; count: number };
+   gear: GearDef[]; retract: boolean; hook: boolean;
+   vR: number; vRef: number; vStall: number; vMax: number; gMax: number; gMin: number;
+   gun: number; missiles: number; flares: number; bombs?: number;
+   eye: [number, number, number]; chase: number;
+   geom: Geom;
+   liveries: Livery[];
++  /** transonic wave-drag rise (fighters ≈ 0.065; area-ruled supersonic transports far less) */
++  waveCD?: number;
++  /** reaction-control thrusters: commanded body rate (rad/s) and angular acceleration limit (rad/s²); take over as the air thins */
++  rcs?: { rate: number; accel: number };
++  /** unmanned: the cockpit view is a nose FPV camera */
++  fpv?: boolean;
++  /** droop nose (deg at full flap lever) for supersonic transports */
++  droop?: number;
+ }
+ 
++/** Turbine and rocket aircraft share fast actuators, g-suits, HUDs and FBW gains; only piston props differ. */
++export const jetLike = (s: AircraftSpec) => s.engine.type !== 'prop';
++
+ const L = (name: string, base: number, accent: number, stripe: number, metal = 0.35, rough = 0.42): Livery => ({ name, base, accent, stripe, metal, rough });
+ 
+ export const AIRCRAFT: AircraftSpec[] = [
+@@ -226,6 +242,105 @@ export const AIRCRAFT: AircraftSpec[] = [
+     },
+     liveries: [L('택티컬 그레이', 0x7d8790, 0x5e6870, 0x2f363c, 0.3, 0.55), L('구조대 레드', 0xf2f2f2, 0xc1121f, 0x003049, 0.2, 0.4), L('올리브', 0x6b705c, 0x4f5442, 0x2c2e24, 0.25, 0.6)],
+   },
++  {
++    id: 'aurora', name: 'Aurora SST-2', ko: '오로라 SST-2', role: '초음속 여객기',
++    desc: '오지 델타익의 마하 2 초음속 여객기. 애프터버너 4발로 성층권을 가르고, 이착륙 땐 기수를 내려 시야를 확보한다.',
++    stats: { speed: 92, agility: 20, armor: 45, firepower: 0, ease: 55 },
++    mass: 82000, fuel: 26000, burn: 2.6, burnAB: 8,
++    S: 358, b: 25.6, c: 16,
++    CL0: 0.05, CLa: 3.0, alphaStall: 0.4, CD0: 0.0125, k: 0.22, flapCL: 0.12, flapCD: 0.012, flapNotches: [0, 0.5, 1], gearCD: 0.012, brakeCD: 0, Mcrit: 0.95,
++    Cm0: 0.0, Cma: -0.22, Cmq: -8, Cmde: 0.22,
++    Clb: -0.06, Clp: -0.3, Clda: 0.045, Clr: 0.05,
++    Cnb: 0.08, Cnr: -0.15, Cndr: 0.04, Cnda: -0.004, CYb: -0.6,
++    I: [1.4e7, 1.6e7, 1.5e6],
++    engine: { type: 'jet', thrust: 4 * 140000, ab: 4 * 180000, spool: 4.5, count: 4 },
++    gear: [
++      { p: [0, -4.4, -20.5], travel: 0.35, steer: true, wheelR: 0.42, nose: true },
++      { p: [-3.3, -4.9, 4.4], travel: 0.45, brake: true, wheelR: 0.6 },
++      { p: [3.3, -4.9, 4.4], travel: 0.45, brake: true, wheelR: 0.6 },
++    ],
++    retract: true, hook: false,
++    vR: 95, vRef: 88, vStall: 72, vMax: 690, gMax: 2.5, gMin: -1,
++    gun: 0, missiles: 0, flares: 0,
++    eye: [-0.5, 0.95, -23.4], chase: 80,
++    geom: {
++      style: 'sst', length: 61, radius: 1.45, heightScale: 1.12, noseLen: 11, tailLen: 9, tailUp: 0.35,
++      wing: { span: 25.6, root: 33, tip: 2.6, sweep: 57, dihedral: 0, z: -15, y: -1.15, thick: 0.032, flapFrac: 0, ogee: 2.4 },
++      hstab: { span: 0, root: 0, tip: 0, sweep: 0, dihedral: 0, z: 0, y: 0, thick: 0 },
++      vstab: { h: 8.4, root: 11.5, tip: 3, sweep: 55, z: 17.2 },
++      canopy: { z: -23.4, len: 2.2, r: 1.2, y: 0.6, bubble: false },
++      engines: [
++        { kind: 'jet', x: -4.55, y: -2.3, z: 16.4, r: 0.62, len: 1.3 }, { kind: 'jet', x: -6.15, y: -2.3, z: 16.4, r: 0.62, len: 1.3 },
++        { kind: 'jet', x: 4.55, y: -2.3, z: 16.4, r: 0.62, len: 1.3 }, { kind: 'jet', x: 6.15, y: -2.3, z: 16.4, r: 0.62, len: 1.3 },
++      ],
++    },
++    waveCD: 0.012, droop: 12.5,
++    liveries: [L('오로라 화이트', 0xf7f8fa, 0x15306b, 0xc8102e, 0.15, 0.28), L('스트라토 실버', 0xd9dde2, 0x2b2d42, 0x00b4d8, 0.55, 0.25), L('블랙 미러', 0x16181c, 0x2a2e36, 0xe9c46a, 0.5, 0.3)],
++  },
++  {
++    id: 'wasp', name: 'Wasp QX-9', ko: '와스프 QX-9', role: '초고속 무인 드론',
++    desc: '조종사 없는 소형 제트 드론. 기수 FPV 카메라로 날며 추력 대 중량 2.5의 순간 가속과 16G 칼날 기동, 시속 1,000 km 이상.',
++    stats: { speed: 80, agility: 100, armor: 15, firepower: 0, ease: 60 },
++    mass: 150, fuel: 40, burn: 0.02, burnAB: 0.06,
++    S: 2.4, b: 3.4, c: 0.8,
++    CL0: 0.03, CLa: 4.2, alphaStall: 0.42, CD0: 0.019, k: 0.09, flapCL: 0, flapCD: 0, flapNotches: [0], gearCD: 0.01, brakeCD: 0.05, Mcrit: 0.88,
++    Cm0: 0.0, Cma: -0.35, Cmq: -6, Cmde: 0.45,
++    Clb: -0.03, Clp: -0.32, Clda: 0.12, Clr: 0.02,
++    Cnb: 0.09, Cnr: -0.2, Cndr: 0.05, Cnda: -0.003, CYb: -0.7,
++    I: [80, 95, 30],
++    engine: { type: 'jet', thrust: 2600, ab: 4600, spool: 0.8, count: 1 },
++    gear: [
++      { p: [0, -0.44, -1.05], travel: 0.07, steer: true, wheelR: 0.07, nose: true },
++      { p: [-0.42, -0.44, 0.22], travel: 0.08, brake: true, wheelR: 0.08 },
++      { p: [0.42, -0.44, 0.22], travel: 0.08, brake: true, wheelR: 0.08 },
++    ],
++    retract: true, hook: false,
++    vR: 38, vRef: 42, vStall: 32, vMax: 340, gMax: 16, gMin: -8,
++    gun: 0, missiles: 0, flares: 0,
++    eye: [0, -0.02, -1.72], chase: 7,
++    geom: {
++      style: 'drone', length: 3.6, radius: 0.25, heightScale: 1.0, noseLen: 1.0, tailLen: 0.9, tailUp: 0.15,
++      wing: { span: 3.4, root: 0.95, tip: 0.34, sweep: 32, dihedral: 0, z: -0.25, y: -0.04, thick: 0.06, flapFrac: 0 },
++      hstab: { span: 0, root: 0, tip: 0, sweep: 0, dihedral: 0, z: 0, y: 0, thick: 0 },
++      vstab: { h: 0.55, root: 0.5, tip: 0.22, sweep: 40, z: 1.12, twin: 0.1, cant: 42 },
++      canopy: { z: -1.4, len: 0.4, r: 0.18, y: 0.05, bubble: false },
++      engines: [{ kind: 'jet', x: 0, y: 0.06, z: 1.62, r: 0.13, len: 0.36 }],
++    },
++    fpv: true,
++    liveries: [L('레이서 옐로', 0xf4c20d, 0x15171a, 0xff3c00, 0.2, 0.35), L('스텔스 블랙', 0x1b1d21, 0x2c3038, 0x39ff14, 0.35, 0.45), L('아이스 화이트', 0xeef2f5, 0x3a86ff, 0xff006e, 0.15, 0.3)],
++  },
++  {
++    id: 'nova', name: 'Nova X-1', ko: '노바 X-1', role: '로켓 우주왕복기',
++    desc: '로켓 엔진 3기의 극초음속 우주왕복기. 마하 20 이상으로 대기권을 뚫고 고도 100 km 우주로 — RCS로 자세를 잡고, 재진입해 활주로에 활공 착륙한다.',
++    stats: { speed: 100, agility: 45, armor: 70, firepower: 0, ease: 40 },
++    mass: 16000, fuel: 12000, burn: 45,
++    S: 85, b: 14, c: 7.5,
++    CL0: 0.03, CLa: 2.6, alphaStall: 0.6, CD0: 0.022, k: 0.19, flapCL: 0, flapCD: 0, flapNotches: [0], gearCD: 0.02, brakeCD: 0.08, Mcrit: 0.9,
++    Cm0: 0.0, Cma: -0.28, Cmq: -5, Cmde: 0.3,
++    Clb: -0.05, Clp: -0.3, Clda: 0.07, Clr: 0.02,
++    Cnb: 0.08, Cnr: -0.2, Cndr: 0.03, Cnda: -0.003, CYb: -0.8,
++    I: [4.5e5, 5.2e5, 1.1e5],
++    engine: { type: 'rocket', thrust: 780000, spool: 0.6, count: 3 },
++    gear: [
++      { p: [0, -2.35, -7.2], travel: 0.38, steer: true, wheelR: 0.42, nose: true },
++      { p: [-2.7, -2.45, 1.9], travel: 0.42, brake: true, wheelR: 0.55 },
++      { p: [2.7, -2.45, 1.9], travel: 0.42, brake: true, wheelR: 0.55 },
++    ],
++    retract: true, hook: false,
++    vR: 85, vRef: 92, vStall: 74, vMax: 9000, gMax: 5, gMin: -2,
++    gun: 0, missiles: 0, flares: 0,
++    eye: [0, 0.95, -6.4], chase: 34,
++    geom: {
++      style: 'spaceplane', length: 22, radius: 1.9, heightScale: 1.0, noseLen: 4.6, tailLen: 3.2, tailUp: 0.12,
++      wing: { span: 14, root: 12, tip: 1.6, sweep: 52, dihedral: 3, z: -3.6, y: -1.05, thick: 0.05, flapFrac: 0, ogee: 1.7 },
++      hstab: { span: 0, root: 0, tip: 0, sweep: 0, dihedral: 0, z: 0, y: 0, thick: 0 },
++      vstab: { h: 4.4, root: 5.6, tip: 1.6, sweep: 48, z: 5.0 },
++      canopy: { z: -6.4, len: 2.2, r: 1.0, y: 0.8, bubble: false },
++      engines: [{ kind: 'rocket', x: 0, y: 0.55, z: 11.0, r: 0.78, len: 1.9 }, { kind: 'rocket', x: -1.15, y: -0.6, z: 11.0, r: 0.62, len: 1.6 }, { kind: 'rocket', x: 1.15, y: -0.6, z: 11.0, r: 0.62, len: 1.6 }],
++    },
++    rcs: { rate: 0.7, accel: 0.9 },
++    liveries: [L('오비터 화이트', 0xf4f4f2, 0x16181c, 0x1d4e89, 0.12, 0.42), L('하이퍼 블랙', 0x1a1c20, 0x0e0f11, 0xff7b00, 0.4, 0.5), L('코스모 블루', 0xdfe6ee, 0x111318, 0x00a6fb, 0.2, 0.38)],
++  },
+ ];
+ 
+ export const getSpec = (id: string) => AIRCRAFT.find((a) => a.id === id) ?? AIRCRAFT[0];
+diff --git a/flight/src/core/Audio.ts b/flight/src/core/Audio.ts
+index 2b338cc..97e392f 100644
+--- a/flight/src/core/Audio.ts
++++ b/flight/src/core/Audio.ts
+@@ -78,13 +78,22 @@ export class Audio {
+ 
+   setVolume() { if (this.ctx) this.master.gain.value = settings.volume; }
+ 
+-  engine(kind: 'jet' | 'prop', rpm: number, ab: number, tas: number, inCockpit: boolean, doppler: number, distGain: number, rain: number) {
++  engine(kind: 'jet' | 'prop' | 'rocket', rpm: number, ab: number, tas: number, inCockpit: boolean, doppler: number, distGain: number, rain: number) {
+     if (!this.ctx) return;
+     const t = this.ctx.currentTime;
+     const e = this.eng;
+     const ev = settings.engineVol * distGain;
+     e.cockpit.frequency.setTargetAtTime(inCockpit ? 1400 : 18000, t, 0.1);
+-    if (kind === 'jet') {
++    if (kind === 'rocket') {
++      // rocket: no turbine whine, a deep broadband roar and crackle that scales with chamber pressure
++      const thr = Math.max(0, (rpm - 0.22) / 0.78);
++      e.gain.gain.setTargetAtTime((0.05 + thr * 0.55) * ev, t, 0.06);
++      e.f1.frequency.setTargetAtTime((180 + thr * 900) * doppler, t, 0.1);
++      e.whineG.gain.setTargetAtTime(0, t, 0.1);
++      e.ab.gain.setTargetAtTime(thr * 2.2, t, 0.06);
++      e.abF.frequency.setTargetAtTime(160 + thr * 900, t, 0.08);
++      e.sawG.gain.setTargetAtTime(0, t, 0.1);
++    } else if (kind === 'jet') {
+       e.gain.gain.setTargetAtTime((0.12 + rpm * 0.4 + ab * 0.35) * ev, t, 0.1);
+       e.f1.frequency.setTargetAtTime((300 + rpm * 1800) * doppler, t, 0.1);
+       e.whine.frequency.setTargetAtTime((1800 + rpm * 4200) * doppler, t, 0.1);
+diff --git a/flight/src/core/math.ts b/flight/src/core/math.ts
+index ad03e22..dc0ff17 100644
+--- a/flight/src/core/math.ts
++++ b/flight/src/core/math.ts
+@@ -81,8 +81,9 @@ export function ridged(x: number, z: number, oct: number): number {
+ }
+ 
+ /** International Standard Atmosphere. */
++/** ISA troposphere + isothermal stratosphere, continued exponentially into the thermosphere (≈1e-6 of sea level at 100 km). */
+ export function atmosphere(alt: number) {
+-  const h = clamp(alt, -500, 20000);
++  const h = clamp(alt, -500, 150000);
+   let T: number, rho: number;
+   if (h < 11000) {
+     T = 288.15 - 0.0065 * h;
+diff --git a/flight/src/game/CameraRig.ts b/flight/src/game/CameraRig.ts
+index 6cc3096..043ffcd 100644
+--- a/flight/src/game/CameraRig.ts
++++ b/flight/src/game/CameraRig.ts
+@@ -1,5 +1,6 @@
+ import * as THREE from 'three';
+ import type { Aircraft } from '../aircraft/Aircraft';
++import { jetLike } from '../aircraft/specs';
+ import { clamp, damp, vnoise, smoothstep } from '../core/math';
+ import { terrainHeight, AIRPORT, CARRIER, RUNWAYS } from '../world/WorldDef';
+ 
+@@ -59,10 +60,11 @@ export class CameraRig {
+   buildCockpit(ac: Aircraft) {
+     this.cockpit.clear();
+     const s = ac.spec;
++    if (s.fpv) return; // unmanned: the "cockpit" is the nose camera, no interior
+     const e = new THREE.Vector3(...s.eye);
+     const big = s.mass > 20000;
+-    const jet = s.engine.type === 'jet' && !big;
+-    this.glass = big || s.engine.type === 'jet';
++    const jet = jetLike(s) && !big;
++    this.glass = big || jetLike(s);
+     const dark = new THREE.MeshStandardMaterial({ color: 0x1b1f24, roughness: 0.8, metalness: 0.2 });
+     const mid = new THREE.MeshStandardMaterial({ color: 0x2a3038, roughness: 0.7, metalness: 0.3 });
+     const frame = new THREE.MeshStandardMaterial({ color: 0x15171a, roughness: 0.55, metalness: 0.6 });
+@@ -235,14 +237,14 @@ export class CameraRig {
+         const thrL = this.cockpit.getObjectByName('thr');
+         if (thrL) thrL.rotation.x = -0.6 + fm.thr * 1.0;
+         this.panelT -= dt;
+-        if (this.panelT <= 0) { this.panelT = 0.1; this.drawPanel(ac); }
+-        this.headG = damp(this.headG, clamp(fm.gLoad - 1, -2, 8), 6, dt);
++        if (this.panelT <= 0 && !ac.spec.fpv) { this.panelT = 0.1; this.drawPanel(ac); }
++        this.headG = ac.spec.fpv ? 0 : damp(this.headG, clamp(fm.gLoad - 1, -2, 8), 6, dt);
+         const eye = new THREE.Vector3(ac.spec.eye[0], ac.spec.eye[1] - this.headG * 0.012, ac.spec.eye[2]);
+         cam.position.copy(eye.applyQuaternion(fm.quat).add(fm.pos));
+         const q = fm.quat.clone().multiply(lookQ);
+         cam.quaternion.copy(q);
+         cam.up.set(0, 1, 0).applyQuaternion(fm.quat);
+-        fov = 70 * clamp(1 / this.look.zoom, 0.4, 1.3);
++        fov = (ac.spec.fpv ? 96 : 70) * clamp(1 / this.look.zoom, 0.4, 1.3);
+         break;
+       }
+       case 'orbit': {
+diff --git a/flight/src/game/Game.ts b/flight/src/game/Game.ts
+index 200d69e..364e7d5 100644
+--- a/flight/src/game/Game.ts
++++ b/flight/src/game/Game.ts
+@@ -5,7 +5,7 @@ import { Effects } from '../combat/Effects';
+ import { Weapons, Target } from '../combat/Weapons';
+ import { EnemyAir, GroundTarget, BuildingTarget } from '../combat/Enemies';
+ import { Aircraft } from '../aircraft/Aircraft';
+-import { getSpec } from '../aircraft/specs';
++import { getSpec, jetLike } from '../aircraft/specs';
+ import { nearestApproach, ilsDeviation } from '../aircraft/Assist';
+ import type { Env, Part } from '../aircraft/FlightModel';
+ import { Input, InputEvent } from '../core/Input';
+@@ -750,7 +750,7 @@ export class Game implements UIHost {
+     // G effects on screen
+     const g = fm.gLoad;
+     const gm = p.spec.gMax;
+-    const black = clamp((g - gm * 0.85) / (gm * 0.3), 0, 1) * (p.spec.engine.type === 'jet' ? 1 : 0.6);
++    const black = clamp((g - gm * 0.85) / (gm * 0.3), 0, 1) * (jetLike(p.spec) ? 1 : 0.6);
+     const red = clamp((-g - 2) / 2, 0, 1);
+     this.r.grade.uniforms.uRedout.value = black > 0 ? black * 0.9 : -red * 0.8;
+     this.updateAudio(dt);
+@@ -887,7 +887,7 @@ export class Game implements UIHost {
+     const aligned = dev.dist > 0 && Math.abs(dev.loc) < dev.dist * 0.3 + 150 && dev.dist < 16000;
+     const showIls = aligned && ((fm.gear > 0.5 && p.spec.retract) || p.assist.ap.app || o?.type === 'land' || (fm.gear > 0.5 && dev.dist < 6000 && fm.agl < 600));
+     const data: HudData = {
+-      cockpit: this.cam.inCockpit, hudless: this.cam.inCockpit && (p.spec.engine.type !== 'jet' || p.spec.mass > 20000), ias: fm.ias, tas: fm.tas, alt: fm.pos.y, agl: fm.agl, vs: fm.vs, hdg: at.hdg, pitch: at.pitch, roll: at.roll, g: fm.gLoad, mach: fm.mach, aoa: fm.alpha,
++      cockpit: this.cam.inCockpit, hudless: this.cam.inCockpit && (!jetLike(p.spec) || p.spec.mass > 20000), ias: fm.ias, tas: fm.tas, alt: fm.pos.y, agl: fm.agl, vs: fm.vs, hdg: at.hdg, pitch: at.pitch, roll: at.roll, g: fm.gLoad, mach: fm.mach, aoa: fm.alpha,
+       thr: fm.thr, ab: fm.abOn, fuel: fm.fuel, fuelMax: p.spec.fuel, gear: fm.gear, flaps: fm.flaps, brake: p.controls.brake > 0.5 && fm.onGround, airbrake: fm.airbrake, hook: fm.hook, retract: p.spec.retract,
+       fpm: null, vel: fm.vel, pos: fm.pos, fwd: at.f, warnings: w, cautions: c, protect: this.protectMsg,
+       ap: p.assist.ap,
+@@ -895,7 +895,7 @@ export class Game implements UIHost {
+       targets, objective, timer: this.mission ? this.missionT : null, score: this.kills ? `격추/파괴 ${this.kills}` : '',
+       gun: this.infAmmo ? 999 : p.gunAmmo, missiles: this.infAmmo ? 99 : p.missiles, flares: p.flares, hasWeapons: p.spec.gun > 0, lockState: this.weapons.incomingToPlayer() < 4000 ? 3 : this.lockT >= 1.2 ? 2 : 0, leadPip,
+       ccip: p.bombs > 0 && !fm.onGround && fm.agl < 5000 ? Weapons.predictImpact(fm.pos, fm.vel) : null, bombs: p.bombs,
+-      hp: fm.hp, mode: settings.assist, units: settings.units, vref: p.spec.vRef, vstall: p.spec.vStall, wind: this.env.wind, paused: false, camName: this.camNameT > 0 ? CAM_NAMES[this.cam.mode] : '',
++      hp: fm.hp, mode: settings.assist, units: settings.units, vref: p.spec.vRef, vstall: p.spec.vStall, wind: this.env.wind, paused: false, camName: this.camNameT > 0 ? (this.cam.mode === 'cockpit' && p.spec.fpv ? 'FPV 카메라' : CAM_NAMES[this.cam.mode]) : '',
+     };
+     this.hud.draw(data, this.r.camera, dt);
+   }
+diff --git a/flight/src/ui/Menus.ts b/flight/src/ui/Menus.ts
+index 6dfe6d2..d83f41e 100644
+--- a/flight/src/ui/Menus.ts
++++ b/flight/src/ui/Menus.ts
+@@ -352,8 +352,11 @@ export class Menus {
+   }
+   private specRows(s: AircraftSpec) {
+     const kt = (v: number) => `${Math.round(v * MS_TO_KT)} KT`;
+-    const thrust = s.engine.type === 'jet' ? `${Math.round((s.engine.ab ?? s.engine.thrust) / 1000)} kN` : `${Math.round((s.engine.power ?? 0) / 1000)} kW`;
+-    return [['MTOW', `${Math.round((s.mass + s.fuel) / 100) / 10} t`], ['WING', `${s.S} m²`], [s.engine.type === 'jet' ? 'THRUST' : 'POWER', thrust], ['STALL', kt(s.vStall)], ['VREF', kt(s.vRef)], ['G LIMIT', `+${s.gMax}/${s.gMin}`], ['ARMS', s.gun ? `GUN·${s.missiles} MSL` : '—'], ['SPECIAL', s.hook ? 'TAILHOOK' : s.id === 'specter' ? 'TVC' : s.retract ? 'RETRACT' : 'FIXED GEAR']]
++    const prop = s.engine.type === 'prop';
++    const thrust = prop ? `${Math.round((s.engine.power ?? 0) / 1000)} kW` : `${Math.round((s.engine.ab ?? s.engine.thrust) / 1000)} kN`;
++    const mtow = s.mass + s.fuel < 1000 ? `${Math.round(s.mass + s.fuel)} kg` : `${Math.round((s.mass + s.fuel) / 100) / 10} t`;
++    const special = s.rcs ? 'ROCKET·RCS' : s.fpv ? 'FPV·UNMANNED' : s.droop ? 'MACH 2·DROOP NOSE' : s.hook ? 'TAILHOOK' : s.id === 'specter' ? 'TVC' : s.retract ? 'RETRACT' : 'FIXED GEAR';
++    return [['MTOW', mtow], ['WING', `${s.S} m²`], [prop ? 'POWER' : 'THRUST', thrust], ['STALL', kt(s.vStall)], ['VREF', kt(s.vRef)], ['G LIMIT', `+${s.gMax}/${s.gMin}`], ['ARMS', s.gun ? `GUN·${s.missiles} MSL` : '—'], ['SPECIAL', special]]
+       .map(([k, v]) => `<div><span>${k}</span><b>${v}</b></div>`).join('');
+   }
+ 

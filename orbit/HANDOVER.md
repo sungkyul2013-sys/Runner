@@ -24,7 +24,7 @@ npm i --no-save --no-audit --no-fund mopt@npm:meshoptimizer@0.25.0 @gltf-transfo
 pip install numpy scipy pillow opencv-python-headless numba shapely pyproj rasterio soundfile fonttools brotli duckdb      # what is missing of it; bpy 5.3.1 only for Blender work
 W=/path/to/work/n                          # any folder outside the repository
 python3 orbit/tools/keep.py load $W        # sources, data, test scripts, sounds -> work folder (paths in the scripts are changed to it)
-export ORBIT_SRC=$W/src                    # tools/world.py and all map tools read this
+export ORBIT_SRC=$W/src VSRC=$W            # read by the map tools (tools/world.py) and by the model converter (tools/vehicles.mjs)
 cd $W && (DATA=$PWD/out2 setsid nohup node serve.mjs > serve.log 2>&1 < /dev/null &)     # 8123: page + data
 cd $W && (setsid nohup node pubserve.mjs > pubserve.log 2>&1 < /dev/null &)              # 8125: the upload folder orbit/dist/p
 cd /home/user/Runner/orbit && npx tsc --noEmit -p tsconfig.json && node build.mjs [--dev]
@@ -149,7 +149,11 @@ Behaviour: page loads 103 files / 43.7 MB before the title (make it less); first
 Never looked at: ray and kei wheels rolling, credits page, desktop design panel, settings pages in portrait except the main ones, steering by buttons/wheel/tilt, touchdown smoke, blast at full quality, start lights, layout editor, bump close-ups, drift course, hills, island at night, result cards, deliveries, GOALS tab, water at night and sunset, tunnel lighting while driving, wind and cloud settings, sounds renewed after returning on a real phone.
 Reported twice by the user as not solved: the page being thrown out on phones, sound gone after coming back. Code for both is live, but only a real phone can show it.
 
-## 14. Candidates for further assets (check the licence again before use)
+## 14. Older unfinished code worth a look
+
+`notes/old_spaceplane_drone_wip.patch`: unfinished change to the old game (`flight/`), never applied: spaceplane, fast drone and supersonic airliner with thin-air flight, reaction control, heating and a drone camera. Useful for the rare craft and the spaceship.
+
+## 15. Candidates for further assets (check the licence again before use)
 
 Sketchfab ids: 737 cockpit d463256f98654b36af019d2d88bd5bbe, knobs and dials 57a2d1021915495bac14cd880d52390e, UH-1Y d4b8bcdb83df4335883b238ea167ee4a, Alouette II ebfc77d41a0641d6a4f422f23e8a4a36, Range Rover L405 69710b943776432b9f7b9f75842c15ff, 1975 911 8568d9d14a994b9cae59499f0dbed21e, street props e9a1050ada83417592fc3233cb6a4c0a 5849c107ecb7472bb1eef028f5b97f0d 188e5d8dd2cb4f098871b5dd5f6fa990 fc52f80909ba466c8b786bb2dada5dab 6dfa32e7ec614362a29fd950b87212ca cbb20b6c0e0f4312bce9ceb0a6bedcd8. PLATEAU (3D city models of Tokyo) needs its hosts allowed in the environment first; ask the user.
 Rocketbox picks: hero Male_Adult_09 or Female_Adult_08/13; story people Construction_Male_02/05, Female_Adult_07/08, Pilot_Male_01, Male_Adult_18, Business_Female_02/04; ramp staff Construction_Male_07/08, Pilot_Female_01; pedestrians Female_Adult_01,02,05,07,09,12–14, Male_Adult_02,05,06,08,10–12,14,16,17,20.
