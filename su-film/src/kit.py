@@ -29,6 +29,9 @@ def shell_paint(name='m1'):
     H = g.m('ADD', g.m('MULTIPLY', f.outputs[0], .00016), g.m('ADD', g.m('MULTIPLY', primer, -.00012), g.m('ADD', g.m('MULTIPLY', n.outputs[0], .0006), mh))); p = g.new('BsdfPrincipled'); g.set(p, 'Base Color', c); g.set(p, 'Metallic', g.m('MULTIPLY', bare, .55)); g.set(p, 'Roughness', g.m('ADD', .50, g.m('MULTIPLY', g.m('MAXIMUM', mm, dust), .38))); g.set(p, 'Specular IOR Level', .42); g.set(p, 'Normal', g.new('Bump', Strength=1., Distance=1., Height=H).outputs[0]); t.links.new(p.outputs[0], out.inputs[0]); return m
 
 
+STRAP = False      # the loose chin strap: seen edge-on it is only a wire hanging in the air
+
+
 class Helmet:
     """M1 shell, fitted on his head: two fingers above the brow, tipped away from the other man until it does not touch him."""
     K = .0102
@@ -46,7 +49,7 @@ class Helmet:
         for o, v, e, nm, n in s.parts:
             L = s.loc(v)
             if o is s.sh[0]: rim = ss(-.108, -.150, L[:, 1] - .020 * L[:, 2] / .13)
-            elif 'band_r' in nm or 'verschluss' in nm: rim = None
+            elif STRAP and ('band_r' in nm or 'verschluss' in nm): rim = None
             else: bpy.data.objects.remove(o); continue
             W = s.off(L) @ s.A.T + s.a
             if rim is None:                                                   # the chin strap hangs straight down from its loop

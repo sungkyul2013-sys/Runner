@@ -347,8 +347,15 @@ def pools(s, seed=4):
 
 
 def light(s, c):
+    c.get('flag') and flag(s, **c['flag'])
     for k in c.get('keys', []): T.key(s.sc, *k)
     su = c.get('sun'); k = c.get('sky', 'kloofendal_overcast'); tn = c['turn'] if 'turn' in c else (sunaz(k) - su[0]) if su and c.get('sky_sun') else 0.; hdri(s.sc, k, c.get('sky_e', 1.), tn, tint=tuple(c.get('sky_tint', [1, 1, 1])), sat=c.get('sky_sat', 1.)); su and T.sun(s.sc, *su)
+
+
+def flag(s, t0=-2.6, t1=2.2, keep=.12, gap=.09, soft=1.1):
+    """What a gaffer hangs beside a wall: a net that lets only `keep` of the sun through, following the left wall a hand's breadth away; nobody sees it."""
+    from actor import G, nodes; tr = s.tr; t = np.linspace(t0, t1, 60); u = np.linspace(tr.K[1] + .06, tr.K[3] - .2, 34); U, T_ = np.meshgrid(u, t); x, z = tr.section(U, T_); X, Y = tr.world(x + gap, T_); i = np.arange(U.size).reshape(U.shape); q = np.stack([i[:-1, :-1], i[1:, :-1], i[1:, 1:], i[:-1, 1:]], -1).reshape(-1, 4); m, tt, out = nodes('net'); g = G(tt); b = g.new('BsdfTransparent'); a = g.new('Attribute'); a.attribute_name = 'pass'; g.set(b, 'Color', a.outputs['Color']); tt.links.new(b.outputs[0], out.inputs[0])
+    o = mesh_obj('flag', np.stack([X, Y, z + gap * .15], -1).reshape(-1, 3), q, m); set_attr(o, 'pass', (keep + (1 - keep) * ss(t1 - soft, t1, T_)).ravel()); o.visible_camera = o.visible_diffuse = o.visible_glossy = o.visible_transmission = o.visible_volume_scatter = False
 
 
 def shade(s, c, i):
