@@ -1,0 +1,7 @@
+import bpy, sys, time, os
+R=int(sys.argv[-2]); out=sys.argv[-1]; bpy.ops.wm.read_factory_settings(use_empty=True); sc=bpy.context.scene; sc.render.fps=24; sc.frame_start,sc.frame_end=1,16
+bpy.ops.mesh.primitive_cube_add(size=1,location=(0,0,1.0)); d=bpy.context.object; d.scale=(4,4,2.0); bpy.ops.object.transform_apply(scale=True); m=d.modifiers.new('f','FLUID'); m.fluid_type='DOMAIN'; s=m.domain_settings; s.domain_type='LIQUID'; s.resolution_max=R; s.cache_directory=out; s.cache_frame_start,s.cache_frame_end=1,16; s.use_mesh=True; s.mesh_scale=2; s.gravity=(0,0,-2.); s.time_scale=1.; s.cache_type='ALL'
+for k in ('surface_tension','use_viscosity','viscosity_base','viscosity_exponent','particle_number','particle_radius','flip_ratio','mesh_particle_radius'): print(k, getattr(s,k,None))
+bpy.ops.mesh.primitive_uv_sphere_add(radius=.32,location=(0,0,1.1)); o=bpy.context.object; m=o.modifiers.new('f','FLUID'); m.fluid_type='FLOW'; q=m.flow_settings; q.flow_type='LIQUID'; q.flow_behavior='GEOMETRY'; q.use_initial_velocity=True; q.velocity_coord=(0.8,0,-6.)
+bpy.context.view_layer.objects.active=d; d.select_set(True); t=time.time(); r=bpy.ops.fluid.bake_all(); print(r, round(time.time()-t,1),'s'); print(os.popen(f'ls {out}/mesh | head; du -sh {out}').read())
+for f in (4,8,12,16): sc.frame_set(f); e=d.evaluated_get(bpy.context.evaluated_depsgraph_get()); me=e.to_mesh(); print(f, len(me.vertices), [round(x,2) for x in (min((v.co.z for v in me.vertices),default=0), max((v.co.z for v in me.vertices),default=0))])

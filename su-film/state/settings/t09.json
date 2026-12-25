@@ -1,0 +1,1 @@
+[{"shot": "land", "men": [], "air": [{"npz": "F1/007.npz", "at": [1.4, 1.6, 4.6], "turn": 35}], "eye": [-4.2, -7.4, 0.62], "at": [0.2, 0.2, 4.1], "lens": 24, "sky": "belfast_sunset_puresky", "sky_e": 0.55, "turn": 0, "sun": [62, 7, 4.5, [1.0, 0.74, 0.48], 0.7], "fstop": 1.0, "focus": 9.0, "w": 760, "spp": 20, "threads": 2}, {"exposure": 0.0, "white": 7, "grain": 0.01}]

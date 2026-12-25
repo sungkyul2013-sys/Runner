@@ -1,0 +1,13 @@
+{
+ "actors": "/tmp/claude-0/s/673020358756/scratchpad/actors",
+ "body": "/tmp/claude-0/s/673020358756/scratchpad/assets/gnm/raw/gnm_body.npz",
+ "h2b": "/tmp/claude-0/s/673020358756/scratchpad/assets/gnm/head_to_body.npy",
+ "canon": "/tmp/claude-0/s/673020358756/scratchpad/assets/gnm/canon_base.npz",
+ "gnm": "/tmp/claude-0/s/673020358756/scratchpad/assets/gnm/raw/gnm_head.npz",
+ "perf": "/tmp/claude-0/s/673020358756/scratchpad/perf",
+ "plates": "/tmp/claude-0/s/673020358756/scratchpad/assets/plates",
+ "poly": "/tmp/claude-0/s/673020358756/scratchpad/assets/polyhaven",
+ "fonts": "/tmp/claude-0/s/673020358756/scratchpad/fonts/use",
+ "flat": "/tmp/claude-0/s/673020358756/scratchpad/assets/blender/kitchen/kitchen.blend",
+ "tag_font": "tag.ttf"
+}

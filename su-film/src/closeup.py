@@ -27,7 +27,8 @@ class Page:
         if not hasattr(s, 'kd'):
             st = .0012; X, Y = np.meshgrid(np.arange(s.x0, s.x1 + st, st), np.arange(s.y0, s.y1 + st, st)); s.g = np.stack(s(X, Y, s.sh.hill(X, Y)), -1).astype(float); a, b = np.gradient(s.g, axis=1), np.gradient(s.g, axis=0); s.gn = nrm(np.cross(a, b)).reshape(-1, 3); s.g = s.g.reshape(-1, 3); s.kd = cKDTree(s.g)
         d, j = s.kd.query(Q); n = s.gn[j]; h = ((Q - s.g[j]) * n).sum(1); lat = np.linalg.norm(Q - s.g[j] - h[:, None] * n, axis=1); return np.where(lat < .0018, h, 9.), n
-    def mesh(s, mat, step=.00016, k='a', **kw): return S.ground(s.sh, S.square((s.x0 + s.x1) / 2, (s.y0 + s.y1) / 2, s.x1 - s.x0, s.y1 - s.y0, step), mat, 'letter', k, place=s, **kw)
+    def mesh(s, mat, step=.00016, k='a', **kw):
+        o = S.ground(s.sh, S.square((s.x0 + s.x1) / 2, (s.y0 + s.y1) / 2, s.x1 - s.x0, s.y1 - s.y0, step), mat, 'letter', k, place=s, **kw); me = o.data; c = s.at((s.x0 + s.x1) / 2, s.y0 + (s.fy - s.y0) * .5); n = len(me.polygons); v = np.zeros(n * 3, np.float32); me.polygons.foreach_get('center', v); i = int(np.argmin(np.linalg.norm(v.reshape(-1, 3) - c[0], axis=1))); front = float(np.dot(me.polygons[i].normal, c[1][:, 2])) > 0; set_attr(o, 'rear', np.full(len(me.vertices), 0. if front else 1., np.float32)); print('written side is the', 'front' if front else 'back', 'of the mesh', flush=True); return o
 
 
 class Folding(Page):
@@ -114,7 +115,7 @@ def reading(c):
         for h in hs:
             for dx, dy, r, k in ((0, 0, .013, .85), (.012 * (1 if h.at[0] < 0 else -1), .022, .009, .55), (.020 * (1 if h.at[0] < 0 else -1), -.016, .010, .40)): q += k * np.exp(-((X - h.at[0] - dx) ** 2 + ((Y - h.at[1] - dy) * .8) ** 2) / r ** 2)
         return q.astype(np.float32)
-    m = soiled(S.paper(sh, sss=c.get('sss', .0), through=c.get('through', .34), halo=c.get('halo', 0.), **c.get('paper', {})), hs); pg.mesh(m, c.get('step', .00016), extra=[('soil', soil)]); n = pg.at(0, 0); print('page normal', n[1][:, 2].round(2), 'last stop at', n[0].round(3), flush=True)
+    m = soiled(S.paper(sh, sss=c.get('sss', .0), through=c.get('through', .34), halo=c.get('halo', 0.), **{**dict(back=.30), **c.get('paper', {})}), hs); pg.mesh(m, c.get('step', .00016), extra=[('soil', soil)]); n = pg.at(0, 0); print('page normal', n[1][:, 2].round(2), 'last stop at', n[0].round(3), flush=True)
     # what is under the hands: trampled mud, far out of focus
     from actor import G, nodes; gm, t, out = nodes('mud'); g = G(t); tx = f"{A}/polyhaven/tex/{c.get('ground', 'brown_mud_03')}/"; ob = g.new('TexCoord').outputs['Object']; mp = g.new('Mapping'); g.set(mp, 'Vector', ob); mp.inputs['Scale'].default_value = (.62,) * 3; f = lambda k, d: g.img(tx + k + '.jpg', d, 'Linear', 'REPEAT', mp.outputs[0]).outputs[0]; p = g.new('BsdfPrincipled'); g.set(p, 'Roughness', f('Rough', True)); g.set(p, 'Base Color', g.mix(1., f('Diffuse', False), (*c.get('ground_tint', [.62, .55, .50]), 1), 'MULTIPLY')); h = g.new('RGBToBW'); g.set(h, 0, f('Displacement', True)); bp = g.new('Bump', Strength=1., Distance=.05); g.set(bp, 'Height', h.outputs[0]); g.set(p, 'Normal', bp.outputs[0]); t.links.new(p.outputs[0], out.inputs[0]); r = 6.; z = c.get('floor', .30); mesh_obj('mud', np.array([(-r, -r, z), (r, -r, z), (r, r, z), (-r, r, z)], float), np.array([[0, 1, 2, 3]]), gm)
     su = c.get('sun', [150, 14, 5., [1., .62, .34], 1.]); k = c.get('sky', 'belfast_sunset_puresky'); hdri(sc, k, c.get('sky_e', .5), sunaz(k) - su[0]); su[2] and T.sun(sc, *su); [T.key(sc, *q) for q in c.get('keys', [])]

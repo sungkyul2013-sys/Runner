@@ -1,0 +1,11 @@
+import sys, json, time, numpy as np, bpy; sys.path.insert(0,'/home/user/Runner/su-film/src')
+import paperworld as W, stage as T
+a=json.loads(sys.argv[-1]); t0=time.time(); sc=T.fresh(); L=W.Land(a['paper']); rng=np.random.default_rng(1)
+eye=np.array(a['eye'],float); at=np.array(a['at'],float); z0=float(L.hill(eye[0],eye[1])); eye[2]+=z0; at[2]+=float(L.hill(at[0],at[1])); print('land',round(time.time()-t0,1),flush=True)
+gm=W.ground_material(); fm=W.ground_material('far',far=True); fb=W.fibre_material(); R=a.get('near',26.); c=a.get('centre',[at[0],at[1]])
+W.grid(L,c[0]-R,c[0]+R,c[1]-R,c[1]+R,a.get('step',.09),'near',gm); W.grid(L,-420,420,-420,420,1.2,'far',fm,detail=False,hole=(c[0]-R+.6,c[0]+R-.6,c[1]-R+.6,c[1]+R-.6),sink=.05); print('ground',round(time.time()-t0,1),flush=True)
+hd=np.arctan2(at[1]-eye[1],at[0]-eye[0]); arc=(hd,np.radians(a.get('half',42)))
+P,r,i,tn=W.mat_fibres(L,rng,a.get('n',90000),eye[:2],a.get('rmax',170.),a.get('dense',14.),arc); W.Curves('felt',P,r,fb,i,tn); print('felt',P.shape,round(time.time()-t0,1),flush=True)
+P,r,i,tn=W.fuzz(L,rng,a.get('fz',9000),eye[:2],a.get('rmax',170.)*.5,10.,arc); W.Curves('fuzz',P,r,fb,i,tn)
+T.sky(sc,**a.get('sky',{})); T.sun(sc,*a.get('sun',[120,20,4.2])); T.camera(sc,eye,at,a.get('lens',28.)); T.settings(sc,a.get('w',768),a.get('spp',24)); print('built',round(time.time()-t0,1),flush=True)
+print('render',round(T.shoot(sc,a['out']),1),flush=True)

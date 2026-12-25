@@ -116,7 +116,7 @@ def along(g, dr, name):
     v = g.new('SeparateXYZ'); g.set(v, 0, g.attr(name).outputs['Vector']); an = g.m('MULTIPLY', dr, math.pi); d = g.m('ADD', g.m('MULTIPLY', g.m('COSINE', an), v.outputs[0]), g.m('MULTIPLY', g.m('SINE', an), g.m('MULTIPLY', v.outputs[1], -1.))); return g.m('POWER', g.m('ABSOLUTE', d), 3.)
 
 
-def paper_nodes(g, s, k='a', white=(.725, .660, .545), rule=(.30, .36, .50), aged=1., second=True):
+def paper_nodes(g, s, k='a', white=(.725, .660, .545), rule=(.30, .36, .50), aged=1., second=True, back=None):
     """Colour, height and masks shared by the sheet and by everything cut out of it. Returns a dict of sockets."""
     t = s.tile(k); size = t[1] * K; po = g.attr('at').outputs['Vector']; off = (-s.o[0] * K, s.o[1] * K, 0.); mp = g.new('VectorMath', {'operation': 'SUBTRACT'}); g.set(mp, 0, po); mp.inputs[1].default_value = off
     uv = g.new('VectorMath', {'operation': 'MULTIPLY'}); g.set(uv, 0, mp.outputs[0]); uv.inputs[1].default_value = (1 / size, 1 / size, 0.); d = f'{s.pulp}/{k}'; m = g.img(d + '/pulp_m.png', True, 'Linear', 'REPEAT', uv.outputs[0]); dr = g.img(d + '/pulp_d.png', True, 'Closest', 'REPEAT', uv.outputs[0]).outputs[0]; h = g.img(d + '/pulp_h.png', True, 'Linear', 'REPEAT', uv.outputs[0]); i = g.img(d + '/pulp_i.png', True, 'Linear', 'REPEAT', uv.outputs[0]); sp = g.new('SeparateColor'); g.set(sp, 0, m.outputs[0]); tint, mass, fleck = sp.outputs[0], sp.outputs[1], sp.outputs[2]; own = i.outputs[0]; hh = h.outputs[0]
@@ -132,7 +132,10 @@ def paper_nodes(g, s, k='a', white=(.725, .660, .545), rule=(.30, .36, .50), age
     met = None; wetk = None
     if s.P is not None:
         pd = g.attr('lead').outputs['Fac']; when = g.attr('leadt').outputs['Fac']; now = g.new('Value'); now.name = 'lead_now'; now.outputs[0].default_value = 1.; done = g.ramp(g.m('SUBTRACT', now.outputs[0], when), -.002, .012); press = g.ramp(pd, -.10, .55); top = g.m('ADD', g.m('MULTIPLY', hh, 1.25), g.m('MULTIPLY', own, .22)); grain = g.ramp(g.m('ADD', top, g.m('MULTIPLY', press, .72)), .86, 1.14); edge = g.ramp(g.m('ADD', pd, g.m('MULTIPLY', g.m('SUBTRACT', hh, .5), .5)), -.12, .10); lead = g.m('MULTIPLY', g.m('MULTIPLY', grain, edge), done); smear = g.m('MULTIPLY', g.m('MULTIPLY', g.ramp(pd, -.9, .3), .20), done); col = g.mix(smear, col, (.16, .155, .15, 1)); col = g.mix(g.m('MULTIPLY', lead, .96), col, g.mix(own, (.046, .046, .051, 1), (.120, .120, .130, 1))); met = lead
-    return dict(met=met, col=col, ink=core, creep=creep, h=hh, tint=tint, own=own, crease=crease, pos=po, mass=mass, uv=uv.outputs[0], pool=pool, sd=sd, dr=dr)
+    if back is not None:
+        rear = g.m('ABSOLUTE', g.m('SUBTRACT', g.new('NewGeometry').outputs['Backfacing'], g.attr('rear').outputs['Fac'])); ghost = g.m('MULTIPLY', g.m('ADD', core, g.m('MULTIPLY', creep, .25)), g.ramp(g.m('ADD', g.m('MULTIPLY', own, .6), g.m('MULTIPLY', mass, .5)), .30, .85, .35, 1.)); plain = g.mix(g.m('MULTIPLY', ghost, back), base, c4(w * (.46, .44, .47))); col = g.mix(rear, col, plain); full = core; core = g.m('MULTIPLY', core, g.m('SUBTRACT', 1., rear)); creep = g.m('MULTIPLY', creep, g.m('SUBTRACT', 1., rear)); met = g.m('MULTIPLY', met, g.m('SUBTRACT', 1., rear)) if met is not None else None
+    else: full = core
+    return dict(full=full, met=met, col=col, ink=core, creep=creep, h=hh, tint=tint, own=own, crease=crease, pos=po, mass=mass, uv=uv.outputs[0], pool=pool, sd=sd, dr=dr)
 
 
 def finish_paper(g, t, out, q, col, wet=None, sss=0., through=.30, bump=1., rough=.86, k='a', s=None, spec=.28, extra_h=None, halo=0.):
@@ -146,8 +149,8 @@ def finish_paper(g, t, out, q, col, wet=None, sss=0., through=.30, bump=1., roug
     if through: tr = g.new('BsdfTranslucent')
     # held against the light every sheet is cloudy: pulp settles in flocks, a few millimetres to a few centimetres wide
     if through: n1 = g.new('TexNoise', Scale=.084 / K, Detail=2.5, Roughness=.55); g.set(n1, 'Vector', q['pos']); n2 = g.new('TexNoise', Scale=.336 / K, Detail=3., Roughness=.6); g.set(n2, 'Vector', q['pos']); cl = g.m('ADD', g.m('MULTIPLY', n1.outputs[0], .55), g.m('MULTIPLY', n2.outputs[0], .45)); cl = g.m('MULTIPLY', g.ramp(cl, .34, .66, .70, 1.16), g.ramp(q['mass'], .25, .80, 1.10, .84)); tc_ = g.new('VectorMath', {'operation': 'SCALE'}); g.set(tc_, 0, g.mix(.5, col, (.97, .74, .50, 1), 'MULTIPLY')); tc_.inputs['Scale'].default_value = 1.; t.links.new(cl, tc_.inputs['Scale']); g.set(tr, 'Color', tc_.outputs[0]); g.set(tr, 'Normal', b.outputs[0]); tb = tr
-    if through and halo: rf = g.new('BsdfRefraction', Roughness=.70, IOR=1.0005); g.set(rf, 'Color', (1., .84, .62, 1)); tb = g.new('MixShader'); g.set(tb, 0, g.m('MULTIPLY', halo, g.m('SUBTRACT', 1., q['ink']))); g.set(tb, 1, tr.outputs[0]); g.set(tb, 2, rf.outputs[0])      # paper scatters mostly forward: brighter towards the sun behind it
-    if through: mx = g.new('MixShader'); f = g.m('MULTIPLY', g.m('SUBTRACT', 1., g.m('MULTIPLY', q['ink'], .9)), through); f = f if wet is None else g.m('MULTIPLY', f, g.m('SUBTRACT', 1., g.m('MULTIPLY', wet, .8))); g.set(mx, 0, f); g.set(mx, 1, p.outputs[0]); g.set(mx, 2, tb.outputs[0]); sh = mx.outputs[0]
+    if through and halo: rf = g.new('BsdfRefraction', Roughness=.70, IOR=1.0005); g.set(rf, 'Color', (1., .84, .62, 1)); tb = g.new('MixShader'); g.set(tb, 0, g.m('MULTIPLY', halo, g.m('SUBTRACT', 1., q.get('full', q['ink'])))); g.set(tb, 1, tr.outputs[0]); g.set(tb, 2, rf.outputs[0])      # paper scatters mostly forward: brighter towards the sun behind it
+    if through: mx = g.new('MixShader'); f = g.m('MULTIPLY', g.m('SUBTRACT', 1., g.m('MULTIPLY', q.get('full', q['ink']), .9)), through); f = f if wet is None else g.m('MULTIPLY', f, g.m('SUBTRACT', 1., g.m('MULTIPLY', wet, .8))); g.set(mx, 0, f); g.set(mx, 1, p.outputs[0]); g.set(mx, 2, tb.outputs[0]); sh = mx.outputs[0]
     t.links.new(sh, out.inputs[0]); return p
 
 
